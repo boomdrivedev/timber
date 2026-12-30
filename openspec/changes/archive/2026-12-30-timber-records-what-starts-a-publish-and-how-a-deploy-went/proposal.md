@@ -68,7 +68,7 @@ This change is built once both of these are on `bolt/timber-next`:
 
 | Part | Where it is made |
 |---|---|
-| The rule of when, its cases and its WebAssembly, but the ask where no start is held | timber's change `timber-starts-holds-the-rule-of-when` |
+| The rule of when, its cases and its WebAssembly | timber's change `timber-starts-holds-the-rule-of-when` |
 | What starts a publish, in the recorded policy | timber's fix `timber-says-what-starts-a-publish` |
 | The published forms of the events | the drive's cloud, whose set timber pins |
 | The cloud's starts, lapses, dispatches and launches, and a member's ask | the drive's cloud |
@@ -93,7 +93,7 @@ This change is built once both of these are on `bolt/timber-next`:
 - `conformance-suite`: the drive store's group and the apply group hold them.
 - `command-line`: `timber apply --start` and `--again`, and their answers.
 - `installation-status`: each installation's newest start and how it went.
-- `apply-starts`: an ask counts where no start is held.
+- `apply-starts`: an ask counts for nothing where no start is held.
 - `actions-workflow`: the dispatch's `start`, and the job's bound in time.
 
 ## Impact

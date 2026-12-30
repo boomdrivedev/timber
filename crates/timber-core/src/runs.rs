@@ -738,6 +738,9 @@ impl Apply<'_> {
             installation: ask.installation.clone(),
         };
         if is_pattern(&channel) {
+            if again {
+                return Ok(Went::of(Err(no_ask_of_a_pattern())));
+            }
             return Ok(Went::nothing(format!(
                 "{of} follows the channels {channel}, and the cloud starts each deploy of it"
             )));
@@ -759,7 +762,7 @@ impl Apply<'_> {
         if again {
             match self.once_more(&facts, &asked, &judgement, now)? {
                 Ok(record) => wanted = record,
-                Err(why) => return Ok(Went::nothing(why)),
+                Err(idle) => return Ok(*idle),
             }
             judgement = self.with(&facts, &asked, wanted.as_ref(), now);
         }
@@ -936,34 +939,61 @@ impl Apply<'_> {
     /// The ask for one more deploy as `judged` says that the installation
     /// stands, or why there is none to ask for: an ask is of a start that lapsed
     /// or ended, a converged one too, since what it put there can be gone. With
-    /// no start held an ask names itself where the installation runs its version
-    /// by the store, as where its deploys came before timber recorded starts, and
-    /// none is needed where the rule makes a start anyway.
+    /// no start held there is none to ask for again: the rule makes the first one
+    /// where it is due, and otherwise the ask is refused
+    /// (a-refused-apply-starts-again-only-on-a-new-fact).
     fn once_more(
         &self,
         facts: &Facts,
         asked: &Asked,
         judged: &Judgement,
         now: u64,
-    ) -> SeamResult<Result<Option<ApplyRecord>, String>> {
-        let named = match &judged.newest {
-            Some(newest) if matches!(newest.state, State::Out { .. }) => {
-                return Ok(Err(format!(
+    ) -> SeamResult<Result<Option<ApplyRecord>, Box<Went>>> {
+        let start = match (&judged.newest, &judged.answer) {
+            (Some(newest), _) if matches!(newest.state, State::Out { .. }) => {
+                return Ok(Err(Box::new(Went::nothing(format!(
                     "{}, so there is none to ask for again",
                     self.standing(facts, asked, newest)
-                )))
+                )))))
             }
-            Some(newest) => Some(id_of(&newest.id)?),
-            None if judged.answer == Answer::Nothing(NoStart::RunsItsVersion) => None,
-            None => return Ok(Ok(None)),
+            (Some(newest), _) => id_of(&newest.id)?,
+            // A start is due, or the store's policy says why there can be none.
+            (
+                None,
+                Answer::Start(_)
+                | Answer::Nothing(NoStart::NotDeclared | NoStart::FollowsAnother { .. }),
+            ) => return Ok(Ok(None)),
+            (None, Answer::Nothing(_)) => {
+                let idle = match self.at_work(facts, asked) {
+                    Some(why) => Went::nothing(why),
+                    None => Went::of(Err(SeamError::refused(
+                        &drive_store(),
+                        Why::Said,
+                        Some(self.none_recorded(facts, &asked.of)),
+                    ))),
+                };
+                return Ok(Err(Box::new(idle)));
+            }
         };
-        let id = self.host.id()?;
         Ok(Ok(Some(ApplyRecord::Again(ApplyAgain {
             of: asked.of.clone(),
-            start: named.unwrap_or_else(|| id.clone()),
-            id,
+            id: self.host.id()?,
+            start,
             at: now,
         }))))
+    }
+
+    /// What a person does where no start of `of` is held, so that there is none
+    /// to ask for again: an ask names a start, and under a pattern a start alone
+    /// says which channel is meant.
+    fn none_recorded(&self, facts: &Facts, of: &AppliedTo) -> String {
+        if facts.follows_a_pattern(self.ask.branch.as_str(), of) {
+            return OF_A_PATTERN.into();
+        }
+        format!(
+            "No deploy of {} is recorded yet. Move its channel, or wait for the next version.",
+            of.installation
+        )
     }
 
     /// The installation that runs its channel's version by the store, kept up
@@ -1158,6 +1188,17 @@ impl Apply<'_> {
             }
         }
     }
+}
+
+/// What a person does for an installation that follows a pattern, in place of an
+/// ask that names no start.
+const OF_A_PATTERN: &str =
+    "Name the channel's next version by a move, or start its preview from its bolt.";
+
+/// The refusal of an ask for an installation that follows a pattern, which says
+/// no channel.
+fn no_ask_of_a_pattern() -> SeamError {
+    SeamError::refused(&drive_store(), Why::Said, Some(OF_A_PATTERN.into()))
 }
 
 /// The command that asks for a deploy of `of` once more.

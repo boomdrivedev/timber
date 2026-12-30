@@ -1350,31 +1350,71 @@ fn an_ask_is_written_only_where_a_start_follows_it() {
 }
 
 /// The version was deployed before timber recorded a start, so the store holds
-/// its report alone, and the target lost it since: `--again`, which the plain
-/// apply names, puts it there, and does so once more after that.
+/// its report alone, and the target lost it since: `--again` has no start to
+/// name, so it is refused, says what to do and records nothing.
 #[test]
-fn an_ask_with_no_start_held_puts_the_version_there_again() {
+fn an_ask_with_no_start_held_is_refused_and_records_nothing() {
+    let words = "No deploy of cache is recorded yet. Move its channel, or wait for the next \
+                 version.";
     let it = declared();
     applied_over(&it.world, &it.world.fakes.seams(), &ask()).unwrap();
     it.target.runs_nothing(&cache());
-    let plain = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
-    assert!(stopped_short(&plain, 1).contains("--again"));
+    let handed = ops(&it.target).len();
+    let refused = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 60));
+    let why = stopped_short(&refused, 1);
+    assert!(why.contains(words), "{why}");
+    assert!(refused.nothing.is_none(), "{refused:?}");
     assert_eq!(recorded(&it), Vec::<String>::new());
+    assert_eq!(it.world.fakes.drive_store.refusals_recorded(), []);
+    assert_eq!(ops(&it.target).len(), handed);
 
-    let once = ["ask", "start, try 1", "begin", "converged with its report"];
-    let again = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 120));
-    converged(&again);
-    assert_eq!(recorded(&it), once);
-    let records = it.world.fakes.drive_store.applies_recorded();
-    let (ApplyRecord::Again(asked), ApplyRecord::Start(made)) = (&records[0], &records[1]) else {
-        panic!("recorded {records:?}")
+    // A policy that the store lacks is the answer, with or without an ask.
+    let undeclared = went(&applying(), Goes::Again, &Computer::new());
+    assert!(stopped_short(&undeclared, 4).contains("next publish"));
+
+    // A run by another branch's policy is at work on it.
+    let store = &it.world.fakes.drive_store;
+    declared_by(&it, "bolt/x");
+    for record in run_of_the_bolt(&it, APPLIED_AT + 60) {
+        store.place_apply(&record);
+    }
+    let held = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 120));
+    assert!(nothing(&held).contains(id(91).as_str()), "{held:?}");
+}
+
+/// Under a pattern a start alone says which channel is meant, so an ask for one
+/// more says what to do in its place: for the default branch, whose policy names
+/// no channel, and for a bolt's preview that ran before starts were recorded.
+#[test]
+fn an_ask_under_a_pattern_with_no_start_held_is_refused() {
+    let words = "Name the channel's next version by a move, or start its preview from its bolt.";
+    let bolt = bolt();
+    let (it, fakes) = (&bolt.it, &bolt.it.world.fakes);
+    fakes.drive_store.place_event(StoreEvent {
+        name: "v1.Declared".into(),
+        args: json!({
+            "repository": "acme/app", "branch": "bolt/x", "revision": "b0172a",
+            "installations": [
+                { "component": "lib", "installation": "preview", "channel": "alpha/*" },
+            ],
+            "channels": [],
+        }),
+        skippable: false,
+    });
+    applied_over(&it.world, &fakes.seams(), &bolt.ask).unwrap();
+    let handed = ops(&it.target).len();
+    let of_main = ApplyAsk {
+        branch: it.world.main.clone(),
+        ..bolt.ask.clone()
     };
-    assert_eq!(asked.start, asked.id);
-    assert_eq!(made.asked.as_ref(), Some(&asked.id));
-
-    it.target.runs_nothing(&cache());
-    converged(&went(&it, Goes::Again, &Computer::at(APPLIED_AT + 180)));
-    assert_eq!(recorded(&it)[once.len()..], once);
+    for asked in [&bolt.ask, &of_main] {
+        let (seams, history) = (fakes.seams(), it.world.history());
+        let refused = run(&seams, &history, asked, Goes::Again, None, &Computer::new());
+        let why = stopped_short(&refused, 1);
+        assert!(why.contains(words), "{why}");
+    }
+    assert_eq!(recorded(it), Vec::<String>::new());
+    assert_eq!(ops(&it.target).len(), handed);
 }
 
 /// A person ended timber while it wrote the end, so the begin stands alone: the

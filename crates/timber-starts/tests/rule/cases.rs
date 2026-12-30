@@ -597,33 +597,13 @@ cases! {
             .at("10:10", starts("B", 1, "10:25").carrying(1)),
     ];
 
-    an_ask_with_no_start_held_names_itself => [
+    an_ask_counts_for_nothing_where_no_start_is_held => [
         // Its deploys came before timber recorded a start.
         reported_with_no_start([]).at("10:10", nothing(Why::RunsItsVersion)),
-        reported_with_no_start([ask_with_no_start(1), void(ask_with_no_start(2))])
-            .at("10:10", starts("B", 1, "10:25").carrying(1)),
-        reported_with_no_start([
-            ask_with_no_start(1),
-            start(1, "B", 1, "10:10", "10:25").asked(1),
-            begin(1, 1),
-            reports("B"),
-            converged(1, 1, "B"),
-            void(ask_with_no_start(2)),
-        ])
-        .at("10:30", nothing(Why::RunsItsVersion)),
-        // An ask that names a start which is not held is for nothing.
         reported_with_no_start([void(ask(1, 1))]).at("10:10", nothing(Why::RunsItsVersion)),
-    ];
-
-    an_ask_with_no_start_held_is_of_no_channel_of_a_pattern => [
-        given([
-            policy(&[("staging", "alpha/*")]),
-            moves("alpha/a", "B"),
-            reports("B").with("channel", json!("alpha/a")),
-            void(ask_with_no_start(1)),
-        ])
-        .of("staging", "alpha/a")
-        .at("10:10", nothing(Why::RunsItsVersion)),
+        // Its own id is the id of no start.
+        reported_with_no_start([void(ask(1, 1).with("start", json!(ask_id(1))))])
+            .at("10:10", nothing(Why::RunsItsVersion)),
     ];
 }
 

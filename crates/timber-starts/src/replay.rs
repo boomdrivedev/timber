@@ -357,19 +357,16 @@ impl<'a> Replay<'a> {
     }
 
     /// An ask counts for the newest start once that one lapsed or ended,
-    /// whatever its answer. Where no start that counts is held, as where every
-    /// deploy came before timber recorded its starts, an ask has none to name
-    /// and names itself; not so under a pattern, where a start alone says which
-    /// channel is meant. The first ask stands.
+    /// whatever its answer, and for nothing where no start that counts is held.
+    /// The first ask stands.
     fn asked(&mut self, ask: &ApplyRetryRequested) -> bool {
         if !self.is_mine(&ask.repository, &ask.component, &ask.installation) || self.asked.is_some()
         {
             return false;
         }
-        let counts = match &self.newest {
-            Some(newest) => newest.id == ask.start && !matches!(newest.state, State::Out { .. }),
-            None => self.entry.is_some() && !self.pattern && ask.start == ask.id,
-        };
+        let counts = self.newest.as_ref().is_some_and(|newest| {
+            newest.id == ask.start && !matches!(newest.state, State::Out { .. })
+        });
         if !counts {
             return false;
         }

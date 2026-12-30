@@ -134,13 +134,15 @@ The rules that bind the design:
     it names the start that it follows, so a second ask of one start counts no more,
     and the channel's head is judged by the policy and the approvals of that moment.
     An installation whose deploys came before timber recorded starts has a report and
-    no start, so its ask has none to name. The published form asks for one, so the ask
-    names its own id, and the rule has a case for that.
-    `a-refused-apply-starts-again-only-on-a-new-fact` says that an ask names the ended
-    start, and here there is none. Under a pattern such an ask counts for nothing,
-    since it names no channel.
-    - Not taken: a null `start`. The published form refuses it, so the cloud would not
-      take the event.
+    no start, so there is none to ask for again. Where no start is due either, the
+    ask is refused, writes nothing and says to move the channel or wait for the next
+    version, and under a pattern to name the version by a move or start the preview
+    from its bolt, since a start alone says which channel is meant.
+    - Not taken: an ask that names its own id as its `start`. The field is the start
+      to try again, so the id of none is a false word in a record that stays.
+    - Not taken: a plain apply that starts such an installation by itself. Each
+      installation would go out again with nobody asking, over what somebody changed
+      on purpose.
 13. **A given start can name the component.** Where the command names none, `--start`
     takes it from the start. A start of another installation is refused with no
     begin. An error of the policy that the run meets after its begin is its end.
@@ -206,9 +208,7 @@ This change does not reach main before production's cloud does all of these:
 - it takes the four events `ApplyJobStarted`, `ApplyFinished`, `ApplyTimedOut` and
   `ApplyRetryRequested`;
 - it writes the starts and the lapses, since on its drives no command writes a lapse;
-- it reads a renamed repository's events under each name that it had;
-- it runs the rule of this release, which counts an ask that names itself. An older
-  one counts neither that ask nor the start that carries it.
+- it reads a renamed repository's events under each name that it had.
 
 Then these move, in this order:
 

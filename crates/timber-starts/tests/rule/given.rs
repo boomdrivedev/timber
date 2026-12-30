@@ -55,7 +55,7 @@ fn run_id(n: u32) -> String {
     format!("019b3e2b-0000-7000-8000-{n:012}")
 }
 
-fn ask_id(n: u32) -> String {
+pub fn ask_id(n: u32) -> String {
     format!("019b3e2c-0000-7000-8000-{n:012}")
 }
 
@@ -268,11 +268,6 @@ pub fn ask(ask: u32, n: u32) -> Given {
         n,
         json!({ "id": ask_id(ask), "member": "mbr-1" }),
     )
-}
-
-/// An ask of staging where no start of it is held: it names itself.
-pub fn ask_with_no_start(ask: u32) -> Given {
-    self::ask(ask, ask).with("start", json!(ask_id(ask)))
 }
 
 /// The event, which must not count.

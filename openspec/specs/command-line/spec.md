@@ -2050,17 +2050,24 @@ start is out it SHALL record no ask and say so.
 - **WHEN** `live`'s newest start is out
 - **THEN** `timber apply live --again` names that start, exits 0, and records no ask
 
-### Requirement: A person asks for a deploy where no start is held
+### Requirement: An ask with no start held is refused
 
 Where the store holds no start of the installation that counts, `timber apply
-<installation> --again` SHALL record an ask that names itself where the
-installation runs its channel's version by the store, and SHALL apply as without
-`--again` where the rule makes a start.
+<installation> --again` SHALL apply as without `--again` where the rule makes a
+start or the store's policy lacks the installation, and name a run that another
+branch's policy started. Otherwise it SHALL record nothing, exit 1 and say to move
+the channel or wait for the next version. Under a pattern it SHALL say to name the
+version by a move, or start the preview from its bolt.
 
 #### Scenario: Once more where no start is held
 
-- **WHEN** the store holds a report that `live` runs its channel's version and no start of `live`, the target runs nothing, and `timber apply live --again` runs on a host
-- **THEN** the version is applied, and the store holds the ask, a start that carries it, its begin and its end
+- **WHEN** the store holds a report that `production-eu` runs its channel's version and no start of it, and `timber apply production-eu --again` runs on a host
+- **THEN** it exits 1 with `No deploy of production-eu is recorded yet. Move its channel, or wait for the next version.`, and the store holds no new event
+
+#### Scenario: Once more under a pattern
+
+- **WHEN** `preview` follows `alpha/*`, no start of it is held, and `timber apply preview --again` runs on a host
+- **THEN** it exits 1 with `Name the channel's next version by a move, or start its preview from its bolt.`, and the store holds no new event
 
 ### Requirement: An ask is made at a computer and names no start
 

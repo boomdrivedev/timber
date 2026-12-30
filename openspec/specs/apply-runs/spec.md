@@ -55,12 +55,12 @@ say why.
 
 ### Requirement: The exit of an apply that applies nothing says whether the version is there
 
-An apply that applies nothing SHALL exit 0 where the installation runs its
-channel's version, another run or start is at work on it, or the channel names no
-version or is closed. Otherwise it SHALL exit 1 where only an ask or a new fact starts the next
-deploy, 3 where a later start is still to come or what runs can't be read, and 4
-where the store's policy does not declare the installation or has it follow another
-channel.
+An apply that applies nothing, but for an ask with no start held, SHALL exit 0
+where the installation runs its channel's version, another run or start is at work
+on it, or the channel names no version or is closed. Otherwise it SHALL exit 1
+where only an ask or a new fact starts the next deploy, 3 where a later start is
+still to come or what runs can't be read, and 4 where the store's policy does not
+declare the installation or has it follow another channel.
 
 #### Scenario: A try that waits
 
