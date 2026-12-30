@@ -628,7 +628,8 @@ impl DeclaredPolicy {
     }
 
     /// Whether the policy declares no installation and no channel, names
-    /// nothing that starts a publish, and no change waits, which a drive store holding no policy takes as the one it holds.
+    /// nothing that starts a publish, and no change waits, which a drive store
+    /// takes as the one it holds of a branch that has none.
     pub fn declares_nothing(&self) -> bool {
         self.installations.is_empty()
             && self.channels.is_empty()
@@ -787,9 +788,10 @@ pub trait DriveStore {
     /// kept once: a publish by its component and version, whatever link a
     /// later record of it carries, a report and a signed policy by its
     /// envelope's digest. A publish is held
-    /// with its link whole. A policy is written only where the repository's newest
-    /// policy, read from the source, declares other installations or
-    /// channels, holding none counting as a policy that declares neither;
+    /// with its link whole. A policy is written only where the newest policy of
+    /// its own branch, read from the source, declares otherwise
+    /// ([`DeclaredPolicy::declares_the_same`]), a branch holding none counting
+    /// as one whose policy declares nothing, whatever another branch holds;
     /// where the drive store does not read its store from the source, it writes
     /// the policy whatever it holds. A record is held whatever the store's
     /// sync, waiting on the host's copy until it goes

@@ -590,7 +590,7 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
 });
 
 /// Each policy a landing declares, by the sequence of its event, so a
-/// repository's newest is its row of the greatest sequence
+/// branch's newest is its row of the greatest sequence
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
     Table::new("policies")

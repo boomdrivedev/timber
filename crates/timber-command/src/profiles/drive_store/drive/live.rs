@@ -629,8 +629,10 @@ impl<'a> LiveDriveStore<'a> {
                 if self.read() == Ok(Read::Source) {
                     let newest = self.rows(
                         &format!(
-                            "select * from policies where repository = {} order by seq desc limit 1",
-                            literal(self.keeping.bound())
+                            "select * from policies where repository = {} and branch = {} order by \
+                             seq desc limit 1",
+                            literal(self.keeping.bound()),
+                            literal(policy.branch.as_str())
                         ),
                         &what,
                     )?;
@@ -2012,6 +2014,14 @@ mod tests {
         .unwrap_or_else(|error| panic!("the store did not open: {error}"))
     }
 
+    /// `policy`, landed on `branch`.
+    fn on(branch: &str, policy: DeclaredPolicy) -> DeclaredPolicy {
+        DeclaredPolicy {
+            branch: Branch::new(branch),
+            ..policy
+        }
+    }
+
     /// The policy of `revision` declaring `installation` of `lib`, following
     /// `beta` and applied by `applied_by`, and the channel `beta`.
     fn policy(revision: &str, installation: &str, applied_by: Option<AppliedBy>) -> DeclaredPolicy {
@@ -2666,6 +2676,95 @@ mod tests {
             let held = drive_store.refusals().unwrap();
             assert_eq!(held, vec![refused]);
             assert_eq!(held[0].source.seam, Seam::DriveStore);
+        });
+    }
+
+    /// The newest policy that `App` holds of `main` in `store`.
+    fn mains_newest(kit: &Kit, store: &OpenStore) -> Option<DeclaredPolicy> {
+        held(kit, store)
+            .unwrap()
+            .into_iter()
+            .rev()
+            .find(|policy| policy.branch == Branch::new("main"))
+    }
+
+    /// Main's A, a bolt's B, and B again as main's landing of the bolt: the
+    /// policy is compared with main's own newest, so main's newest is B, and
+    /// B once more on main writes nothing
+    /// (timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same).
+    #[test]
+    fn a_merged_bolts_policy_is_written_for_main_too() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let made = [
+                policy("4f2a9c1", "srv", None),
+                on("bolt/next", policy("7b0e3d9", "preview", None)),
+                policy("9c8d7e6", "preview", None),
+            ];
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+            assert_eq!(mains_newest(&kit, &store), Some(made[2].clone()));
+            recorded(&kit, &store, &[policy("a1b2c3d", "preview", None)]).await;
+            assert_eq!(held(&kit, &store), Ok(made.to_vec()));
+        });
+    }
+
+    /// The bolt's channel closed, as the cloud writes it, before main's
+    /// publish: main's newest is the bolt's policy, under main's name.
+    #[test]
+    fn a_merged_bolts_policy_is_written_for_main_after_its_channel_closed() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let bolts = on("bolt/next", policy("7b0e3d9", "preview", None));
+            let mains = policy("9c8d7e6", "preview", None);
+            recorded(&kit, &store, &[policy("4f2a9c1", "srv", None), bolts]).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            LiveDriveStore::new(&store, &keeping, &reading)
+                .commit(
+                    vec![Event::ChannelClosed(v1::ChannelClosed {
+                        at: utc(1_793_000_000),
+                        branch: "bolt/next".into(),
+                        channel: v1::Channel("next".into()),
+                        component: v1::Component("lib".into()),
+                        repository: v1::Repository("acme/app".into()),
+                    })],
+                    "the close of a channel",
+                )
+                .await
+                .unwrap();
+            recorded(&kit, &store, std::slice::from_ref(&mains)).await;
+            assert_eq!(mains_newest(&kit, &store), Some(mains));
+        });
+    }
+
+    /// A store whose newest policy is a bolt's, and whose main landed the
+    /// same with none written for it, holds main's own after main's next
+    /// publish of it.
+    #[test]
+    fn a_main_left_behind_its_merged_bolt_is_right_after_its_next_publish() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let keeping = Keeping::new(&repository("App"), &[]);
+            let reading = Reading::new(kit.state(), &local(), false);
+            let standing = [
+                policy("4f2a9c1", "srv", None),
+                on("bolt/next", policy("7b0e3d9", "preview", None)),
+            ];
+            let events = standing
+                .iter()
+                .map(|policy| {
+                    Event::Declared(declared(v1::Repository("acme/app".into()), policy).unwrap())
+                })
+                .collect();
+            LiveDriveStore::new(&store, &keeping, &reading)
+                .commit(events, "the policies that stand")
+                .await
+                .unwrap();
+            assert_eq!(mains_newest(&kit, &store), Some(standing[0].clone()));
+            let next = policy("b2c3d4e", "preview", None);
+            recorded(&kit, &store, std::slice::from_ref(&next)).await;
+            assert_eq!(mains_newest(&kit, &store), Some(next));
         });
     }
 
