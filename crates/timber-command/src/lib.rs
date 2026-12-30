@@ -50,6 +50,8 @@ use timber_seams::{
     TreeMerge,
 };
 
+use crate::profiles::setup::unseen::Unseen;
+
 pub mod bindings;
 mod clock;
 pub mod commands;
@@ -406,6 +408,19 @@ pub fn main(build: Build) -> ! {
     let matches = Cli::command().version(words).get_matches();
     let mut cli = Cli::from_arg_matches(&matches).unwrap_or_else(|refused| refused.exit());
     let at = std::env::current_dir().expect("a working directory");
+    // The binding is made and the policy read before the first question, so
+    // the terminal is hushed before either. The process ends with no drop, so
+    // this one is dropped by hand.
+    let unseen = match &cli.command {
+        Command::Init(args) if args.asks_hidden() => Some(Unseen::begin()),
+        _ => None,
+    };
+    if let Some(Err(e)) = &unseen {
+        let _ = writeln!(
+            std::io::stderr(),
+            "the terminal still shows what is typed, so paste nothing before a question: {e}"
+        );
+    }
     let binding = cli.bound(&at);
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
@@ -414,6 +429,7 @@ pub fn main(build: Build) -> ! {
         let passed_over = binding.seams.landing.passed_over();
         let _ = tell_passed_over(&passed_over, &mut std::io::stderr().lock());
     }
+    drop(unseen);
     std::process::exit(code);
 }
 

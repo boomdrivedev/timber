@@ -19,7 +19,7 @@ use secretspec::{
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, FINGERPRINT_KEY};
 use zeroize::Zeroizing;
 
-use super::{Hidden, Keys, Lacks, PROFILE, PROJECT};
+use super::{unseen, Hidden, Keys, Lacks, PROFILE, PROJECT};
 
 fn source() -> Source {
     Source::new(Seam::Host, "SecretSpec")
@@ -130,10 +130,12 @@ pub struct Terminal;
 
 impl Prompt for Terminal {
     fn hidden(&self, question: &str, help: &str) -> Result<Option<Zeroizing<String>>, String> {
-        let asked = Password::new(question)
-            .without_confirmation()
-            .with_help_message(help)
-            .prompt();
+        let asked = unseen::asked(|| {
+            Password::new(question)
+                .without_confirmation()
+                .with_help_message(help)
+                .prompt()
+        });
         match asked {
             Ok(given) => Ok(Some(Zeroizing::new(given))),
             Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),

@@ -293,7 +293,7 @@ channel closed or a signed policy offered, SHALL be no step.
 
 #### Scenario: An event that carries no claim
 
-- **WHEN** timber's store holds a `v1.ApplyStarted` event
+- **WHEN** timber's store holds a `v1.ApplyStarted`, `v1.ApplyJobStarted`, `v1.ApplyFinished`, `v1.ApplyTimedOut` or `v1.ApplyRetryRequested` event
 - **THEN** it is no step, and the store holds where every other check holds
 
 ### Requirement: A promotion's predecessor is held before it

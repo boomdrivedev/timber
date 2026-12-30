@@ -125,9 +125,19 @@ pub fn spoken() -> Spoken {
 /// `require/0/signers/0`; a text deeper than that is held to each form of
 /// secret.
 const REPOSITORY_NAMES: &[(&str, &str)] = &[
+    ("v1.ApplyFinished", "/component"),
+    ("v1.ApplyFinished", "/installation"),
+    ("v1.ApplyFinished", "/answer/source/profile"),
+    ("v1.ApplyFinished", "/answer/words"),
+    ("v1.ApplyJobStarted", "/component"),
+    ("v1.ApplyJobStarted", "/installation"),
+    ("v1.ApplyRetryRequested", "/component"),
+    ("v1.ApplyRetryRequested", "/installation"),
     ("v1.ApplyStarted", "/component"),
     ("v1.ApplyStarted", "/installation"),
     ("v1.ApplyStarted", "/channel"),
+    ("v1.ApplyTimedOut", "/component"),
+    ("v1.ApplyTimedOut", "/installation"),
     ("v1.ChannelClosed", "/component"),
     ("v1.ChannelClosed", "/channel"),
     ("v1.ChannelClosed", "/branch"),
@@ -630,11 +640,10 @@ fn seq(context: &MaterializeContext<'_>) -> Value {
 /// The store's LiveStore schema, which weir builds at the opening: its six
 /// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
-/// read again leaves one row, and every event is a row
+/// read again leaves one row
 /// (timbers-records-are-events-of-its-store-for-each-drive). An event that
-/// the cloud alone writes into the store and timber reads nothing of, a
-/// start of an apply among them, is no row of timber's: its materializer
-/// writes nothing.
+/// no question of timber's reads from a table, those of an apply's start
+/// among them, is no row: its materializer writes nothing.
 pub fn schema() -> SchemaBuilder {
     let (publishes, promotions, reports, refusals, policies, signed) = (
         &*PUBLISHES,
@@ -652,6 +661,10 @@ pub fn schema() -> SchemaBuilder {
         .table(policies.clone())
         .table(signed.clone())
         .materialize::<v1::ApplyStarted, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyJobStarted, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyFinished, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyTimedOut, _>(|_, _| Ok(()))
+        .materialize::<v1::ApplyRetryRequested, _>(|_, _| Ok(()))
         .materialize::<v1::ChannelClosed, _>(|_, _| Ok(()))
         .materialize::<v1::PolicyLanded, _>(|_, _| Ok(()))
         .materialize::<v1::RunCarried, _>(|_, _| Ok(()))
@@ -1191,6 +1204,13 @@ pub(super) mod tests {
                     example_of("SignedPolicyOffered", 0),
                 ),
                 ("v1.Declared", example_of("Declared", 4)),
+                ("v1.ApplyJobStarted", example_of("ApplyJobStarted", 0)),
+                ("v1.ApplyFinished", example_of("ApplyFinished", 0)),
+                ("v1.ApplyTimedOut", example_of("ApplyTimedOut", 0)),
+                (
+                    "v1.ApplyRetryRequested",
+                    example_of("ApplyRetryRequested", 0),
+                ),
             ];
             let inputs = events
                 .iter()

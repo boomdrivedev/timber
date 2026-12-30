@@ -301,6 +301,10 @@ const NO_CLAIM: &[&str] = &[
     v1::Declared::NAME,
     v1::Refused::NAME,
     v1::ApplyStarted::NAME,
+    v1::ApplyJobStarted::NAME,
+    v1::ApplyFinished::NAME,
+    v1::ApplyTimedOut::NAME,
+    v1::ApplyRetryRequested::NAME,
     v1::ChannelClosed::NAME,
     v1::SignedPolicyOffered::NAME,
 ];

@@ -17,7 +17,10 @@
 //! head, its checkpoint byte for byte, and one that the cloud wrote is
 //! answered by its name, since a computer's own ledger has none
 //! (a-local-trust-domains-ledger-takes-the-clouds-one-ledger-schema,
-//! each-store-writes-its-signed-head-into-the-ledger).
+//! each-store-writes-its-signed-head-into-the-ledger). A head whose store
+//! started over names in `startedOverFrom` the head before it. It reads as
+//! any other: an act stands by the first head of its store's own tree, so a
+//! head of the store before holds none of the new store's acts.
 
 use timber_seams::domain::{Head, KeyEvent, KeyLine, Principal, Root, Sshsig, StoreHead};
 use timber_seams::Digest;
@@ -280,6 +283,9 @@ pub fn published(event: &KeyEvent, domain: Option<&Digest>) -> Result<Event, Str
             root: v1::Root(head.root.as_str().to_string()),
             size: i64::try_from(head.size)
                 .map_err(|_| format!("the head's size {} is past a size", head.size))?,
+            // The step that empties a store says that it started over, and
+            // no step of timber's empties one.
+            started_over_from: None,
             store: v1::Store(head.store.clone()),
             written_by: v1::HeadWriter::Host(v1::Host(head.host.clone())),
         })),

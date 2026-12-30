@@ -11,15 +11,16 @@ code cite by number. Nothing new goes into the statement
 (`new-design-goes-into-boom-not-blueprints`).
 
 The code takes sluice's shape
-(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): seven
+(`the-scaffold-is-sluices-and-the-binary-names-its-revision`): eight
 crates under `crates/`, with sluice's gate and flake. `timber-verify` is
 the check of a drive's export, the check of a move and the policy file's
-reading, which the page runs as WebAssembly. `timber-command` is the whole
-command line, and `timber` the program, which holds the id of its files
-and nothing else, so a commit compiles no library again: put no code there.
-The language is Rust. Every cargo and moon command that builds, checks or
-tests runs as `sluice exec main -- <command>`, which gives it the devenv
-shell's tools; any other runs inside `devenv shell`.
+reading, which the page runs as WebAssembly. `timber-starts` is the rule of
+when an apply starts, pure, for the binary, the cloud and the page.
+`timber-command` is the whole command line, and `timber` the program, which
+holds the id of its files and nothing else, so a commit compiles no library
+again: put no code there. The language is Rust. Every cargo and moon command
+that builds, checks or tests runs as `sluice exec main -- <command>`, which
+gives it the devenv shell's tools; any other runs inside `devenv shell`.
 
 ## The family
 
@@ -79,7 +80,8 @@ repository, as much as a passing gate.
   worktree of a clone shares those results. So a task names as inputs
   only the files that it reads, and a slow test or lint that names
   nearly every crate is a fault to mend, not a fact to live with. Here
-  `command:lint` and `command:test` name every crate but `timber`.
+  `command:lint` and `command:test` name every crate but `timber` and
+  `timber-starts`.
 - Before you add a crate, a dependency between crates, or an input: ask
   which slow checks each later edit will then run. Put logic where few
   others depend on it, but none in `timber`.

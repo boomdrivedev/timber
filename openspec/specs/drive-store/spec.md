@@ -832,15 +832,15 @@ envelope, the channels and the installations, as the event holds them.
 
 ### Requirement: An event that timber does not read is no row of timber's
 
-The store SHALL hold each event of its schema that the cloud writes and
-timber reads nothing of, a start of an apply, a closed channel, a policy's
-landing, a carried run and a signed policy offered, and its materializer
-SHALL write no row
+The store SHALL hold each event of its schema that no table of timber's
+holds: a start of an apply, its run's begin and end, its lapse and an ask to
+try it again, a closed channel, a policy's landing, a carried run and a
+signed policy offered. Its materializer SHALL write no row
 (`timbers-records-are-events-of-its-store-for-each-drive`).
 
 #### Scenario: A start of an apply committed
 
-- **WHEN** the first example of `v1.ApplyStarted` is committed with a publish, a policy and a refusal
+- **WHEN** the first example of each of `v1.ApplyStarted`, `v1.ApplyJobStarted`, `v1.ApplyFinished`, `v1.ApplyTimedOut` and `v1.ApplyRetryRequested` is committed with a publish, a policy and a refusal
 - **THEN** the commit is taken, and the tables hold the rows of the publish, the policy and the refusal alone
 
 ### Requirement: A command too old to start the serving process holds the store alone
