@@ -560,6 +560,31 @@ const LANDED: IsLanded = IsLanded {
     read: Read::Source,
 };
 
+/// The default branch is the one that the remote names, whichever is checked
+/// out; with no remote `main`, else the one branch held, and unreadable where
+/// several are.
+#[test]
+fn the_default_branch_is_never_the_one_checked_out() {
+    let scratch = Scratch::new();
+    let host = scratch.clone_as("host");
+    host.git(&["checkout", "-q", "-b", "bolt/x"]);
+    let default = |remote: Option<&str>| {
+        PlainBranch::new(&host.path, remote.map(Into::into)).default_branch()
+    };
+    assert_eq!(default(Some("origin")), Ok(main_branch()));
+    assert_eq!(default(None), Ok(main_branch()));
+
+    host.git(&["branch", "-m", "main", "trunk"]);
+    let Err(SeamError::Unreadable(not)) = default(None) else {
+        panic!("answered {:?}", default(None))
+    };
+    let said = not.said.unwrap();
+    assert!(said.contains("trunk") && said.contains("bolt/x"), "{said}");
+    host.git(&["checkout", "-q", "trunk"]);
+    host.git(&["branch", "-q", "-D", "bolt/x"]);
+    assert_eq!(default(None), Ok(Branch::new("trunk")));
+}
+
 /// The newest landing that the host read, by timber's copy or by git's own of
 /// the remote, whichever holds the other, and never the clone's own `main`.
 #[test]

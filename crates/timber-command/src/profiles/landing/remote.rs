@@ -129,7 +129,7 @@ pub(super) fn default_branch(
         if held.code == Some(0) {
             return Ok(Branch::new(MAIN));
         }
-        return Ok(named("HEAD", HEADS)?.unwrap_or_else(|| Branch::new(MAIN)));
+        return the_only_one(git, &run);
     };
     match run(&["ls-remote", "--symref", address, "HEAD"], &[0]) {
         Ok(ran) => {
@@ -145,5 +145,35 @@ pub(super) fn default_branch(
             named(&format!("{copy}HEAD"), &copy)?.ok_or(not)
         }
         Err(not) => Err(not),
+    }
+}
+
+/// The one branch of a repository with no remote and no [`MAIN`], [`MAIN`]
+/// where it holds none. Unreadable where it holds several: the branch checked
+/// out can be a bolt, so nothing there says which is the default one.
+fn the_only_one(
+    git: &Tool,
+    run: &impl Fn(&[&str], &[i32]) -> SeamResult<Ran>,
+) -> SeamResult<Branch> {
+    let listed = run(
+        &["for-each-ref", "--format=%(objectname) %(refname)", HEADS],
+        &[0],
+    )?;
+    let said = String::from_utf8_lossy(&listed.stdout);
+    let branches: Vec<&str> = said
+        .lines()
+        .filter_map(|line| line.split_once(' ')?.1.strip_prefix(HEADS))
+        .collect();
+    match branches.as_slice() {
+        [] => Ok(Branch::new(MAIN)),
+        [one] => Ok(Branch::new(*one)),
+        several => Err(SeamError::unreadable(
+            git.source(),
+            "the default branch",
+            Some(format!(
+                "the repository has no remote and no {MAIN}, and holds {}: name its remote",
+                several.join(", ")
+            )),
+        )),
     }
 }
