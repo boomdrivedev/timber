@@ -28,6 +28,7 @@ use clap::CommandFactory;
 use scratch::recorder::{Ran, Recorder};
 use scratch::{
     git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Repo, Scratch, Task,
+    POLICY_FILE,
 };
 use serde_json::{json, Value};
 use timber_command::profiles::store::layout::Layout;
@@ -232,6 +233,127 @@ impl Host {
         let state = fs::read_to_string(self.folder.with_extension("state")).unwrap();
         state.lines().next().unwrap().to_string()
     }
+
+    /// The policy has every bolt move a channel of its own, by the one pattern
+    /// `alpha/*`, and `preview` follow it into a folder for each channel. It
+    /// writes no bolt's channel.
+    fn previews_every_bolt(&self) {
+        let repo = &self.scratch.repo;
+        let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+        let previews = format!(
+            "\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.preview]\nchannel = \"alpha/*\"\n\n\
+             [installations.preview.target.folder]\npath = \"{}/{{{{channel}}}}\"\n",
+            self.scratch.path().join("previews").display()
+        );
+        repo.write(POLICY_FILE, &(policy + &previews));
+    }
+
+    /// A merge into `bolt` that changes the site, published and followed: the
+    /// version, its index, and the answer of the follow.
+    fn merged_into(&self, bolt: &str, message: &str) -> (String, String, Value) {
+        let repo = &self.scratch.repo;
+        if repo.git(&["branch", "--list", bolt]).is_empty() {
+            repo.git(&["checkout", "-q", "-b", bolt, "main"]);
+        } else {
+            repo.git(&["checkout", "-q", bolt]);
+        }
+        repo.write("web/more.txt", message);
+        let landed = repo.commit(message);
+        repo.git(&["push", "-q", "origin", bolt]);
+        let (code, json) = self.timber(&["publish", &landed, "--branch", bolt]);
+        assert_eq!(code, Some(0), "{json}");
+        let component = &json["value"]["components"][0]["value"];
+        let text = |name: &str| component[name].as_str().unwrap().to_string();
+        let (version, index) = (text("version"), text("index"));
+        let (code, followed) = self.timber(&["follow", &version, "--branch", bolt]);
+        assert_eq!(code, Some(0), "{followed}");
+        repo.git(&["checkout", "-q", "main"]);
+        (version, index, followed)
+    }
+
+    /// The index that the preview of `channel` runs, none where none is there.
+    fn previewed(&self, channel: &str) -> Option<String> {
+        let state = self
+            .scratch
+            .path()
+            .join(format!("previews/{channel}.state"));
+        let state = fs::read_to_string(state).ok()?;
+        state.lines().next().map(str::to_string)
+    }
+}
+
+// Requirement: A pattern makes a branch's own channel
+
+/// `main`'s policy says once that every bolt gets a preview. No file names the
+/// bolt's channel, and each merge into the bolt puts its preview out.
+#[test]
+fn a_bolts_preview_goes_out_by_the_pattern_that_mains_policy_writes_once() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+
+    let mut before = None;
+    for message in ["feat: of the bolt", "feat: more of the bolt"] {
+        let (version, index, followed) = host.merged_into("bolt/x", message);
+        assert!(version.contains("-bolt.x."), "{version}");
+        let channels = followed["value"]["channels"].as_array().unwrap();
+        assert_eq!(channels.len(), 1, "{followed}");
+        assert_eq!(channels[0]["channel"]["name"], "alpha/x", "{followed}");
+        assert_eq!(channels[0]["value"]["promoted"], "moved", "{followed}");
+
+        let (code, json) = host.timber(&["apply", "preview", "--branch", "bolt/x"]);
+        assert_eq!(code, Some(0), "{json}");
+        assert_eq!(json["value"]["channel"], "alpha/x", "{json}");
+        assert_eq!(json["value"]["version"], version.as_str(), "{json}");
+        assert_eq!(host.previewed("alpha/x"), Some(index.clone()));
+        assert_ne!(before.replace(index.clone()), Some(index));
+    }
+}
+
+/// One apply of the installation by `main`'s policy puts out each open bolt's
+/// version, each at an address of its own, and says so where there is none.
+#[test]
+fn an_apply_by_the_pattern_puts_out_each_open_bolt_and_none_is_no_success() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+    let apply = || host.timber(&["apply", "preview"]);
+    let none = |(code, json): (Option<i32>, Value)| {
+        assert_eq!(code, Some(4), "{json}");
+        assert_eq!(json["error"]["kind"], "absent", "{json}");
+        assert!(json.to_string().contains("alpha/*"), "{json}");
+    };
+    none(apply());
+
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let (_, y, _) = host.merged_into("bolt/y", "feat: of y");
+    let (code, json) = apply();
+    assert_eq!(code, Some(0), "{json}");
+    let applied: Vec<&str> = json["value"]["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each["channel"].as_str().unwrap())
+        .collect();
+    assert_eq!(applied, ["alpha/x", "alpha/y"], "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(host.previewed("alpha/y"), Some(y.clone()));
+    assert!(!host.folder.exists(), "production was put out");
+
+    // A bolt whose branch is deleted has no preview to put out.
+    let repo = &host.scratch.repo;
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
+    let (code, json) = apply();
+    assert_eq!(code, Some(0), "{json}");
+    let left = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(left.len(), 1, "{json}");
+    assert_eq!(left[0]["channel"], "alpha/y", "{json}");
+    assert_eq!(left[0]["value"]["applied"], false, "{json}");
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/y"]);
+    none(apply());
 }
 
 /// The one channel's answer of `timber follow`, which must be `beta`'s.
