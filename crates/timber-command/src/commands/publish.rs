@@ -1687,6 +1687,10 @@ mod tests {
             ("studio:sites/shop.git", None),
             ("https://me:s3cret@example.com/sites/shop.git", hidden),
             ("https://s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab/s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab#s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab?s3cret@example.com/sites/shop.git", hidden),
+            ("https://example.com/sites/shop.git#s3cret", hidden),
         ] {
             let shown = shown.unwrap_or(address);
             let lines = [

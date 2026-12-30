@@ -198,9 +198,9 @@ A to Z, whatever branch stands beside either.
 
 ### Requirement: An address holds no secret and no path of a computer
 
-An address SHALL hold no part of the remote's user, password or query, and
-timber SHALL name none of them in an answer about it, but for the user that an
-SSH address names with no password. The same SHALL hold for every answer of the
+An address SHALL hold no part of the remote's user, password, query or
+fragment, and timber SHALL name none of them in an answer about it, but for the
+user that an SSH address names with no password. The same SHALL hold for every answer of the
 landing and of the history, in git's own words too. A remote at a path of
 the computer's own disk SHALL give no address, so no signed claim names a
 folder of a host.

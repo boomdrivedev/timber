@@ -50,16 +50,41 @@ pub fn printable(text: &str) -> String {
     printed
 }
 
-/// `text`, an address or words that hold some, with no user, password or query
-/// in an address that has a scheme: a token stands in any of the three. The
-/// user that an SSH address names stays where no password is beside it, since
-/// it is a name and the address does not work without it.
+/// The bytes at the start of `after`, what follows an address's `://`, that are
+/// a user and a password of which a `/`, `?` or `#` is written as it is: up to
+/// the last `@` of the word where what follows the `:` is no port. git takes
+/// no such address, and names it in its error. A password that reads as a port
+/// up to its `/` can't be told from one.
+fn unescaped_password(after: &str) -> usize {
+    let word = &after[..after.find(char::is_whitespace).unwrap_or(after.len())];
+    let host = &word[..word.find(['/', '?', '#']).unwrap_or(word.len())];
+    // The colons of an IPv6 host stand in its brackets, before its port's.
+    let bracket = host
+        .find(':')
+        .filter(|at| host[..*at].rsplit('@').next() == Some("["))
+        .and_then(|_| host.find(']'));
+    let from = bracket.unwrap_or(0);
+    let Some(colon) = host[from..].find(':').map(|at| from + at + 1) else {
+        return 0;
+    };
+    let port = &host[colon..];
+    if port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok() {
+        return 0;
+    }
+    word[colon..].rfind('@').map_or(0, |at| colon + at + 1)
+}
+
+/// `text`, an address or words that hold some, with no user, password, query or
+/// fragment in an address that has a scheme: a token stands in any of the four.
+/// The user that an SSH address names stays where no password is beside it,
+/// since it is a name and the address does not work without it.
 pub fn without_secrets(text: &str) -> String {
     let mut shown = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {
         let (scheme, after) = rest.split_at(at + "://".len());
         shown.push_str(scheme);
+        let after = &after[unescaped_password(after)..];
         let ends = |c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace();
         let (host, after) = after.split_at(after.find(ends).unwrap_or(after.len()));
         let host = match host.rsplit_once('@') {
@@ -70,9 +95,9 @@ pub fn without_secrets(text: &str) -> String {
         shown.push_str(host);
         let ends = |c: char| matches!(c, '"' | '\'' | '`' | '<' | '>') || c.is_whitespace();
         let (path, after) = after.split_at(after.find(ends).unwrap_or(after.len()));
-        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let (path, query) = path.split_once(['?', '#']).unwrap_or((path, ""));
         shown.push_str(path);
-        // The mark that ends the words around it is none of the query's.
+        // The mark that ends the words around it is none of the query's or the fragment's.
         let mark = query.trim_end_matches([':', ',', '.', ';', ')']);
         shown.push_str(&query[mark.len()..]);
         rest = after;
@@ -103,6 +128,47 @@ mod tests {
                  'https://far/r?t0ken' or https://far?t0ken: ann@far",
                 "git ls-remote https://far/r refs/heads/*: no 'https://far', \
                  'https://far/r' or https://far: ann@far",
+            ),
+        ] {
+            assert_eq!(without_secrets(text), shown);
+        }
+    }
+
+    #[test]
+    fn no_password_with_an_unescaped_mark_is_shown() {
+        for (text, shown) in [
+            ("https://me:ab/t0ken@far/o/r.git", "https://far/o/r.git"),
+            ("https://me:ab#t0ken@far/o/r.git", "https://far/o/r.git"),
+            ("https://me:ab?t0ken@far/o/r.git", "https://far/o/r.git"),
+            ("https://me:/t0ken@far/o/r.git", "https://far/o/r.git"),
+            ("https://me:123456/t0ken@far/r", "https://far/r"),
+            ("https://me:a@b/t0k@en@far:80/r", "https://far:80/r"),
+            ("https://me@corp:ab/t0ken@far/r", "https://far/r"),
+            ("ssh://me:ab/t0ken@far/o/r.git", "ssh://far/o/r.git"),
+            (
+                "git remote add origin https://me:a'b/t0ken@far/r: ann@far",
+                "git remote add origin https://far/r: ann@far",
+            ),
+            // A port, and the path after it, stay.
+            ("https://far:5000/o/r@2.git", "https://far:5000/o/r@2.git"),
+            ("https://[::1]:5000/r@2.git", "https://[::1]:5000/r@2.git"),
+            ("https://t0ken@[::1]/r@2.git", "https://[::1]/r@2.git"),
+            ("ssh://git@far:22/o/r@2.git", "ssh://git@far:22/o/r@2.git"),
+            ("https://far: ann@far", "https://far: ann@far"),
+        ] {
+            assert_eq!(without_secrets(text), shown);
+        }
+    }
+
+    #[test]
+    fn no_fragment_of_an_address_is_shown() {
+        for (text, shown) in [
+            ("https://far/o/r.git#t0ken", "https://far/o/r.git"),
+            ("https://far/o/r.git#t0ken?a", "https://far/o/r.git"),
+            ("https://far#t0ken", "https://far"),
+            (
+                "no 'https://far/r#t0ken', or https://far/r#t0ken: gone",
+                "no 'https://far/r', or https://far/r: gone",
             ),
         ] {
             assert_eq!(without_secrets(text), shown);
