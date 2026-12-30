@@ -257,6 +257,10 @@ pub struct ApplyEvents {
     /// The repository that the drive store records under, as its events
     /// name it.
     pub repository: String,
+    /// The names that the repository had before, oldest first, under which its
+    /// older events stand.
+    #[serde(default)]
+    pub before: Vec<String>,
     pub events: Vec<StoreEvent>,
     pub read: Read,
 }

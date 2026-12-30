@@ -48,7 +48,7 @@ The rules that bind the design:
    ```mermaid
    flowchart TB
      lapse["with no cloud: write a lapse that is due"] --> rule["ask the rule"]
-     rule -->|nothing| why["say why, exit 0"]
+     rule -->|nothing| why["say why: exit 0, 1, 3 or 4"]
      rule -->|start| person{"at a terminal?"}
      person -->|yes| question["checks and question"]
      question -->|no| declined["nothing written"]
@@ -67,10 +67,17 @@ The rules that bind the design:
    next run of it.
    - Not taken: the question under the start. A person who goes to lunch would hold
      the installation until the wait ends, and a no would need an end.
-3. **"Nothing to start" is an answer and not an error**, exit 0: a scheduler that
-   runs `timber apply` each hour finds nothing most of the time, and a job whose
-   start was replaced did right. A start of another installation is a wrong
-   argument, so it is refused.
+3. **The exit of an apply that applies nothing says whether the version is live.** A
+   scheduler that runs `timber apply` each hour shows red for as long as it is not.
+
+   | Exit | Where |
+   |---|---|
+   | 0 | the version is there, another run or start is at work on it, or the channel names none |
+   | 1 | the last run ended refused, or the target answers with something else: only a person's ask or a new fact starts it |
+   | 3 | a later start is still to come, or the target can't be read |
+   | 4 | the policy does not declare the installation, or a job has no start |
+
+   A start of another installation is a wrong argument, so it is refused.
 4. **The run applies the head as it reads it after its begin**, not the index of its
    start. The checks of a move judge the chain's head alone, and an older version
    put live on purpose would need a second path through them. `ApplyFinished` names
@@ -92,28 +99,35 @@ The rules that bind the design:
 8. **A run's end carries what ends with it.** The seam has two methods of its own:
    one records any of the five events and answers whether the store holds it or it
    waits for the cloud, the other answers the events. An end's record carries its
-   report or its refusal, so the drive store commits both in one push. A commit that
-   fails is not tried again: the answer says that the end isn't recorded, and the
-   start lapses.
+   report or its refusal, so the drive store commits both in one push. A write that
+   the store can't make is made again, after 1, 2, 4 and up to 30 seconds, until the
+   run's hour is over, since no end counts then. Before each write the run reads
+   whether the store holds its end, since a write can be taken and its answer lost.
+   An end that waits for the cloud is waited for as a start is, and then said.
    - Not taken: five more cases of `Record`. That one answers nothing of the cloud's
      taking, which each of these must.
 9. **The hour is kept by the command**, since the core reads no clock. The adapter's
    programs run in one process group, which the command ends. The clock is
    `CLOCK_BOOTTIME` on Linux and `CLOCK_MONOTONIC` on macOS, each of which counts
    sleep. At a terminal that group is the one in front, so the person's keys reach
-   the program, and the terminal goes back to timber at its end.
+   the program, and the terminal goes back to timber at its end. No signal to
+   timber's own group reaches it, so a small program waits on a pipe that timber
+   alone holds open, and ends the group where the pipe closes with no word that the
+   group is over. The system closes it however timber ended.
 10. **A wait of 30 seconds for the cloud.** The store's sync is a socket that is open
     already, so a healthy one answers in under a second. A start that the cloud
     takes later lapses at its wait's end, and nobody acts on it. The host waits as
     long for the first read of the events, so it never asks the rule over an old
-    copy.
+    copy, and for a given start that the copy lacks, since a launch can come first.
 11. **The question reads no key and asks no target.** It takes what runs from the
     store's newest report, and says that the version is the first where there is
     none. A move that the run itself meets asks once more, and a no there ends the
     run `refused`, since the run has begun.
 12. **An ask is judged before it is written.** `--again` hands the rule the ask in
     memory and records it only where a start follows, after the person's yes. So an
-    ask that starts nothing leaves no event.
+    ask that starts nothing leaves no event. An ask counts after a converged end too:
+    it names the start that it follows, so a second ask of one start counts no more,
+    and the channel's head is judged by the policy and the approvals of that moment.
 13. **A given start can name the component.** Where the command names none, `--start`
     takes it from the start. A start of another installation is refused with no
     begin. An error of the policy that the run meets after its begin is its end.
@@ -122,21 +136,37 @@ The rules that bind the design:
     host says so and starts nothing.
 15. **An installation that runs its version signs nothing.** The apply attaches the
     report that the store holds and tells a target that keeps the version's moves.
-    A target that can't be read is the answer, and it is no run.
-16. **An end holds no word of a program that was handed a key.** The store and the
-    status show an end, and a program can write its key to its output in any form,
-    so the end names how the program ended. Its words stay in the run's output.
+    A target that can't be read is the answer, and it is no run. The moves reach the
+    target, so the apply reads just before that no run of the installation goes on.
+16. **An end holds no word of the target's program.** The store and the status show
+    an end, and a program can write its key to its output in any form, one of its
+    surroundings that timber can't name too. So the end names how the program ended.
+    Its words stay in the run's output.
     - Not taken: the key's value cut out of the words, which misses each other form
       of it, such as its base64.
+17. **One run of an installation, asked over every branch.** The rule judges by one
+    branch's policy, so a run by another's does not hold the start that this one
+    makes. The core asks the rule once for each branch whose policy the store holds,
+    before it writes a start, before a begin and before it keeps a target up to
+    date. After its own begin it asks over the events before it: the earlier of two
+    begins goes on, and the later ends `unreadable`, so its next try waits. No case
+    of the rule changes. Another branch's run counts for one hour from its begin's
+    own time, since the cloud lapses the starts of a channel's own branch.
+18. **A renamed repository's events are its own.** The drive store answers the events
+    under each name that the repository's own record holds, and the core gives the
+    rule the present name in place of an earlier one, since the rule knows a
+    repository by one name.
 
 ## Risks / Trade-offs
 
 - [A target changed by hand runs another version than its newest report says] → The
   rule reads events and makes no start, so `timber apply` names both versions and
-  changes nothing. Today it would put the channel's version back. A move of the
-  channel starts an apply.
-- [The action hands no start] → A job without one applies nothing and says why, so
-  the action's release comes before timber's.
+  the command `timber apply <installation> --again`, exits 1 and changes nothing.
+  timber never puts it back by itself.
+- [Another computer's clock is wrong] → A run by another branch's policy holds the
+  installation by its begin's own time, so a clock that is ahead holds it longer.
+- [The action hands no start] → A job without one applies nothing, exits 4 and says
+  what to update, so the action's release comes before timber's.
 - [A file of `--params` whose `start` is no UUID version 7 was given back as it
   stood] → It is unreadable, since no store holds such a start. The kind's launch
   gives the id that the cloud wrote.
@@ -153,6 +183,17 @@ The rules that bind the design:
 
 ## Migration Plan
 
-timber is released with this change once the cloud writes starts and takes the four
-events, and once the action hands on the dispatch's `start`. Going back is the
-version before: it passes over the events, which stay in the store.
+This change does not reach main before production's cloud does all of these:
+
+- it takes the four events `ApplyJobStarted`, `ApplyFinished`, `ApplyTimedOut` and
+  `ApplyRetryRequested`;
+- it writes the starts and the lapses, since on its drives no command writes a lapse;
+- it reads a renamed repository's events under each name that it had.
+
+Then three things move together: timber's release, the action that hands on the
+dispatch's `start`, and the thirteen workflows, each written again with
+`timber init actions --force`. A workflow left behind gives its job no start, and
+the job exits 4.
+
+Going back is the version before: it passes over the events, which stay in the
+store.

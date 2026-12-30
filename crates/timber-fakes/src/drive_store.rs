@@ -274,6 +274,7 @@ pub struct DriveStoreState {
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
     ledger: Vec<StoreEvent>,
+    names_before: Vec<String>,
     applies: Vec<ApplyRecord>,
     before: Vec<PlacedBefore>,
     waiting: Option<String>,
@@ -404,6 +405,7 @@ impl Default for DriveStoreState {
             unreachable: None,
             recording: Vec::new(),
             ledger: Vec::new(),
+            names_before: Vec::new(),
             applies: Vec::new(),
             before: Vec::new(),
             waiting: None,
@@ -632,6 +634,17 @@ impl FakeDriveStore {
     /// `event` held now at the end of the store's order, as another writer's.
     pub fn place_event(&self, event: StoreEvent) {
         self.state().holds(event);
+    }
+
+    /// The repository was named `name`, an owner and a name, before the one that
+    /// it has now: what is held so far is of that name, and is answered once the
+    /// name is handed ([`DriveStore::across`]).
+    pub fn renamed_from(&self, name: &str) {
+        let mut state = self.state();
+        for event in &mut state.ledger {
+            event.args["repository"] = name.into();
+        }
+        state.names_before.push(name.into());
     }
 
     /// `record` held now at the end of the store's order, as another
@@ -926,7 +939,21 @@ impl DriveStore for FakeDriveStore {
                 let is = |event: &StoreEvent, key: &str, named: &str| {
                     event.args.get(key).and_then(Value::as_str) == Some(named)
                 };
+                // One of another name is answered once that name is handed.
+                let mut before = s.names_before.clone();
+                before.retain(|name| {
+                    let mut handed = s.across.iter();
+                    handed.any(|root| root.lowercased().to_string() == *name)
+                });
                 let events = s.ledger.iter().filter(|event| {
+                    let named = event.args.get("repository").and_then(Value::as_str);
+                    let other = named.is_some_and(|named| {
+                        s.names_before.iter().any(|b| b == named)
+                            && !before.iter().any(|b| b == named)
+                    });
+                    if other {
+                        return false;
+                    }
                     let Some(of) = of else { return true };
                     match event.name.as_str() {
                         "v1.Promoted" | "v1.ChannelClosed" => {
@@ -947,6 +974,7 @@ impl DriveStore for FakeDriveStore {
                 Ok(ApplyEvents {
                     repository: REPOSITORY.into(),
                     events: events.cloned().collect(),
+                    before,
                     read: match s.waiting.as_ref().or(s.unreachable.as_ref()) {
                         Some(words) => Read::Kept {
                             at: NOW,

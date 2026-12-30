@@ -330,9 +330,9 @@ pub(crate) enum How<'a> {
     Asked(&'a ChannelName),
     /// Of an installation that runs its channel's version by the store: its
     /// report attached where the registry lacks it, and a target that keeps
-    /// the version's moves handed them. Nothing is signed or applied, and no
-    /// tool is told.
-    Kept,
+    /// the version's moves handed them once this says that no run of the
+    /// installation goes on. Nothing is signed or applied, and no tool is told.
+    Kept(&'a dyn Fn() -> SeamResult<()>),
     /// All of them under a start, whose run's end is recorded with the report
     /// or the refusal, and which ends itself an hour after its begin.
     Run(&'a Under<'a>),
@@ -367,6 +367,11 @@ pub(crate) struct Asking<'a, 'q> {
 }
 
 impl<'a, 'q> Asking<'a, 'q> {
+    /// How the yes is given.
+    pub(crate) fn yes(&self) -> Yes {
+        self.yes
+    }
+
     pub(crate) fn new(
         yes: Yes,
         as_of: &'a mut Option<AsOf>,
@@ -413,7 +418,7 @@ pub(crate) fn rounds(
         let answer = match how {
             How::Run(under) => under.ended(seams, answer, refusing),
             How::Asked(_) => answer,
-            How::Whole | How::Found | How::Kept => recorded(seams, answer, refusing),
+            How::Whole | How::Found | How::Kept(_) => recorded(seams, answer, refusing),
         };
         match answer? {
             Round::Ended(came) => return Ok(came),
@@ -578,6 +583,7 @@ fn applying(
         &ask.installation,
         &declared_installation.channel.name,
     )?;
+    crate::carry::hand_known_roots(seams, history, &at_head)?;
     if let How::Found = how {
         let channel = declared_installation.channel.name;
         return Ok(Round::Ended(Came::Found(component.name.clone(), channel)));
@@ -603,7 +609,6 @@ fn applying(
     // 3: the chain's head, the target asked nothing where there is
     // none.
     refusing.channel = Some(installation.channel.name.clone());
-    crate::carry::hand_known_roots(seams, history, &at_head)?;
     let (head_move, chain) = head_of(seams, &installation.channel)?;
     let (version, index) = (
         head_move.promotion.to.version.clone(),
@@ -1012,12 +1017,12 @@ fn converge(
     // (a-repository-names-once-where-its-deploys-keys-are,
     // timber-gets-each-credential-through-secretspec).
     let names = target.credentials(installation).map_err(at(Step::Keys))?;
+    if let How::Run(under) = judged.how {
+        under.runs_its_programs();
+    }
     let given = if names.is_empty() {
         Ok(Given::none())
     } else {
-        if let How::Run(under) = judged.how {
-            under.hands_a_key();
-        }
         given_by_its_run(*target, &names, judged.applied_by).and_then(|given| {
             if given {
                 return seams.credentials.job_token(installation, &names);
@@ -1031,9 +1036,17 @@ fn converge(
 
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);
-    if matches!(judged.how, How::Kept) && !already {
+    if matches!(judged.how, How::Kept(_)) && !already {
         return Err(match current {
             Ok(_) | Err(SeamError::Absent(_)) => Unmade::Another(current),
+            // A target that does not say what it runs cannot be read, and that
+            // is no refusal of the version.
+            Err(SeamError::Refused(refused)) => at(Step::Apply)(SeamError::unreadable(
+                &refused.source,
+                format!("what {} runs", installation.name),
+                refused.said,
+            ))
+            .into(),
             Err(not) => at(Step::Apply)(not).into(),
         });
     }
@@ -1108,6 +1121,9 @@ fn converge(
             );
             let verified = verified.clone().with_proof(proof);
             let verified = verified.with_moves(every_move()?);
+            if let How::Kept(still) = judged.how {
+                still()?;
+            }
             seams.drive_store.let_go();
             target.keep_moves(installation, &verified, &given)
         })
@@ -1375,7 +1391,7 @@ fn reported(
                 .attached
                 .iter()
                 .find(|r| r.envelope.digest() == *claim),
-            (None, How::Kept) => {
+            (None, How::Kept(_)) => {
                 let mut attached = reports.attached.iter();
                 let newest = attached.rfind(|r| r.report.index == *index);
                 Some(newest.ok_or_else(|| {

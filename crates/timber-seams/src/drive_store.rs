@@ -821,7 +821,7 @@ pub trait DriveStore {
     }
 
     /// Each event that timber's rule of when reads of the repository, under
-    /// the root the drive store is bound for, in the store's one order: of
+    /// each root that it was handed ([`DriveStore::across`]), in the store's one order: of
     /// the installation `of` alone, or of each where none is given, and how
     /// they were read, as [`DriveStore::chain`] says it. An event whose name
     /// the drive store does not know is among them, wherever it is of, since

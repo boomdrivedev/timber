@@ -3,13 +3,18 @@
 //! every process that it started
 //! (one-apply-of-an-installation-runs-at-a-time). The hour is counted by a
 //! clock that counts the time that the computer sleeps, since the cloud's does.
+//!
+//! A program of a run leads a process group of its own, which no signal to
+//! timber's reaches, so a [`Watcher`] ends that group where timber itself is
+//! ended first: nothing else would keep the hour, and a later run could begin
+//! beside the program.
 
 use std::cell::RefCell;
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -81,6 +86,68 @@ pub(crate) fn is_over() -> bool {
     of_the_run().is_some_and(Hour::is_over)
 }
 
+/// A small program that ends a process group once timber is gone. It reads a
+/// pipe that timber alone holds open: the group's id, and then a word that the
+/// group is over. A pipe that closes without that word says that timber ended,
+/// however it did, since the system closes it.
+struct Watcher {
+    child: Child,
+    pipe: Option<ChildStdin>,
+}
+
+impl Watcher {
+    /// What the watcher runs: `kill` of the group, where no word came.
+    const SCRIPT: &'static str =
+        "read -r group || exit 0; read -r over || kill -s KILL -- \"-$group\"";
+
+    /// A watcher that waits for its group, in a group of its own, so that what
+    /// ends timber's does not end it.
+    fn new() -> Result<Watcher> {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", Watcher::SCRIPT])
+            .env_clear()
+            .current_dir("/")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()?;
+        let pipe = child.stdin.take();
+        Ok(Watcher { child, pipe })
+    }
+
+    fn tell(&mut self, line: &str) -> Result<()> {
+        match &mut self.pipe {
+            Some(pipe) => writeln!(pipe, "{line}"),
+            None => Ok(()),
+        }
+    }
+
+    /// Watches the group that `leader` leads.
+    fn watches(&mut self, leader: &Child) -> Result<()> {
+        self.tell(&leader.id().to_string())
+    }
+
+    /// The group is over, so the watcher ends with nothing done. It is told
+    /// before its leader is waited for, since until then no other group has its
+    /// id.
+    fn over(&mut self) {
+        // A watcher that is gone has nothing left to end.
+        let _ = self.tell("over");
+        self.pipe = None;
+    }
+}
+
+impl Drop for Watcher {
+    /// Closes the pipe and waits for the watcher, which ends the group where it
+    /// was not told that it is over: also where timber stops waiting for the
+    /// program by an error.
+    fn drop(&mut self) {
+        self.pipe = None;
+        let _ = self.child.wait();
+    }
+}
+
 /// `call` run as a child process until it ended or `hour` is over, and an
 /// error of the kind `TimedOut` then. The child leads a process group of its
 /// own, which is ended whole. At a terminal that group is the one in front, so
@@ -112,7 +179,12 @@ pub(super) fn within_the_hour(call: &Call, hour: Hour) -> Result<Ran> {
             command.pre_exec(move || give(terminal, libc::getpid()));
         }
     }
+    let mut watcher = Watcher::new()?;
     let mut child = command.spawn()?;
+    if let Err(not) = watcher.watches(&child) {
+        end_group(&mut child)?;
+        return Err(not);
+    }
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         std::thread::spawn(move || {
             // A program that exits before it read this says why itself.
@@ -126,24 +198,44 @@ pub(super) fn within_the_hour(call: &Call, hour: Hour) -> Result<Ran> {
     let (mut printed, mut said) = (None, None);
     loop {
         // The child is waited for last: until then its id names its group.
-        if closed(stdout.as_ref(), &mut printed)? && closed(stderr.as_ref(), &mut said)? {
-            if let Some(status) = child.try_wait()? {
-                return Ok(Ran {
-                    code: status.code(),
-                    status: status.to_string(),
-                    stdout: printed.unwrap_or_default(),
-                    stderr: said.unwrap_or_default(),
-                });
-            }
+        let quiet = closed(stdout.as_ref(), &mut printed)? && closed(stderr.as_ref(), &mut said)?;
+        if quiet && has_exited(&child)? {
+            watcher.over();
+            let status = child.wait()?;
+            return Ok(Ran {
+                code: status.code(),
+                status: status.to_string(),
+                stdout: printed.unwrap_or_default(),
+                stderr: said.unwrap_or_default(),
+            });
         }
         if hour.is_over() {
-            end_group(&mut child)?;
+            signal_group(&child, libc::SIGKILL)?;
+            watcher.over();
+            child.wait()?;
             return Err(Error::new(ErrorKind::TimedOut, OVER));
         }
         if let Some(front) = &front {
             front.follow_a_stop(&child)?;
         }
         std::thread::sleep(LOOK);
+    }
+}
+
+/// Whether `child` exited, asked so that it is still to be waited for and its id
+/// names no other process.
+fn has_exited(child: &Child) -> Result<bool> {
+    // SAFETY: a zeroed `siginfo_t` is a valid one, which `waitid` writes, and
+    // `WNOWAIT` leaves the child to be waited for.
+    let (answered, info) = unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        let asked = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        let answered = libc::waitid(libc::P_PID, child.id(), &raw mut info, asked);
+        (answered, info)
+    };
+    match answered {
+        0 => Ok(info.si_signo != 0),
+        _ => Err(Error::last_os_error()),
     }
 }
 
@@ -327,6 +419,50 @@ mod tests {
             std::thread::sleep(LOOK);
         }
         assert!(from.elapsed() < long, "the program was waited for");
+    }
+
+    /// A program that leads a group of its own and started another, whose id it
+    /// writes to `pid`.
+    fn leads(pid: &Path) -> Child {
+        let script = format!("sleep 20 & echo $! > '{}'; wait", pid.display());
+        let mut leads = Command::new("/bin/sh");
+        leads.args(["-c", &script]).process_group(0);
+        let child = leads.spawn().unwrap();
+        while !std::fs::read_to_string(pid).is_ok_and(|pid| pid.ends_with('\n')) {
+            std::thread::sleep(LOOK);
+        }
+        child
+    }
+
+    /// The pipe closes with no word, as it does where timber is killed: the
+    /// program and what it started end, long before their own 20 seconds.
+    #[test]
+    fn a_program_ends_with_the_timber_that_started_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let from = Instant::now();
+        let mut child = leads(&folder.path().join("pid"));
+        let mut watcher = Watcher::new().unwrap();
+        watcher.watches(&child).unwrap();
+        drop(watcher);
+        let ended = child.wait().unwrap();
+        assert_eq!(ended.code(), None, "a signal ends it: {ended}");
+        assert!(
+            from.elapsed() < Duration::from_secs(15),
+            "it was waited for"
+        );
+    }
+
+    /// A watcher that is told that its group is over ends nothing.
+    #[test]
+    fn a_watcher_that_is_told_that_its_group_is_over_ends_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut child = leads(&folder.path().join("pid"));
+        let mut watcher = Watcher::new().unwrap();
+        watcher.watches(&child).unwrap();
+        watcher.over();
+        drop(watcher);
+        assert!(child.try_wait().unwrap().is_none(), "the program was ended");
+        end_group(&mut child).unwrap();
     }
 
     /// The clock, not the time that passes here, says when the hour is over:

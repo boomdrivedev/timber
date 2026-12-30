@@ -42,8 +42,11 @@
 //! writes the start that the rule makes, and `--again` first a person's ask for
 //! one more. `--start` names a start that something else wrote, as the cloud's
 //! dispatch of a CI job does. A job that names none applies nothing, since the
-//! cloud starts each apply of a job. Where nothing is to start, one line says
-//! why, and the exit is 0. A run on a host ends itself one hour after its begin
+//! cloud starts each apply of a job. An apply that applies nothing says why, and
+//! its exit says whether the channel's version is there: 0 where it is, or where
+//! another run or start is at work on it, or the channel names none; 1 where a
+//! person has to ask for it; 3 while the next try waits; 4 where the policy does
+//! not declare the installation or a job has no start. A run on a host ends itself one hour after its begin
 //! ([`hour`]).
 //!
 //! `--params` gives the drive, the component, the installation and the start
@@ -104,8 +107,9 @@ pub struct ApplyArgs {
     /// start, a host writes the one that is due, and a CI job applies nothing.
     #[arg(long, value_name = "ID")]
     pub start: Option<ActId>,
-    /// Ask for the installation's newest deploy once more, where it lapsed or
-    /// did not converge, and apply at once. A person asks this at a computer,
+    /// Ask for the installation's newest deploy once more, also where it
+    /// converged and the target lost it since, and apply at once the version that
+    /// its channel names now. A person asks this at a computer,
     /// so a CI job is refused.
     #[arg(long, conflicts_with = "start")]
     pub again: bool,
@@ -196,6 +200,27 @@ impl runs::Host for Here {
         false
     }
 
+    #[cfg(not(test))]
+    fn tries_again(&self, tried: u32, not: &SeamError) -> bool {
+        if hour::is_over() {
+            return false;
+        }
+        if tried == 1 {
+            eprintln!(
+                "timber: the end of the run is not recorded yet, and timber tries again until it \
+                 is, for one hour after the run's begin at most: {}",
+                printable(&not.to_string())
+            );
+        }
+        std::thread::sleep(std::time::Duration::from_secs(1 << (tried - 1).min(5)));
+        true
+    }
+
+    #[cfg(test)]
+    fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+        false
+    }
+
     fn begins(&self) {
         hour::begins(hour::since_boot);
     }
@@ -258,12 +283,13 @@ fn stopped(answer: SeamResult<Option<Answered>>) -> Went {
         nothing: None,
         answer,
         unrecorded: None,
+        waiting: None,
         warnings: Vec::new(),
     }
 }
 
-/// What a CI job is answered with no start: nothing to apply, and for a
-/// person's ask a refusal. The cloud starts each apply of a job, and a person
+/// What a CI job is answered with no start: absent, with what to update, and
+/// for a person's ask a refusal. The cloud starts each apply of a job, and a person
 /// asks at a computer.
 fn held_off(args: &ApplyArgs) -> Option<Went> {
     if !in_job() || args.start.is_some() || args.params.is_some() {
@@ -279,12 +305,12 @@ fn held_off(args: &ApplyArgs) -> Option<Went> {
             ),
         ))));
     }
-    let mut went = stopped(Ok(None));
-    went.nothing = Some(
-        "the cloud starts each apply of a CI job, and this job was given no start with --start"
-            .into(),
-    );
-    Some(went)
+    Some(stopped(Err(SeamError::absent(
+        &Source::new(Seam::Host, "CI job"),
+        "start of this job's apply: the cloud starts each apply of a CI job and names the start, \
+         which timber's action hands on as `--start`. Update the action to its newest version, and \
+         write the workflow again with `timber init actions --force`",
+    ))))
 }
 
 /// The apply that `args` ask for, made under its start, the person at the
@@ -392,7 +418,8 @@ fn start_line(
 
 /// The answer as one JSON document: the apply's, in the core's one form, with
 /// why nothing was started as `nothing`, the start and the run as `start` and
-/// `run`, and why the run's end is not recorded as `unrecorded`.
+/// `run`, and why the run's end is not recorded as `unrecorded`, or why it waits for the
+/// cloud as `waiting`.
 fn json(
     out: &mut dyn Write,
     went: &Went,
@@ -418,6 +445,9 @@ fn json(
     if let Some(not) = &went.unrecorded {
         value["unrecorded"] = not.to_string().into();
     }
+    if let Some(said) = &went.waiting {
+        value["waiting"] = said.as_str().into();
+    }
     render::in_drive(&mut value, drive);
     render::with_warnings(&mut value, warnings);
     render::document(out, &value)
@@ -438,6 +468,13 @@ fn text(out: &mut dyn Write, went: &Went) -> io::Result<()> {
             writeln!(out, "{version} was not put live, and nothing changed")?;
         }
         Err(not) => render::not(out, "", not)?,
+    }
+    if let Some(said) = &went.waiting {
+        writeln!(
+            out,
+            "the end of the run waits on this computer for the cloud: {}",
+            printable(said)
+        )?;
     }
     match &went.unrecorded {
         None => Ok(()),
@@ -2465,26 +2502,22 @@ mod tests {
 
     // Requirement: A job applies only under the start that it is given
 
-    /// Nothing is read, recorded or handed: the answer says why, on one line
-    /// and as `nothing`, and exits 0. An ask there is refused.
+    /// Nothing is read, recorded or handed: the start is absent, and the answer
+    /// says what to update. An ask there is refused.
     #[test]
     fn an_apply_in_a_job_with_no_start_applies_nothing() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         let (code, printed) = in_a_job(|| s.run(&["apply", "cache"]));
-        assert_eq!(code, render::OK, "{printed}");
-        let first = printed.lines().next().unwrap();
-        assert!(
-            first.starts_with("nothing: the cloud starts each"),
-            "{first}"
-        );
-        assert!(first.contains("--start"), "{first}");
+        assert_eq!(code, render::ABSENT, "{printed}");
+        for said in ["--start", "action", "`timber init actions --force`"] {
+            assert!(printed.contains(said), "no {said} in {printed}");
+        }
 
         let (code, printed) = in_a_job(|| s.run(&["apply", "cache", "--json"]));
-        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(code, render::ABSENT, "{printed}");
         let printed: Value = serde_json::from_str(&printed).unwrap();
-        assert_eq!(printed["answer"], "ok", "{printed}");
-        assert!(printed["nothing"].is_string(), "{printed}");
+        assert_eq!(printed["answer"], "absent", "{printed}");
         for absent in ["value", "start", "run"] {
             assert!(printed.get(absent).is_none(), "{printed}");
         }
@@ -2514,11 +2547,6 @@ mod tests {
     fn again_asks_once_more_after_a_refusal() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
-        let (code, printed) = s.run(&["apply", "cache", "--again"]);
-        assert_eq!(code, render::OK, "{printed}");
-        assert!(printed.starts_with("nothing: no deploy of "), "{printed}");
-        assert_eq!(s.recorded(), [""; 0]);
-
         let (audience, beta) = (
             || Audience::Channel(of("beta")),
             "timber apply cache --again",
@@ -2527,8 +2555,7 @@ mod tests {
         s.fakes.policy.require(audience(), rebuilt);
         assert_eq!(s.run(&["apply", "cache"]).0, render::REFUSED);
         let (code, printed) = s.run(&["apply", "cache"]);
-        assert_eq!(code, render::OK, "{printed}");
-        assert!(printed.starts_with("nothing: "), "{printed}");
+        assert_eq!(code, render::REFUSED, "{printed}");
         assert!(printed.contains("no rebuild") && printed.contains(beta));
 
         let (code, printed) = s.run(&["apply", "cache", "--again"]);
@@ -2544,8 +2571,8 @@ mod tests {
         assert!(printed.contains(") applied\n"), "{printed}");
         let (code, printed) = s.run(&["apply", "cache", "--again"]);
         assert_eq!(code, render::OK, "{printed}");
-        assert!(printed.contains("converged on"), "{printed}");
-        assert_eq!(s.recorded().iter().filter(|r| **r == "ask").count(), 2);
+        assert!(printed.contains("running it already"), "{printed}");
+        assert_eq!(s.recorded().iter().filter(|r| **r == "ask").count(), 3);
     }
 
     // Requirement: An apply gets the same credentials whatever runs it

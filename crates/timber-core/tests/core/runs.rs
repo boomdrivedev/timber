@@ -39,6 +39,13 @@ struct Computer {
     /// The hour is over too once this says so.
     over_once: RefCell<Option<Box<dyn Fn() -> bool>>>,
     waits: Cell<u32>,
+    /// What happens as the next id is made, which is just before a start is
+    /// written.
+    at_id: RefCell<Option<AtBegin>>,
+    /// What happens at the next wait for the cloud.
+    at_wait: RefCell<Option<AtBegin>>,
+    /// How many times more it tries to write an end.
+    tries: Cell<u32>,
     at_begin: RefCell<Option<AtBegin>>,
 }
 
@@ -50,6 +57,9 @@ impl Computer {
             over: Cell::new(false),
             over_once: RefCell::new(None),
             waits: Cell::new(0),
+            at_id: RefCell::new(None),
+            at_wait: RefCell::new(None),
+            tries: Cell::new(0),
             at_begin: RefCell::new(None),
         }
     }
@@ -65,6 +75,9 @@ impl Computer {
 
 impl Host for Computer {
     fn id(&self) -> SeamResult<ActId> {
+        if let Some(happens) = self.at_id.take() {
+            happens();
+        }
         self.made.set(self.made.get() + 1);
         Ok(id(self.made.get()))
     }
@@ -74,8 +87,17 @@ impl Host for Computer {
     }
 
     fn waits(&self, _: u32) -> bool {
+        if let Some(happens) = self.at_wait.take() {
+            happens();
+        }
         let left = self.waits.get();
         self.waits.set(left.saturating_sub(1));
+        left > 0
+    }
+
+    fn tries_again(&self, _: u32, _: &SeamError) -> bool {
+        let left = self.tries.get();
+        self.tries.set(left.saturating_sub(1));
         left > 0
     }
 
@@ -191,6 +213,21 @@ fn unchanged(it: &Applying) {
 fn nothing(went: &Went) -> &str {
     let why = went.nothing.as_deref();
     why.unwrap_or_else(|| panic!("a run applied, or it failed: {went:?}"))
+}
+
+/// Why an apply that applied nothing is an error, of the kind `code`: 1, 3 or 4.
+#[track_caller]
+fn stopped_short(went: &Went, code: u8) -> String {
+    let Err(not) = &went.answer else {
+        panic!("answered {went:?}")
+    };
+    let of = match not {
+        SeamError::Refused(_) => 1,
+        SeamError::Unreadable(_) => 3,
+        SeamError::Absent(_) => 4,
+    };
+    assert_eq!(of, code, "{not}");
+    not.to_string()
 }
 
 #[track_caller]
@@ -383,6 +420,57 @@ fn a_host_goes_on_only_once_the_cloud_took_its_start() {
     assert_eq!(said, Some("the drive's service did not answer"));
     assert_eq!(recorded(&it), Vec::<String>::new());
     unchanged(&it);
+}
+
+/// The cloud goes away as the start is written and takes it while the host
+/// waits: the run then goes on.
+#[test]
+fn a_host_waits_for_the_cloud_to_take_its_start() {
+    let away_from_the_start = |waits: u32| {
+        let it = std::rc::Rc::new(declared());
+        let store = &it.world.fakes.drive_store;
+        store.set_sync(connected());
+        let on = Computer::new();
+        on.waits.set(waits);
+        let away = std::rc::Rc::clone(&it);
+        on.at_id.replace(Some(Box::new(move || {
+            let store = &away.world.fakes.drive_store;
+            store.cloud_away("the drive's service did not answer");
+        })));
+        let back = std::rc::Rc::clone(&it);
+        on.at_wait.replace(Some(Box::new(move || {
+            back.world.fakes.drive_store.cloud_back();
+        })));
+        (went(&it, Goes::ByTheRule, &on), it)
+    };
+    let (taken, it) = away_from_the_start(1);
+    converged(&taken);
+    assert_eq!(
+        recorded(&it),
+        ["start, try 1", "begin", "converged with its report"]
+    );
+    // With no wait left the apply stops, though the cloud comes back at once.
+    let (stopped, it) = away_from_the_start(0);
+    stopped_short(&stopped, 3);
+    unchanged(&it);
+}
+
+/// The cloud launched this run before this computer's copy had its start.
+#[test]
+fn a_launch_waits_for_its_start() {
+    let it = std::rc::Rc::new(declared());
+    let store = &it.world.fakes.drive_store;
+    store.set_sync(connected());
+    let on = Computer::new();
+    on.waits.set(1);
+    let given = start(&it, &id(90), APPLIED_AT);
+    let (late, made) = (std::rc::Rc::clone(&it), given.clone());
+    on.at_wait.replace(Some(Box::new(move || {
+        let store = &late.world.fakes.drive_store;
+        store.place_apply(&ApplyRecord::Start(made));
+    })));
+    let went = went(&it, Goes::Under(&given.id), &on);
+    assert_eq!(converged(&went).start, given.id);
 }
 
 /// The cloud's start of the same version stands before the host's.
@@ -597,6 +685,13 @@ fn each_way_out_of_a_run_records_one_end() {
     ends(&it, &Computer::new(), "unreadable");
     assert_eq!(reports_on(&it.world, &it.second), []);
 
+    // Its words stay out of the store, though it was handed no key: it can sign in
+    // by its surroundings.
+    let ApplyAnswer::Unreadable { words, .. } = last(&it) else {
+        panic!("ended {:?}", last(&it))
+    };
+    assert!(!words.contains("the service is down"), "{words}");
+
     // One that was handed a key, whose words can hold it.
     let it = declared();
     let names = ["CF_PRODUCTION"];
@@ -682,6 +777,53 @@ fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
     let not = went.answer.unwrap_err().to_string();
     assert!(not.contains("one hour"), "{not}");
     unchanged(&it);
+}
+
+/// A store that could not take the end takes it later: the write is made again
+/// until it holds one, and never where it holds one already.
+#[test]
+fn an_end_that_could_not_be_written_is_written_again() {
+    let ends = |times: Times| {
+        let it = declared();
+        let fault = Fault::Unreadable("disk full".into());
+        let store = &it.world.fakes.drive_store;
+        store.fault_recording(Recording::End, fault, times);
+        let on = Computer::new();
+        on.tries.set(3);
+        let went = went(&it, Goes::ByTheRule, &on);
+        (went, it, on.tries.get())
+    };
+    let (went, it, left) = ends(Times::Once);
+    converged(&went);
+    assert!(went.unrecorded.is_none(), "{went:?}");
+    assert_eq!(left, 2);
+    assert_eq!(
+        recorded(&it),
+        ["start, try 1", "begin", "converged with its report"]
+    );
+    let (went, _, left) = ends(Times::UntilHealed);
+    assert!(went.unrecorded.is_some(), "{went:?}");
+    assert_eq!(left, 0);
+}
+
+/// The cloud goes away before the end, which waits on this computer's copy: the
+/// answer says so.
+#[test]
+fn an_end_that_waits_for_the_cloud_is_said() {
+    let it = std::rc::Rc::new(declared());
+    let store = &it.world.fakes.drive_store;
+    store.set_sync(connected());
+    let (on, away) = (Computer::new(), std::rc::Rc::clone(&it));
+    // Asked just before the target is handed the version.
+    on.over_once.replace(Some(Box::new(move || {
+        let store = &away.world.fakes.drive_store;
+        store.cloud_away("the drive's service did not answer");
+        false
+    })));
+    let went = went(&it, Goes::ByTheRule, &on);
+    converged(&went);
+    let said = went.waiting.as_deref();
+    assert_eq!(said, Some("the drive's service did not answer"));
 }
 
 /// The target converged, and the store does not take the end: the answer
@@ -838,14 +980,158 @@ fn an_installation_that_runs_its_version_starts_no_run() {
     assert_eq!(recorded(&it), held);
     assert!(!ops(&it.target)[handed..].contains(&TargetOp::Apply));
 
-    // A target changed by hand is left as it is, and both versions are named.
+    // A target changed by hand is left as it is: both versions are named, and the
+    // command that puts the channel's there again.
     ran_by_hand(&it);
     let handed = ops(&it.target).len();
     let by_hand = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 120));
-    let why = nothing(&by_hand);
+    let why = stopped_short(&by_hand, 1);
     assert!(why.contains("0.2.0") && why.contains("0.1.0"), "{why}");
+    let command = "`timber apply cache --component lib --again`";
+    assert!(why.contains(command), "{why}");
     assert_eq!(recorded(&it), held);
     assert!(!ops(&it.target)[handed..].contains(&TargetOp::Apply));
+
+    // One that does not say what it runs cannot be read, and refused nothing.
+    let fault = Fault::Refused("not signed in".into());
+    it.target.fault(TargetOp::Current, fault, Times::Once);
+    let unread = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 180));
+    stopped_short(&unread, 3);
+
+    // The ask puts the channel's version there again, though its start converged.
+    let again = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 240));
+    assert_eq!(converged(&again).version, "0.2.0");
+    assert_eq!(
+        recorded(&it)[held.len()..],
+        ["ask", "start, try 1", "begin", "converged with its report"]
+    );
+}
+
+/// `it`'s policy recorded for `branch` too, by which `cache` follows `beta`.
+fn declared_by(it: &Applying, branch: &str) {
+    it.world.fakes.drive_store.place_event(StoreEvent {
+        name: "v1.Declared".into(),
+        args: json!({
+            "repository": "acme/app", "branch": branch, "revision": "b0172a",
+            "installations": [
+                { "component": "lib", "installation": "cache", "channel": "beta" }
+            ],
+            "channels": [],
+        }),
+        skippable: false,
+    });
+    it.world.fakes.drive_store.place_event(StoreEvent {
+        name: "v1.Promoted".into(),
+        args: json!({
+            "repository": "acme/app", "component": "lib", "channel": "beta",
+            "index": it.first,
+        }),
+        skippable: false,
+    });
+}
+
+/// A run of `cache` that counts by the policy of `bolt/x` alone, at `at`.
+fn run_of_the_bolt(it: &Applying, at: u64) -> [ApplyRecord; 2] {
+    let start = ApplyStart {
+        channel: ChannelName::new("beta"),
+        index: it.first.clone(),
+        ..start(it, &id(90), at)
+    };
+    let begin = begin(&start, &id(91), at);
+    [ApplyRecord::Start(start), ApplyRecord::Begin(begin)]
+}
+
+// Requirement: One run of an installation goes on, whichever branch it runs by
+
+#[test]
+fn a_run_by_another_branchs_policy_holds_the_installation() {
+    // It began before: no start is written.
+    let it = declared();
+    let store = &it.world.fakes.drive_store;
+    declared_by(&it, "bolt/x");
+    for record in run_of_the_bolt(&it, APPLIED_AT) {
+        store.place_apply(&record);
+    }
+    let held = went(&it, Goes::ByTheRule, &Computer::new());
+    assert!(nothing(&held).contains(id(91).as_str()), "{held:?}");
+    assert_eq!(recorded(&it), Vec::<String>::new());
+    // A start that another wrote waits too.
+    let given = start(&it, &id(95), APPLIED_AT);
+    store.place_apply(&ApplyRecord::Start(given.clone()));
+    let waits = went(&it, Goes::Under(&given.id), &Computer::new());
+    assert!(nothing(&waits).contains(id(91).as_str()), "{waits:?}");
+    assert_eq!(recorded(&it), Vec::<String>::new());
+    unchanged(&it);
+    // It holds the installation for one hour at most.
+    let later = Computer::at(APPLIED_AT + HOUR);
+    converged(&went(&it, Goes::ByTheRule, &later));
+
+    // It began just before this run did: the begin is ended, and the target is
+    // handed nothing.
+    let it = declared();
+    let store = &it.world.fakes.drive_store;
+    declared_by(&it, "bolt/x");
+    for record in run_of_the_bolt(&it, APPLIED_AT) {
+        store.place_apply_before(Recording::Begin, &record);
+    }
+    let second = went(&it, Goes::ByTheRule, &Computer::new());
+    assert!(nothing(&second).contains(id(91).as_str()), "{second:?}");
+    assert_eq!(recorded(&it), ["start, try 1", "begin", "unreadable"]);
+    unchanged(&it);
+}
+
+/// The store's newest report names the head while a run of the installation goes
+/// on, as where the channel moved away and back: the target is asked nothing.
+#[test]
+fn an_installation_is_not_kept_up_to_date_beside_a_run() {
+    let it = declared();
+    converged(&went(&it, Goes::ByTheRule, &Computer::new()));
+    let store = &it.world.fakes.drive_store;
+    declared_by(&it, "bolt/x");
+    for record in run_of_the_bolt(&it, APPLIED_AT + 60) {
+        store.place_apply(&record);
+    }
+    let handed = ops(&it.target).len();
+    let kept = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 120));
+    assert!(nothing(&kept).contains(id(91).as_str()), "{kept:?}");
+    assert!(matches!(kept.answer, Ok(None)), "{kept:?}");
+    assert_eq!(ops(&it.target).len(), handed);
+}
+
+/// The policy and the move were recorded under the name that the repository had
+/// before: the rule reads them as its own.
+#[test]
+fn a_renamed_repository_goes_on_deploying() {
+    let it = applying();
+    let store = &it.world.fakes.drive_store;
+    let events = store.apply_events(None).unwrap().events;
+    let moves = events.iter().filter(|event| event.name == "v1.Promoted");
+    assert!(moves.count() > 0, "the world moved no channel");
+    store.renamed_from("acme/old");
+    store.place_event(StoreEvent {
+        name: "v1.Declared".into(),
+        args: json!({
+            "repository": "acme/old", "branch": "main", "revision": "4f2a9c1",
+            "installations": [
+                { "component": "lib", "installation": "cache", "channel": "stable" }
+            ],
+            "channels": [],
+        }),
+        skippable: false,
+    });
+    // The repository's own record names its roots, which the apply hands on.
+    let (world, landing) = (&it.world, &it.world.fakes.landing);
+    let history = world.history();
+    let head = history.head(&world.main).unwrap();
+    let landed = timber_core::Landed::check(landing, &world.main, &head).unwrap();
+    for name in ["old", "app"] {
+        let root = timber_seams::RepositoryName {
+            owner: "acme".into(),
+            name: name.into(),
+        };
+        history.record_root(&landed, &root).unwrap();
+    }
+    converged(&went(&it, Goes::ByTheRule, &Computer::new()));
 }
 
 /// `it`'s target running 0.1.0, by no apply of timber's.
@@ -879,16 +1165,12 @@ fn a_target_that_runs_the_head_with_no_report_ends_converged() {
 #[test]
 fn an_ask_is_written_only_where_a_start_follows_it() {
     let it = declared();
-    let none = went(&it, Goes::Again, &Computer::new());
-    assert!(nothing(&none).contains("no deploy"), "{none:?}");
-    assert_eq!(recorded(&it), Vec::<String>::new());
-
     let policy = &it.world.fakes.policy;
     policy.require(Audience::Channel(stable()), stable_policy("box"));
     went(&it, Goes::ByTheRule, &Computer::new());
     let held = recorded(&it).len();
     let waits = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
-    let why = nothing(&waits);
+    let why = stopped_short(&waits, 1);
     assert!(
         why.contains("timber apply cache --component lib --again"),
         "{why}"
@@ -903,16 +1185,53 @@ fn an_ask_is_written_only_where_a_start_follows_it() {
         ["ask", "start, try 1", "begin", "converged with its report"]
     );
     let records = it.world.fakes.drive_store.applies_recorded();
-    let (ApplyRecord::Again(ask), ApplyRecord::Start(start)) = (&records[held], &records[held + 1])
+    let (ApplyRecord::Again(ask), ApplyRecord::Start(made)) = (&records[held], &records[held + 1])
     else {
         panic!("recorded {records:?}")
     };
-    assert_eq!(start.asked.as_ref(), Some(&ask.id));
+    assert_eq!(made.asked.as_ref(), Some(&ask.id));
 
-    let held = recorded(&it).len();
-    let done = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 180));
-    assert!(nothing(&done).contains("converged"), "{done:?}");
-    assert_eq!(recorded(&it).len(), held);
+    // While a start is out there is nothing to ask for.
+    let it = declared();
+    let store = &it.world.fakes.drive_store;
+    store.place_apply(&ApplyRecord::Start(start(&it, &id(90), APPLIED_AT)));
+    let out = went(&it, Goes::Again, &Computer::new());
+    assert!(nothing(&out).contains(id(90).as_str()), "{out:?}");
+    assert_eq!(recorded(&it), Vec::<String>::new());
+    // With no start before it, the rule's own start is what is asked for.
+    let it = declared();
+    converged(&went(&it, Goes::Again, &Computer::new()));
+    assert_eq!(
+        recorded(&it),
+        ["start, try 1", "begin", "converged with its report"]
+    );
+}
+
+/// An apply that applies nothing says whether the version is there: a try that
+/// waits is unreadable and names when, and an installation that the store's
+/// policy does not declare is absent.
+#[test]
+fn an_apply_that_applies_nothing_says_what_the_installation_waits_for() {
+    let it = declared();
+    keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]);
+    went(&it, Goes::ByTheRule, &Computer::new());
+    let waits = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
+    let why = stopped_short(&waits, 3);
+    assert!(why.contains(&utc(APPLIED_AT + 15 * 60)), "{why}");
+    let of_the_start = went(&it, Goes::Under(&id(1)), &Computer::at(APPLIED_AT + 60));
+    assert!(stopped_short(&of_the_start, 3).contains("--again"));
+    // Under a start that is over, with the next one due and not written.
+    let due = went(
+        &it,
+        Goes::Under(&id(1)),
+        &Computer::at(APPLIED_AT + 15 * 60),
+    );
+    assert!(stopped_short(&due, 3).contains("due now"));
+
+    let it = applying();
+    let undeclared = went(&it, Goes::ByTheRule, &Computer::new());
+    let why = stopped_short(&undeclared, 4);
+    assert!(why.contains("next publish"), "{why}");
 }
 
 // Requirement: The status shows each installation's newest start

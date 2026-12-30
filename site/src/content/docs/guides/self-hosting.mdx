@@ -1859,19 +1859,28 @@ time, or a person asked once more.
   everyone on the drive can read how a deploy went, also one that failed.
 - In a CI job, the cloud writes the start and hands the job its id, and the job
   runs `timber apply <installation> --start <id>`. A job with no start applies
-  nothing and says so.
+  nothing, exits 4 and says what to update.
 
-Where nothing is due, the command prints one line that begins with `nothing:`,
-says why and exits 0, so a scheduler can run it as often as you like:
+A scheduler can run the command as often as you like. Where it applies nothing, it
+says why, and its exit says whether the channel's version is there:
+
+| Exit | What it says |
+|---|---|
+| 0 | the version is there, another run is at work on it, or the channel names none; the line begins with `nothing:` |
+| 1 | the last deploy was refused, or the target runs something else: mend it and ask once more |
+| 3 | the last deploy could not read something and its next try waits, or the target can't be read |
+| 4 | the policy doesn't declare the installation, or a CI job was given no start |
+
+A deploy that waits, for example, exits 3 and says until when:
 
 ```text
-nothing: the start 019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90 of 0.4.0, try 1, ended unreadable: the vault is locked. Its next try starts at 2027-01-04T14:15:00Z, and `timber apply live --again` asks for it sooner
+the start 019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90 of 0.4.0, try 1, ended unreadable: the vault is locked. Its next try starts at 2027-01-04T14:15:00Z, and `timber apply live --again` asks for it sooner
 ```
 
 One deploy of an installation runs at a time, whichever computer runs it. A run
 holds its start for one hour at most: timber then ends the installation's
 programs and records the end as `unreadable`. The time that a computer sleeps
-counts.
+counts. Where timber itself is ended, those programs end with it.
 
 A drive with the cloud takes its order from the cloud, so timber waits up to 30
 seconds for the cloud to take the start before it touches anything. A computer
@@ -1887,8 +1896,10 @@ timber apply live --again
 ```
 
 It records that you asked, and then deploys at once. It serves as well for a
-deploy that waits for its next try. Where the newest deploy converged or still
-runs, it asks for nothing and says so. A CI job can't ask.
+deploy that waits for its next try, and where the target lost what timber put
+there: `timber apply live` then names what runs, and with `--again` the channel's
+version is put there again. While a deploy runs, it asks for nothing and says so. A
+CI job can't ask.
 
 **Read how it went.** `timber status` shows each installation's newest start
 beneath its line: the version, the try, and whether it waits, runs or stopped,
@@ -1896,8 +1907,8 @@ with the reason and when the next try is, or that `--again` starts it. An
 installation that follows a pattern, such as `alpha/*`, shows the newest start of
 all its channels, with the channel's name, and the cloud starts each of them. `timber
 status --json` gives the same as the installation's `start`, null where there is
-none. Where the target's program was handed a key, the reason says how the program
-ended, and what it printed is in the run's own output alone.
+none. Where the target's program failed, the reason says how it ended, and what it
+printed is in the run's own output alone, since it can hold a key.
 
 **A build in AWS.** `codebuild` needs the release project's name and its
 region, once for the repository:

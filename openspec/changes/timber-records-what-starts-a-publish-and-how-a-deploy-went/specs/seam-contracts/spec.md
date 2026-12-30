@@ -19,13 +19,19 @@ store's words.
 
 The drive store SHALL answer each event that the rule of when reads of one
 installation of a component, or of every one, in the store's one order, with the
-repository that it is bound to and how the events were read. The policies and the
-moves that the rule reads SHALL be among them.
+repository that it is bound to, the names that it had before and how the events
+were read. The policies and the moves that the rule reads SHALL be among them, and
+so SHALL the events under each earlier name that the drive store was handed.
 
 #### Scenario: Two installations of one name
 
 - **WHEN** starts of `live` of `site` and of `live` of `web` are held, and the events of `live` of `site` are asked
 - **THEN** the answer holds none of `web`'s
+
+#### Scenario: A renamed repository
+
+- **WHEN** a begin of `live` was recorded under `acme/old` and one under `acme/app`, and the drive store of `acme/app` was handed the name `acme/old`
+- **THEN** the answer holds both begins in the store's order and names `acme/old`
 
 #### Scenario: Events as last read
 

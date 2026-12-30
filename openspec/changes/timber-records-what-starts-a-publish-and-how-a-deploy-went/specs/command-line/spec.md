@@ -46,28 +46,39 @@ with the version and the try, and as the members `start` and `run` with `--json`
 
 ### Requirement: An apply that has nothing to start says why
 
-Where no start is made or the start does not count, `timber apply` SHALL print one
-line that begins with `nothing:` and gives the reason, exit 0, and with `--json`
-give the reason in the member `nothing` of the one answer form.
+Where an apply applies nothing and exits 0, `timber apply` SHALL print one line that
+begins with `nothing:` and gives the reason, and with `--json` give the reason in
+the member `nothing` of the one answer form. Where it applies nothing and exits 1,
+3 or 4, the reason SHALL be its answer's error.
+
+#### Scenario: A deploy that runs elsewhere
+
+- **WHEN** another computer's run of `live` goes on
+- **THEN** `timber apply live` prints a line that begins with `nothing:` and names the run, and exits 0
 
 #### Scenario: A deploy waiting for its next try
 
 - **WHEN** the newest start of `live` ended `unreadable`, and its wait ends at 14:15
-- **THEN** `timber apply live` prints a line that begins with `nothing:` and names 14:15, and exits 0
+- **THEN** `timber apply live --json` answers `unreadable` with words that name 14:15, holds no `nothing`, and exits 3
 
 ### Requirement: A person asks for a deploy once more
 
 `timber apply <installation> --again` SHALL record an ask that names the
-installation's newest start that counts, where that start lapsed or ended other
-than converged, and then apply as without it, its start carrying the ask
-(`a-refused-apply-starts-again-only-on-a-new-fact`). Where that start is out or
-converged, or there is none, it SHALL record no ask and say so as an apply that has
-nothing to start.
+installation's newest start that counts, where that start lapsed or ended, a
+converged one too, and then apply the channel's head as it stands then, its start
+carrying the ask (`a-refused-apply-starts-again-only-on-a-new-fact`). Where that
+start is out it SHALL record no ask and say so. Where there is none, it SHALL apply
+as without `--again`.
 
 #### Scenario: Once more after a refusal
 
 - **WHEN** `live`'s newest start ended `refused`, and `timber apply live --again` runs on a host
 - **THEN** the store holds the ask, then a start at try 1 whose `asked` is the ask's id, then its begin
+
+#### Scenario: Once more after the target lost the version
+
+- **WHEN** `live`'s newest start converged, its target runs another version since, and `timber apply live --again` runs on a host
+- **THEN** the channel's version is judged anew and applied, and the store holds the ask, a start, its begin and its end
 
 #### Scenario: Once more while a run goes on
 

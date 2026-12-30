@@ -795,7 +795,7 @@ impl<'a> LiveDriveStore<'a> {
     }
 
     /// Each event of the store's log that timber's rule of when reads of the
-    /// bound root, in the log's order: of the installation `of`, or of each
+    /// repository under each name that it had, in the log's order: of the installation `of`, or of each
     /// where none is given, with each move and close of a channel of its
     /// component and each policy; and each event whose name the pinned set
     /// lacks, wherever it is of, since a reader stops at it
@@ -821,9 +821,17 @@ impl<'a> LiveDriveStore<'a> {
             .collect();
         Ok(ApplyEvents {
             repository: self.keeping.bound().to_string(),
+            before: self.names_before().map(str::to_string).collect(),
             events,
             read,
         })
+    }
+
+    /// The names that the repository had before the one that it is bound by.
+    fn names_before(&self) -> impl Iterator<Item = &str> {
+        let bound = self.keeping.bound();
+        let roots = self.keeping.roots().iter().map(String::as_str);
+        roots.filter(move |root| *root != bound)
     }
 
     /// Whether the rule of when reads `event` for `of`
@@ -834,7 +842,8 @@ impl<'a> LiveDriveStore<'a> {
         }
         let is =
             |key: &str, named: &str| event.args.get(key).and_then(Value::as_str) == Some(named);
-        if !is("repository", self.keeping.bound()) {
+        let mut names = self.keeping.roots().iter();
+        if !names.any(|name| is("repository", name)) {
             return false;
         }
         let of_component = of.is_none_or(|of| is("component", of.component.as_str()));
@@ -2544,6 +2553,48 @@ mod tests {
                 }
                 other => panic!("an envelope held nowhere answered {other:?}"),
             }
+        });
+    }
+
+    /// The rule reads a renamed repository's events under each name that it was
+    /// handed, in one order, and no other repository's.
+    #[test]
+    fn the_events_of_a_renamed_repository_are_read_across_its_names() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let id = |n: u32| {
+                timber_seams::ActId::parse(&format!("019b2f1e-7c40-7a11-9e2d-{n:012x}"))
+                    .expect("a UUID")
+            };
+            for (n, name) in [(1, "Old"), (2, "Site"), (3, "App")] {
+                let keeping = Keeping::new(&repository(name), &[]);
+                let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+                let begin = ApplyRecord::Begin(timber_seams::ApplyBegin {
+                    of: live_of_site(),
+                    start: id(9),
+                    run: id(n),
+                    at: 1_767_225_700,
+                });
+                drive_store.record_apply(&begin).await.unwrap();
+            }
+            let read = |roots: &[RepositoryName]| {
+                let keeping = Keeping::new(&repository("App"), roots);
+                let drive_store = LiveDriveStore::new(&store, &keeping, &reading);
+                let answered = drive_store.apply_events(Some(&live_of_site())).unwrap();
+                let runs = answered
+                    .events
+                    .iter()
+                    .map(|event| event.args["run"].clone());
+                (runs.collect::<Vec<_>>(), answered.before)
+            };
+            let run = |n: u32| serde_json::Value::from(id(n).as_str());
+            assert_eq!(read(&[]), (vec![run(3)], vec![]));
+            let old = repository("Old").lowercased().to_string();
+            assert_eq!(
+                read(&[repository("Old")]),
+                (vec![run(1), run(3)], vec![old])
+            );
         });
     }
 

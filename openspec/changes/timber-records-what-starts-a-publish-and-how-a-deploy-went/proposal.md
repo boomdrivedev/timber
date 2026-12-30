@@ -42,18 +42,25 @@ This change is built once both of these are on `bolt/timber-next`:
 ## What Changes
 
 - On a host, `timber apply` asks timber's rule of when, writes the start that the
-  rule makes and applies only where that start counts. Where there is nothing to
-  start, it says why and exits 0.
+  rule makes and applies only where that start counts. An apply that applies
+  nothing says why, and its exit says whether the channel's version is there: 0
+  where it is or another run is at work on it, 1 where a person has to ask, 3
+  while a later try waits, and 4 where the policy or the start is missing.
 - In a CI job and in a launch, `timber apply` runs under the start that it was
   given, and writes none.
 - Each run records its begin before it changes anything, and its end on each way
   out: `converged`, `refused`, `unreadable` or `absent`, with the source's words.
-- A host's run ends itself one hour after its begin.
-- `timber apply --again` asks once more after a deploy that lapsed or did not
-  converge.
+- One run of an installation goes on at a time, whichever branch's policy it runs
+  by.
+- A run's end is written until the store holds it.
+- A host's run ends itself one hour after its begin, and its programs end with
+  timber.
+- `timber apply --again` puts the channel's version there once more, also where the
+  newest deploy converged and the target lost it since.
 - `timber status` shows each installation's newest start and how it went.
 - `timber.yml` takes the dispatch's `start`, and its job ends within 60 minutes.
-- **BREAKING**: `timber apply` in a CI job that names no start applies nothing.
+- **BREAKING**: `timber apply` in a CI job that names no start applies nothing and
+  exits 4.
 - **BREAKING**: where the drive has the cloud, `timber apply` on a host that can't
   reach it applies nothing.
 

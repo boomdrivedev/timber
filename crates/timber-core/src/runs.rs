@@ -35,13 +35,13 @@ use timber_seams::{
     utc, Act, ActId, ActRefused, AppliedTo, ApplyAgain, ApplyAnswer, ApplyBegin, ApplyEnd,
     ApplyLapse, ApplyRecord, ApplyStart, ChannelName, ComponentName, Digest, Ended, EndsWith,
     InstallationName, InstallationReport, Revision, Seam, SeamError, SeamResult, Seams, Source,
-    StoreEvent, StoreSync, Version, Why, BOUND,
+    Stood, StoreEvent, StoreSync, Version, Why, BOUND,
 };
 use timber_starts::{Answer, Event, Judgement, Newest, State, Subject, Why as NoStart};
 
 use crate::apply::{rounds, Asking, Came, How, Round};
 use crate::release::AsOf;
-use crate::{heads, recorded, Answered, ApplyAsk, History, Question, Refusing, Yes};
+use crate::{governed, heads, recorded, Answered, ApplyAsk, History, Question, Refusing, Yes};
 
 /// What a run needs of the computer that it runs on.
 pub trait Host {
@@ -52,6 +52,10 @@ pub trait Host {
     /// Waits a moment for the cloud, `waited` times before this one, and says
     /// whether to look again: false once the 30 seconds of a wait are over.
     fn waits(&self, waited: u32) -> bool;
+    /// Waits before the write of the run's end is tried again, after it was
+    /// tried `tried` times and answered `not`, and says so to a person: false
+    /// once the run's hour is over, since no end of it counts then.
+    fn tries_again(&self, tried: u32, not: &SeamError) -> bool;
     /// The run begins now: its hour counts from here.
     fn begins(&self);
     /// Whether the hour since the begin is over, by a clock that counts the
@@ -99,6 +103,9 @@ pub struct Went {
     pub answer: SeamResult<Option<Answered>>,
     /// Why the run's end is not recorded, where the store did not take it.
     pub unrecorded: Option<SeamError>,
+    /// The sync's words where the run's end is on this computer's copy alone and
+    /// waits for the cloud.
+    pub waiting: Option<String>,
     /// Each event that the rule passed over since its schema lets it, once.
     pub warnings: Vec<String>,
 }
@@ -110,6 +117,7 @@ impl Went {
             nothing: None,
             answer,
             unrecorded: None,
+            waiting: None,
             warnings: Vec::new(),
         }
     }
@@ -214,7 +222,16 @@ impl Facts {
             held: Vec::new(),
             events: Vec::new(),
         };
-        for held in answered.events {
+        for mut held in answered.events {
+            // The rule knows a repository by one name.
+            if let Some(named) = held.args.get_mut("repository") {
+                if named
+                    .as_str()
+                    .is_some_and(|n| answered.before.iter().any(|b| b == n))
+                {
+                    *named = facts.repository.as_str().into();
+                }
+            }
             match Event::read(&held.name, &held.args) {
                 Ok(event) => {
                     facts.held.push(held);
@@ -276,6 +293,14 @@ impl Facts {
         timber_starts::judge(&subject, &self.events, &taken, moment(now))
     }
 
+    /// The start `start`, whether or not it counts.
+    fn start(&self, start: &ActId) -> Option<&timber_starts::event::ApplyStarted> {
+        self.events.iter().find_map(|event| match event {
+            Event::ApplyStarted(started) if started.id == start.as_str() => Some(started),
+            _ => None,
+        })
+    }
+
     /// When each run began, by its id.
     fn begins(&self) -> BTreeMap<String, Timestamp> {
         let begins = self.held.iter().zip(&self.events);
@@ -306,6 +331,93 @@ impl Facts {
             })
             .map(|start| start.channel.clone())
             .collect()
+    }
+
+    /// Whether the newest policy of `branch` has `of` follow a pattern, so each
+    /// channel of it is an installation of its own.
+    fn follows_a_pattern(&self, branch: &str, of: &AppliedTo) -> bool {
+        let entry = self.events.iter().rev().find_map(|event| match event {
+            Event::Declared(d) if d.repository == self.repository && d.branch == branch => {
+                Some(d.installations.iter().find(|entry| {
+                    entry.component == of.component.as_str()
+                        && entry.installation == of.installation.as_str()
+                }))
+            }
+            _ => None,
+        });
+        entry
+            .flatten()
+            .is_some_and(|entry| entry.channel.ends_with("/*"))
+    }
+
+    /// The branches whose policies the store holds, and `branch`.
+    fn branches<'a>(&'a self, branch: &'a str) -> BTreeSet<&'a str> {
+        let declared = self.events.iter().filter_map(|event| match event {
+            Event::Declared(d) if d.repository == self.repository => Some(d.branch.as_str()),
+            _ => None,
+        });
+        declared.chain([branch]).collect()
+    }
+
+    /// Whether any run of these events has no end and no lapse.
+    fn has_an_open_run(&self) -> bool {
+        let over: BTreeSet<&str> = self
+            .events
+            .iter()
+            .filter_map(|event| match event {
+                Event::ApplyFinished(end) => Some(end.run.as_str()),
+                Event::ApplyTimedOut(lapse) => lapse.run.as_deref(),
+                _ => None,
+            })
+            .collect();
+        self.events.iter().any(
+            |event| matches!(event, Event::ApplyJobStarted(b) if !over.contains(b.run.as_str())),
+        )
+    }
+
+    /// The start that a run of the installation holds at `now`, by the policy of
+    /// any branch and not of `branch` alone: the rule judges by one branch's, and
+    /// one installation has one run (one-apply-of-an-installation-runs-at-a-time).
+    /// Another branch's run is held to an hour from its begin's own time, since
+    /// the cloud lapses the starts of a channel's own branch alone.
+    fn run_that_goes_on(&self, branch: &str, asked: &Asked, now: u64) -> Option<Newest> {
+        if !self.has_an_open_run() {
+            return None;
+        }
+        let one_channel = self.follows_a_pattern(branch, &asked.of);
+        let mut channels = BTreeSet::from([asked.channel.to_string()]);
+        if !one_channel {
+            channels.extend(self.events.iter().filter_map(|event| match event {
+                Event::ApplyStarted(start) => Some(start.channel.clone()),
+                _ => None,
+            }));
+        }
+        let branches = self.branches(branch);
+        let judged = branches.iter().flat_map(|of_branch| {
+            channels.iter().filter_map(|channel| {
+                let alone = asked.alone || *of_branch != branch;
+                self.judge(of_branch, &asked.of, channel, alone, now).newest
+            })
+        });
+        judged
+            .filter(|newest| !one_channel || newest.channel == asked.channel.as_str())
+            .find(|newest| {
+                matches!(newest.state, State::Out { run: Some(_) })
+                    && newest.lapses().is_none_or(|lapses| lapses > moment(now))
+            })
+    }
+
+    /// The events before the begin of the run `run`.
+    fn before(&self, run: &ActId) -> Facts {
+        let is_its =
+            |event: &Event| matches!(event, Event::ApplyJobStarted(b) if b.run == run.as_str());
+        let at = self.events.iter().position(is_its);
+        let at = at.unwrap_or(self.events.len());
+        Facts {
+            repository: self.repository.clone(),
+            held: self.held[..at].to_vec(),
+            events: self.events[..at].to_vec(),
+        }
     }
 
     /// The place in the store's order of the start `start` that `counts`.
@@ -449,6 +561,64 @@ impl Apply<'_> {
         self.settled(Some(record.of()), &what)
     }
 
+    /// Why no run begins now, where another run of the installation goes on,
+    /// whichever branch's policy it runs by.
+    fn at_work(&self, facts: &Facts, asked: &Asked) -> Option<String> {
+        let branch = self.ask.branch.as_str();
+        let newest = facts.run_that_goes_on(branch, asked, self.host.now())?;
+        Some(self.standing(facts, asked, &newest))
+    }
+
+    /// The repository's names before are handed to the drive store, so the
+    /// events under each are read. What stops this stops the run too, which
+    /// records it.
+    fn hands_names(&self, yes: Yes) {
+        let landed = yes.newest(self.seams, self.history, &self.ask.branch);
+        let _ = landed.and_then(|known| {
+            crate::carry::hand_known_roots(self.seams, self.history, &known.landed)
+        });
+    }
+
+    /// An apply that applies nothing, for `said`, by the rule's `answer`: no
+    /// error where the version is there, or another run or start is at work on
+    /// it, or there is none to put there. Otherwise the installation lacks its
+    /// channel's version and this apply does not put it there, so the answer
+    /// says so: refused where only an ask or a new fact starts it, unreadable
+    /// while a start other than this apply's is still to come, and absent where the policy that
+    /// the store holds does not declare it.
+    fn idle(&self, said: String, answer: &Answer, of: &AppliedTo) -> Went {
+        let source = drive_store();
+        Went::of(Err(match answer {
+            Answer::Nothing(NoStart::RefusedOrAbsent) => {
+                SeamError::refused(&source, Why::Said, Some(said))
+            }
+            Answer::Start(_) | Answer::Nothing(NoStart::Waits { .. }) => {
+                SeamError::unreadable(&source, format!("the last deploy of {of}"), Some(said))
+            }
+            Answer::Nothing(NoStart::NotDeclared | NoStart::FollowsAnother { .. }) => {
+                SeamError::absent(&source, said)
+            }
+            _ => return Went::nothing(said),
+        }))
+    }
+
+    /// What `answer` leaves a person to do about `of`, after the words of how its
+    /// newest start stands.
+    fn next(&self, answer: &Answer, of: &AppliedTo) -> String {
+        let again = again(self.ask, of);
+        match answer {
+            Answer::Nothing(NoStart::RefusedOrAbsent) => {
+                format!(". `{again}` asks for it once more")
+            }
+            Answer::Nothing(NoStart::Waits { until }) => format!(
+                ". Its next try starts at {}, and `{again}` asks for it sooner",
+                utc(seconds(*until))
+            ),
+            Answer::Start(_) => ". Its next start is due now".into(),
+            _ => String::new(),
+        }
+    }
+
     fn judged(&self, facts: &Facts, asked: &Asked, now: u64) -> Judgement {
         let branch = self.ask.branch.as_str();
         facts.judge(branch, &asked.of, asked.channel.as_str(), asked.alone, now)
@@ -457,13 +627,18 @@ impl Apply<'_> {
     /// The apply under the start `start`, which something else wrote. A person
     /// is asked before its run begins, so a no leaves the start as it is.
     fn given(&self, start: &ActId, mut asking: Option<&mut Asking<'_, '_>>) -> SeamResult<Went> {
-        let mut facts = self.settled(None, &format!("the start {start}"))?;
-        let started = facts.events.iter().find_map(|event| match event {
-            Event::ApplyStarted(started) if started.id == start.as_str() => Some(started),
-            _ => None,
-        });
-        let Some(started) = started else {
-            return Err(SeamError::absent(&drive_store(), format!("start {start}")));
+        let yes = asking.as_ref().map_or(Yes::Given, |asking| asking.yes());
+        self.hands_names(yes);
+        let what = format!("the start {start}");
+        let mut facts = self.settled(None, &what)?;
+        // The cloud can launch a run before this computer's copy has its start.
+        let mut waited = 0;
+        while facts.start(start).is_none() && self.syncs()? && self.host.waits(waited) {
+            waited += 1;
+            facts = self.settled(None, &what)?;
+        }
+        let Some(started) = facts.start(start).cloned() else {
+            return Err(SeamError::absent(&drive_store(), what));
         };
         let of = AppliedTo {
             component: ComponentName::new(&started.component),
@@ -477,9 +652,23 @@ impl Apply<'_> {
         if other || self.ask.installation != of.installation {
             return Err(self.of_another(start, &of));
         }
+        let channel = ChannelName::new(&started.channel);
+        let (branch, component) = (&self.ask.branch, &of.component);
+        let of_branch = governed::speaks(
+            self.seams,
+            yes,
+            branch,
+            component,
+            &of.installation,
+            &channel,
+        );
+        // The run meets any other answer again, and records it.
+        if let Err(not @ SeamError::Refused(_)) = of_branch {
+            return Err(self.refused(not));
+        }
         let asked = Asked {
             of,
-            channel: ChannelName::new(&started.channel),
+            channel,
             alone: !self.syncs()?,
         };
         self.had.replace(Some(Had {
@@ -490,8 +679,8 @@ impl Apply<'_> {
             try_: started.try_,
         }));
         if let Some(asking) = &mut asking {
-            if let Err(why) = self.out(&facts, &asked, start) {
-                return Ok(Went::nothing(why));
+            if let Err(idle) = self.out(&facts, &asked, start) {
+                return Ok(*idle);
             }
             match self.asks(&asked, asking) {
                 Some(Came::Answered(declined)) => return Ok(Went::of(Ok(Some(declined)))),
@@ -524,14 +713,18 @@ impl Apply<'_> {
             None => self.ask.installation.to_string(),
         };
         let words = format!("the start {start} is of {of}, and this apply is of {asked}");
-        let refused = SeamError::refused(&drive_store(), Why::Said, Some(words));
+        self.refused(SeamError::refused(&drive_store(), Why::Said, Some(words)))
+    }
+
+    /// `not`, the refusal of an apply that began no run, once it is recorded.
+    fn refused(&self, not: SeamError) -> SeamError {
         let refusing = Refusing {
             branch: Some(self.ask.branch.clone()),
             component: self.ask.component.clone(),
             installation: Some(self.ask.installation.clone()),
             ..Refusing::of(Act::Apply, self.ask.at)
         };
-        match recorded::<()>(self.seams, Err(refused), refusing) {
+        match recorded::<()>(self.seams, Err(not), refusing) {
             Err(refused) => refused,
             Ok(()) => unreachable!("a refusal recorded is answered"),
         }
@@ -568,12 +761,18 @@ impl Apply<'_> {
         let mut now = self.host.now();
         let mut judgement = self.judged(&facts, &asked, now);
         let mut wanted = None;
-        if again {
-            match self.once_more(&facts, &asked, judgement.newest.as_ref(), now)? {
+        // With no start before it, the rule's own is what a person asks for.
+        if let Some(newest) = judgement.newest.as_ref().filter(|_| again) {
+            match self.once_more(&facts, &asked, newest, now)? {
                 Ok(record) => wanted = Some(record),
                 Err(why) => return Ok(Went::nothing(why)),
             }
             judgement = self.with(&facts, &asked, wanted.as_ref(), now);
+        }
+        // One run of an installation at a time, whichever branch it runs by, and
+        // while it goes on nothing else reaches the target.
+        if let Some(why) = self.at_work(&facts, &asked) {
+            return Ok(Went::nothing(why));
         }
         // The question comes before the start, and the rule is asked again
         // after the yes. A check that fails here asks nothing: the run meets
@@ -602,17 +801,20 @@ impl Apply<'_> {
                 break;
             }
         }
+        if let Some(why) = self.at_work(&facts, &asked) {
+            return Ok(Went::nothing(why));
+        }
         if let (Some(record), Answer::Start(_)) = (&wanted, &judgement.answer) {
             facts = self.written(record)?;
             now = self.host.now();
             judgement = self.judged(&facts, &asked, now);
         }
-        let start = match judgement.answer {
-            Answer::Start(start) => start,
+        let start = match &judgement.answer {
+            Answer::Start(start) => start.clone(),
             Answer::Nothing(NoStart::RunsItsVersion) => return self.kept(&asked),
             Answer::Nothing(why) => {
-                let newest = judgement.newest.as_ref();
-                return Ok(Went::nothing(self.why(&facts, &asked, &why, newest)));
+                let said = self.why(&facts, &asked, why, judgement.newest.as_ref());
+                return Ok(self.idle(said, &judgement.answer, &asked.of));
             }
         };
         let id = self.host.id()?;
@@ -647,13 +849,14 @@ impl Apply<'_> {
     ) -> SeamResult<Went> {
         match self.out(facts, asked, start) {
             Ok(own) => self.begun(asked, &own, asking),
-            Err(why) => Ok(Went::nothing(why)),
+            Err(idle) => Ok(*idle),
         }
     }
 
-    /// The start `start` of `facts`, where it counts and waits for its run, and
-    /// otherwise why no run of it begins.
-    fn out(&self, facts: &Facts, asked: &Asked, start: &ActId) -> Result<Newest, String> {
+    /// The start `start` of `facts`, where it counts and waits for its run and no
+    /// other run of the installation goes on, and otherwise the apply that
+    /// begins no run.
+    fn out(&self, facts: &Facts, asked: &Asked, start: &ActId) -> Result<Newest, Box<Went>> {
         let judged = self.judged(facts, asked, self.host.now());
         let counts = facts.place(start.as_str(), &judged.counts).is_some();
         match judged.newest {
@@ -662,9 +865,16 @@ impl Apply<'_> {
                     && own.id == start.as_str()
                     && own.state == (State::Out { run: None }) =>
             {
-                Ok(own)
+                match self.at_work(facts, asked) {
+                    Some(why) => Err(Box::new(Went::nothing(why))),
+                    None => Ok(own),
+                }
             }
-            newest => Err(self.not_out(facts, asked, start, counts, newest.as_ref())),
+            newest => {
+                let mut said = self.not_out(facts, asked, start, counts, newest.as_ref());
+                said.push_str(&self.next(&judged.answer, &asked.of));
+                Err(Box::new(self.idle(said, &judged.answer, &asked.of)))
+            }
         }
     }
 
@@ -718,29 +928,19 @@ impl Apply<'_> {
     }
 
     /// The ask for one more deploy after `newest`, or why there is none to ask
-    /// for: an ask is of a start that lapsed or ended other than converged.
+    /// for: an ask is of a start that lapsed or ended, a converged one too, since
+    /// what it put there can be gone.
     fn once_more(
         &self,
         facts: &Facts,
         asked: &Asked,
-        newest: Option<&Newest>,
+        newest: &Newest,
         now: u64,
     ) -> SeamResult<Result<ApplyRecord, String>> {
-        let Some(newest) = newest else {
-            return Ok(Err(format!(
-                "no deploy of {} was started, so there is none to ask for again",
-                asked.of
-            )));
-        };
         match &newest.state {
             State::Out { .. } => Ok(Err(format!(
                 "{}, so there is none to ask for again",
                 self.standing(facts, asked, newest)
-            ))),
-            State::Ended(timber_starts::Answered::Converged { .. }) => Ok(Err(format!(
-                "the newest deploy of {} converged on {}, so there is none to ask for again",
-                asked.of,
-                version_name(self.seams, &asked.of.component, &newest.index)
             ))),
             State::Lapsed | State::Ended(_) => Ok(Ok(ApplyRecord::Again(ApplyAgain {
                 of: asked.of.clone(),
@@ -754,7 +954,20 @@ impl Apply<'_> {
     /// The installation that runs its channel's version by the store, kept up
     /// to date with no start and no run.
     fn kept(&self, asked: &Asked) -> SeamResult<Went> {
-        let came = rounds(self.seams, self.history, self.ask, How::Kept, None)?;
+        // Read again just before the target is handed anything, since a run can
+        // begin while the version is judged.
+        let still = || {
+            let facts = self.settled(Some(&asked.of), &format!("the starts of {}", asked.of))?;
+            match self.at_work(&facts, asked) {
+                None => Ok(()),
+                Some(why) => Err(SeamError::unreadable(
+                    &drive_store(),
+                    format!("what {} runs", asked.of),
+                    Some(why),
+                )),
+            }
+        };
+        let came = rounds(self.seams, self.history, self.ask, How::Kept(&still), None)?;
         let (of, channel) = (&asked.of, &asked.channel);
         Ok(match came {
             Came::Answered(Answered::Applied(applied)) => Went {
@@ -769,11 +982,13 @@ impl Apply<'_> {
                     Ok(index) => version_name(self.seams, &of.component, index.as_str()),
                     Err(_) => "nothing".into(),
                 };
-                Went::nothing(format!(
-                    "timber's store says that {of} runs {version}, the version of {channel}, and \
-                     its target says that it runs {runs}, so something else changed it. The next \
-                     move of {channel} starts a deploy"
-                ))
+                let words = format!(
+                    "{of} runs {runs}, which timber did not put there: by its store {of} runs \
+                     {version}, the version of {channel}. To put {version} there again: `{}`",
+                    again(self.ask, of)
+                );
+                let target = Source::new(Seam::Target, BOUND);
+                Went::of(Err(SeamError::refused(&target, Why::Said, Some(words))))
             }
             _ => unreachable!("an apply that asks nothing is kept up to date or not"),
         })
@@ -810,6 +1025,7 @@ impl Apply<'_> {
                 judged.as_ref(),
             )));
         }
+        let other = self.at_work(&facts.before(&run), asked);
         let under = Under {
             of: &asked.of,
             channel: &asked.channel,
@@ -820,7 +1036,21 @@ impl Apply<'_> {
             ended: Cell::new(false),
             keyed: Cell::new(false),
             unrecorded: RefCell::new(None),
+            waiting: RefCell::new(None),
         };
+        // A run by another branch's policy began first. This one's end frees its
+        // start, whose next try waits.
+        if let Some(why) = other {
+            let source = drive_store();
+            let what = format!("whether {} is free", asked.of);
+            let not = SeamError::unreadable(&source, what, Some(why.clone()));
+            let _ = under.end(self.seams, ApplyAnswer::stopped(&not), None);
+            return Ok(Went {
+                unrecorded: under.unrecorded.take(),
+                waiting: under.waiting.take(),
+                ..Went::nothing(why)
+            });
+        }
         let ask = ApplyAsk {
             component: Some(asked.of.component.clone()),
             at: begun_at,
@@ -833,6 +1063,7 @@ impl Apply<'_> {
         });
         Ok(Went {
             unrecorded: under.unrecorded.take(),
+            waiting: under.waiting.take(),
             ..Went::of(answer)
         })
     }
@@ -899,27 +1130,23 @@ impl Apply<'_> {
                 |newest| self.standing(facts, asked, newest),
             )
         };
-        let again = again(self.ask, of);
         match why {
             NoStart::NotDeclared => format!(
-                "timber's store holds no policy of {} that declares {of}; its next publish records \
+                "a policy of {} in timber's store that declares {of}; the next publish records \
                  the policy",
                 self.ask.branch
             ),
             NoStart::FollowsAnother { channel: other } => format!(
-                "{of} follows {channel} in the landed policy and {other} in the one that timber's \
-                 store holds; the next publish records the policy"
+                "a policy in timber's store that has {of} follow {channel}, as the landed one \
+                 does: the store's has it follow {other}, and the next publish records the policy"
             ),
             NoStart::NoVersion => format!("{channel} of {} names no version yet", of.component),
             NoStart::ChannelClosed => format!("{channel} of {} is closed", of.component),
             NoStart::RunsItsVersion => format!("{of} runs the version of {channel}"),
             NoStart::RunNotBegun | NoStart::RunGoesOn => stands(),
-            NoStart::RefusedOrAbsent => format!("{}. `{again}` asks for it once more", stands()),
-            NoStart::Waits { until } => format!(
-                "{}. Its next try starts at {}, and `{again}` asks for it sooner",
-                stands(),
-                utc(seconds(*until))
-            ),
+            NoStart::RefusedOrAbsent | NoStart::Waits { .. } => {
+                stands() + &self.next(&Answer::Nothing(why.clone()), of)
+            }
         }
     }
 }
@@ -930,7 +1157,14 @@ fn again(ask: &ApplyAsk, of: &AppliedTo) -> String {
         Some(component) => format!(" --component {component}"),
         None => String::new(),
     };
-    format!("timber apply {}{component} --again", of.installation)
+    let branch = match ask.branch.as_str() {
+        "main" => String::new(),
+        branch => format!(" --branch {branch}"),
+    };
+    format!(
+        "timber apply {}{component}{branch} --again",
+        of.installation
+    )
 }
 
 /// The seconds that a run may hold its start.
@@ -946,9 +1180,10 @@ pub(crate) struct Under<'a> {
     host: &'a dyn Host,
     /// Whether the run's end was handed to the store.
     ended: Cell<bool>,
-    /// Whether the target was handed a key.
+    /// Whether a program of the target may have had a key.
     keyed: Cell<bool>,
     unrecorded: RefCell<Option<SeamError>>,
+    waiting: RefCell<Option<String>>,
 }
 
 impl Under<'_> {
@@ -985,9 +1220,10 @@ impl Under<'_> {
         ))
     }
 
-    /// The target is handed a key from here on, so what its programs say is
-    /// recorded no more ([`unsaid`]).
-    pub(crate) fn hands_a_key(&self) {
+    /// The target's programs run from here on, each with the keys that it is
+    /// handed or with a sign-in of its surroundings, which timber can't name, so
+    /// what they say is recorded no more ([`unsaid`]).
+    pub(crate) fn runs_its_programs(&self) {
         self.keyed.set(true);
     }
 
@@ -1005,10 +1241,12 @@ impl Under<'_> {
         self.end(seams, answer, report.map(EndsWith::Report))
     }
 
-    /// The end `answer` recorded with what is held beside it. One that the
-    /// store does not take undoes nothing and is tried no more: its words are
-    /// kept for the answer, and the start lapses
-    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    /// The end `answer` recorded with what is held beside it. A write that the
+    /// store could not make is made again until the end is recorded or the run's
+    /// hour is over, each time once the store says that it holds none
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). One
+    /// that is not recorded then, or that the store refused, undoes nothing: its
+    /// words are kept for the answer, and the start lapses.
     fn end(&self, seams: &Seams, answer: ApplyAnswer, with: Option<EndsWith>) -> SeamResult<()> {
         self.ended.set(true);
         let record = ApplyRecord::End {
@@ -1021,13 +1259,54 @@ impl Under<'_> {
             },
             with: with.map(Box::new),
         };
-        match seams.drive_store.record_apply(&record) {
-            Ok(_) => Ok(()),
-            Err(not) => {
+        let mut tried = 1;
+        let mut wrote = seams.drive_store.record_apply(&record);
+        loop {
+            let not = match wrote {
+                Ok(Stood::Held) => return Ok(()),
+                Ok(Stood::Waits(said)) => {
+                    self.waits_for_the_cloud(seams, said);
+                    return Ok(());
+                }
+                Err(not) => not,
+            };
+            let again = matches!(not, SeamError::Unreadable(_));
+            if !again || !self.host.tries_again(tried, &not) {
                 self.unrecorded.replace(Some(not.clone()));
-                Err(not)
+                return Err(not);
+            }
+            tried += 1;
+            wrote = match self.is_recorded(seams) {
+                Ok(true) => Ok(Stood::Held),
+                Ok(false) => seams.drive_store.record_apply(&record),
+                Err(not) => Err(not),
+            };
+        }
+    }
+
+    /// Whether the store holds an end of this run.
+    fn is_recorded(&self, seams: &Seams) -> SeamResult<bool> {
+        let held = seams.drive_store.apply_events(Some(self.of))?.events;
+        Ok(held.iter().any(|event| {
+            event.name == "v1.ApplyFinished" && event.args["run"] == self.run.as_str()
+        }))
+    }
+
+    /// Waits as long as for a start until the cloud took the end, since a job's
+    /// copy goes with its computer, and keeps the sync's words where it did not.
+    fn waits_for_the_cloud(&self, seams: &Seams, mut said: String) {
+        let mut waited = 0;
+        while self.host.waits(waited) {
+            waited += 1;
+            match seams.drive_store.apply_events(Some(self.of)) {
+                Ok(events) => match events.read.away() {
+                    None => return,
+                    Some((_, words)) => said = words.to_string(),
+                },
+                Err(not) => said = not.to_string(),
             }
         }
+        self.waiting.replace(Some(said));
     }
 
     /// `answer` of a round of the run as it is, the run's one end recorded
@@ -1100,8 +1379,9 @@ impl Under<'_> {
 }
 
 /// `not` with how the target's program ended in the place of its words: a
-/// program that was handed a key can repeat it in any form, and the store and
-/// each status page show an end (no-tool-repeats-a-secret-or-a-private-name).
+/// program can repeat a key that it was handed or signs in with in any form,
+/// and the store and each status page show an end
+/// (no-tool-repeats-a-secret-or-a-private-name).
 /// The run's own output holds the words.
 fn unsaid(not: &SeamError) -> SeamError {
     let how = |ended: Option<Ended>| {
@@ -1115,7 +1395,7 @@ fn unsaid(not: &SeamError) -> SeamError {
             }
             None => String::new(),
         };
-        format!("{how}what it said is in the run's output alone, since it was handed a key")
+        format!("{how}what it said is in the run's output alone, since it can hold a key")
     };
     match not {
         SeamError::Absent(_) => not.clone(),

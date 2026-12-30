@@ -30,7 +30,7 @@ Built once the crate `timber-starts` and the pin of the published set are on
 
 ## 5. The commands
 
-- [x] 5.1 `timber apply --start`, the answer's `start` and `run`, the line `nothing:` with exit 0, and a job with no start; the self-hosting guide and the skills `using-timber` and `setting-up-timber` say so. Check: `sluice exec main -- moon run command:test-files -- an_apply_in_a_job_with_no_start_applies_nothing`
+- [x] 5.1 `timber apply --start`, the answer's `start` and `run`, the line `nothing:`, and a job with no start; the self-hosting guide and the skills `using-timber` and `setting-up-timber` say so. Check: `sluice exec main -- moon run command:test-files -- an_apply_in_a_job_with_no_start_applies_nothing`
 - [x] 5.2 `timber apply --again`, with its help and its part of the guide. Check: `sluice exec main -- moon run command:test-files -- again_asks_once_more_after_a_refusal`
 - [x] 5.3 `timber status` shows each installation's newest start and what it waits for, as text and JSON, with its part of the guide. Check: `sluice exec main -- moon run command:test-files -- the_status_shows_an_installations_newest_start`
 
@@ -45,3 +45,18 @@ Built once the crate `timber-starts` and the pin of the published set are on
 - [x] 7.3 `timber status` shows the newest start of an installation that follows a pattern, with its channel, and the guide says so. Check: `sluice exec main -- moon run core:test-files -- the_status_shows_the_newest_start_of_an_installation_that_follows_a_pattern`
 - [x] 7.4 A program that the hour ends beside the target's apply gives an end that names the hour. Check: `sluice exec main -- moon run core:test-files -- a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour`
 - [x] 7.5 An answer after the start names the start, and the run where its begin was written, an error among them. Check: `sluice exec main -- moon run command:test-files -- an_apply_that_fails_after_its_start_names_it`
+
+## 8. What a deploy may rely on
+
+- [x] 8.1 One run of an installation goes on, whichever branch's policy it runs by, and a later begin ends itself. Check: `sluice exec main -- moon run core:test-files -- a_run_by_another_branchs_policy_holds_the_installation`
+- [x] 8.2 An installation is kept up to date only while no run of it goes on. Check: `sluice exec main -- moon run core:test-files -- an_installation_is_not_kept_up_to_date_beside_a_run`
+- [x] 8.3 A run's end is written until the store holds it, and never twice. Check: `sluice exec main -- moon run core:test-files -- an_end_that_could_not_be_written_is_written_again`
+- [x] 8.4 An end that waits for the cloud is said. Check: `sluice exec main -- moon run core:test-files -- an_end_that_waits_for_the_cloud_is_said`
+- [x] 8.5 The programs of a run end with timber. Check: `sluice exec main -- moon run command:test-files -- a_program_ends_with_the_timber_that_started_it`
+- [x] 8.6 The drive store answers the events under each name of the repository. Check: `sluice exec main -- moon run command:test-files -- the_events_of_a_renamed_repository_are_read_across_its_names`
+- [x] 8.7 An apply hands the names on, and the rule reads the events as one repository's. Check: `sluice exec main -- moon run core:test-files -- a_renamed_repository_goes_on_deploying`
+- [x] 8.8 The exit of an apply that applies nothing says whether the version is there, and the guide and the skills say so. Check: `sluice exec main -- moon run core:test-files -- an_apply_that_applies_nothing_says_what_the_installation_waits_for`
+- [x] 8.9 `--again` puts the channel's version there after a converged end, and a target that runs another version is answered with that command. Check: `sluice exec main -- moon run core:test-files -- an_installation_that_runs_its_version_starts_no_run`
+- [x] 8.10 A launch waits for its start. Check: `sluice exec main -- moon run core:test-files -- a_launch_waits_for_its_start`
+- [x] 8.11 The wait of 30 seconds for the cloud is held by a test. Check: `sluice exec main -- moon run core:test-files -- a_host_waits_for_the_cloud_to_take_its_start`
+- [x] 8.12 No end holds a word of the target's program, also with no key named. Check: `sluice exec main -- moon run core:test-files -- each_way_out_of_a_run_records_one_end`

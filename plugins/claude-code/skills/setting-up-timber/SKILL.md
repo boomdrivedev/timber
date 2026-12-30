@@ -211,8 +211,9 @@ runs = { schedule = "launchd" }
   No timber starts that build yet: `timber publish` and `timber apply` refuse
   there. Say so before you write it.
 - Each apply runs under a start in timber's store. A schedule may run
-  `timber apply <installation>` as often as it likes: where no start is due, it
-  prints a line that begins with `nothing:` and exits 0. A CI job is given its
+  `timber apply <installation>` as often as it likes: where it applies nothing,
+  it exits 0 where the channel's version is there or on its way, and 1, 3 or 4
+  where it is not. A CI job is given its
   start by the cloud's dispatch, as the workflow's input `start`, so a workflow
   that an older timber wrote lacks it: write it again as below.
 - A change of `[publish]` changes the workflow. Write it again with
