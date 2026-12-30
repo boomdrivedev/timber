@@ -1782,6 +1782,14 @@ did: the timber workflow does it at each merge where the repository holds it,
 and a person or a script may run `timber publish` anywhere. `timber policy`
 shows what the landed policy names.
 
+Each publish records what `[publish]` names in the drive's store, with the
+rest of the policy, where the drive's cloud can read what is to start the next
+one.
+A changed `[publish]` counts from the next publish on, which records it.
+Where the policy has no `[publish]` the record names nothing, and nobody
+starts a publish by it. A record that an older timber made names nothing
+either, whatever the policy said, until the next publish.
+
 **The one command.** A scheduler, a kind or a person runs this in a checkout
 of the repository:
 

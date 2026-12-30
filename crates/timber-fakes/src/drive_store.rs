@@ -998,6 +998,7 @@ mod tests {
                 approvers: vec![],
                 followers_see: vec![],
             }],
+            publish: None,
             waits: vec![],
         }
     }

@@ -23,7 +23,8 @@ use timber_fakes::{
 use timber_seams::DriveStore as _;
 use timber_seams::{
     version_name, AgentRules, Approvers, ChannelId, ChannelName, Check, DeclaredInstallation,
-    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Team,
+    InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy,
+    ReleaseBinding, StartedBy, Team,
 };
 use timber_seams::{
     Act, AppliedBy, Artifact, AskedOf, Audience, BuildId, Claim, ClaimKind, ComponentName,
@@ -2389,6 +2390,32 @@ fn a_publish_of_one_component_records_the_whole_policy() {
     let policy = publish.policy.expect("the policy was recorded");
     assert_eq!(policy.installations, [named(&srv), named(&www)]);
     assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+}
+
+/// The policy names what starts its publish: the record says it, and nothing
+/// where the policy names nothing
+/// (a-publish-names-what-runs-it-as-an-apply-does).
+#[test]
+fn the_policy_recorded_says_what_starts_a_publish() {
+    for publish in [
+        None,
+        Some(StartedBy::Ci("github-actions".into())),
+        Some(StartedBy::Kind("timber/publish".into())),
+        Some(StartedBy::Schedule("launchd".into())),
+    ] {
+        let world = World::new();
+        let srv = installation("lib", "srv", "beta", None);
+        world.fakes.policy.declares_at(&world.head, srv);
+        let release = ReleaseBinding {
+            publish: publish.clone(),
+            codebuild: None,
+        };
+        world.fakes.policy.releases_at(&world.head, release);
+        let policy = world.publish(&world.ask_for("lib")).unwrap().policy;
+        let policy = policy.expect("the policy was recorded");
+        assert_eq!(policy.publish, publish);
+        assert_eq!(world.fakes.drive_store.policies_recorded(), [policy]);
+    }
 }
 
 /// The drive store refuses the landed policy: that is the publish's policy, `lib` is published and recorded

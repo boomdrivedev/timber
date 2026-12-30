@@ -22,7 +22,7 @@ use crate::{
     ClaimKind, ComponentName, DeclaredInstallation, Digest, Ecosystem, EcosystemName, Envelope,
     Executor, IndexMeta, InstallationAddress, InstallationId, InstallationName, Name,
     PolicyChannels, PromotionPolicy, Read, RepositoryName, Required, RequiredClaim, Revision,
-    SeamResult, SignerId, SoakTime, Source, Suite, Team, Version, NOTES,
+    SeamResult, SignerId, SoakTime, Source, StartedBy, Suite, Team, Version, NOTES,
 };
 
 /// A version and the index its name resolved to, which a promotion
@@ -390,7 +390,8 @@ pub struct ActRefused {
 /// hands it to the drive store: the branch and the revision, each installation
 /// the policy declares and each channel in force, in the order the
 /// policy answers them (timbers-records-are-events-of-its-store-for-each-drive),
-/// and each change of the policy that waits for an approver's signature, the
+/// what starts the repository's publish
+/// (a-publish-names-what-runs-it-as-an-apply-does), and each change of the policy that waits for an approver's signature, the
 /// channels' first and then the installations'
 /// (a-changed-policy-counts-once-an-approver-signs-it). It carries no
 /// target's settings and acts on nothing: an apply reads the policy from the
@@ -401,6 +402,13 @@ pub struct DeclaredPolicy {
     pub revision: Revision,
     pub installations: Vec<PolicyInstallation>,
     pub channels: Vec<PolicyChannel>,
+    /// What starts the repository's publish, as `[publish]` names it. None
+    /// is not said: the policy names nothing, or an older timber, which did
+    /// not write it, made the record, and the two read alike. So no reader
+    /// takes it to say that nothing starts a publish, and none starts one
+    /// by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publish: Option<StartedBy>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<WaitingChange>,
 }
@@ -549,7 +557,8 @@ impl DeclaredPolicy {
     /// policy, `acceptance`, the claims each version requires, and then
     /// the claims of its own policy, which `policy_for` answers, and each
     /// team its policy names as its approvers
-    /// (a-stores-gate-records-use-the-gates-words). It names no change that
+    /// (a-stores-gate-records-use-the-gates-words); and `publish`, what the
+    /// policy names to start its publish. It names no change that
     /// waits, since timber does not compare the landed policy with the
     /// counted one yet. A given held off is not in force and is left out. The first answer of `policy_for` that
     /// is no policy is the answer.
@@ -559,6 +568,7 @@ impl DeclaredPolicy {
         channels: &PolicyChannels,
         installations: &[DeclaredInstallation],
         acceptance: &[RequiredClaim],
+        publish: Option<StartedBy>,
         policy_for: impl Fn(&ChannelId) -> SeamResult<Required>,
     ) -> SeamResult<DeclaredPolicy> {
         let channels = channels
@@ -602,23 +612,28 @@ impl DeclaredPolicy {
                 })
                 .collect(),
             channels,
+            publish,
             waits: vec![],
         })
     }
 
     /// Whether `other` declares the same installations and channels as
-    /// this policy, and the same changes wait; the branch and the revision
+    /// this policy, names the same start of a publish, and the same changes wait; the branch and the revision
     /// are not compared.
     pub fn declares_the_same(&self, other: &DeclaredPolicy) -> bool {
         self.installations == other.installations
             && self.channels == other.channels
+            && self.publish == other.publish
             && self.waits == other.waits
     }
 
-    /// Whether the policy declares no installation and no channel, and no
-    /// change waits, which a drive store holding no policy takes as the one it holds.
+    /// Whether the policy declares no installation and no channel, names
+    /// nothing that starts a publish, and no change waits, which a drive store holding no policy takes as the one it holds.
     pub fn declares_nothing(&self) -> bool {
-        self.installations.is_empty() && self.channels.is_empty() && self.waits.is_empty()
+        self.installations.is_empty()
+            && self.channels.is_empty()
+            && self.publish.is_none()
+            && self.waits.is_empty()
     }
 }
 
@@ -1253,6 +1268,7 @@ mod tests {
             channels,
             &[],
             &[test_by_landing()],
+            None,
             policy_for,
         )
     }
@@ -1276,12 +1292,14 @@ mod tests {
             &in_force(),
             &installations,
             &[test_by_landing()],
+            Some(StartedBy::Kind("timber/publish".into())),
             policy_for,
         )
         .unwrap();
         let lib_ = ComponentName::new("lib");
         assert_eq!(made.branch, Branch::new("main"));
         assert_eq!(made.revision, Revision::new("4f2a9c1"));
+        assert_eq!(made.publish, Some(StartedBy::Kind("timber/publish".into())));
         assert_eq!(
             made.installations,
             vec![
@@ -1350,6 +1368,7 @@ mod tests {
                 None,
             )],
             &[],
+            None,
             nothing_required,
         )
         .unwrap();
@@ -1364,10 +1383,50 @@ mod tests {
             &PolicyChannels::default(),
             &[],
             &[],
+            None,
             nothing_required,
         )
         .unwrap()
         .declares_nothing());
+    }
+
+    /// What starts a publish is written in the file's own form and reads
+    /// back, and counts in what a policy declares; a policy that names none
+    /// writes no key, and a record with no key reads as not said
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    #[test]
+    fn what_starts_a_publish_is_written_and_counts_in_what_a_policy_declares() {
+        let none = made("4f2a9c1", &PolicyChannels::default(), policy_for).unwrap();
+        assert!(none.declares_nothing());
+        let written = serde_json::to_value(&none).unwrap();
+        assert!(written.get("publish").is_none(), "{written}");
+        let read: DeclaredPolicy = serde_json::from_value(written).unwrap();
+        assert_eq!(read.publish, None);
+
+        for (publish, form) in [
+            (
+                StartedBy::Ci("github-actions".into()),
+                json!({ "ci": "github-actions" }),
+            ),
+            (
+                StartedBy::Kind("timber/publish".into()),
+                json!({ "kind": "timber/publish" }),
+            ),
+            (
+                StartedBy::Schedule("launchd".into()),
+                json!({ "schedule": "launchd" }),
+            ),
+        ] {
+            let named = DeclaredPolicy {
+                publish: Some(publish),
+                ..none.clone()
+            };
+            assert!(!named.declares_nothing(), "{named:?}");
+            assert!(!named.declares_the_same(&none), "{named:?}");
+            assert!(!none.declares_the_same(&named), "{named:?}");
+            assert_eq!(serde_json::to_value(&named).unwrap()["publish"], form);
+            round_trip(Record::Policy(named));
+        }
     }
 
     /// A channel's policy that is unreadable or absent is the answer, and
@@ -1503,6 +1562,7 @@ mod tests {
                 agents: AgentRules::default(),
             }],
             channels: vec![],
+            publish: None,
             waits: vec![],
         };
         let written =

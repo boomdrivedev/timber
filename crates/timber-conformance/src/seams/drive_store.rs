@@ -44,7 +44,7 @@ use timber_seams::{
     Envelope, HeldAddress, HeldReport, InstallationAddress, InstallationName, InstallationReport,
     Link, NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Publish,
     Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy,
-    SignerId, Source, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
+    SignerId, Source, StartedBy, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
 };
 
 use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
@@ -216,6 +216,12 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             plays: None,
             cites: &[61, 63],
             run: an_address_moved_by_a_later_landing,
+        },
+        Scenario {
+            name: "what starts a publish recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: what_starts_a_publish_recorded_and_read_back,
         },
         Scenario {
             name: "a publish's link read back",
@@ -885,6 +891,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             agents: AgentRules::default(),
         }],
         channels: declared,
+        publish: None,
         waits: vec![],
     }
 }
@@ -1019,6 +1026,36 @@ fn an_address_moved_by_a_later_landing(rig: &dyn DriveStoreRig) {
         ok(drive_store.policies(), "the policies"),
         made,
         "a policy that moves an installation's address alone is not written as a policy of its own"
+    );
+}
+
+/// One policy whose `[publish]` alone changes at each landing, from none to
+/// each binding and to none again, recorded: the drive store answers each,
+/// with its binding as given, since what starts a publish counts in what a
+/// policy declares (a-publish-names-what-runs-it-as-an-apply-does).
+fn what_starts_a_publish_recorded_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let made = [
+        ("4f2a9c1", None),
+        ("7b0e3d9", Some(StartedBy::Ci("github-actions".into()))),
+        ("9c8d7e6", Some(StartedBy::Kind("timber/publish".into()))),
+        ("a1b2c3d", Some(StartedBy::Schedule("launchd".into()))),
+        ("b2c3d4e", None),
+    ]
+    .map(|(revision, publish)| DeclaredPolicy {
+        publish,
+        ..policy(revision, &[])
+    });
+    for policy in &made {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        made,
+        "the drive store does not answer what starts a publish, or none, as given"
     );
 }
 

@@ -600,6 +600,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("revision"))
         .column(Column::json("installations"))
         .column(Column::json("channels"))
+        .column(Column::json("publish").nullable())
         .column(Column::json("waits"))
         .column(Column::text("at"))
 });
@@ -665,6 +666,7 @@ pub fn schema() -> SchemaBuilder {
                     ("revision", json!(e.revision.0)),
                     ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
+                    ("publish", json!(e.publish)),
                     ("waits", json!(e.waits)),
                     ("at", json!(e.at)),
                 ],
@@ -1246,6 +1248,8 @@ pub(super) mod tests {
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
+            assert!(declared["publish"]["runs"].is_object(), "{declared}");
+            assert_eq!(json_of(&policies[0]["publish"]), declared["publish"]);
             let gated = written(1);
             assert_eq!(policies[1]["seq"], 9);
             assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);

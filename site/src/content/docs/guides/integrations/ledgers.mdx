@@ -265,7 +265,7 @@ only the events that set holds. Each has one version, `v1`.
 | `Promoted` | one promotion claim of a channel, as its signer signed it, and the predecessor it names |
 | `Reported` | one apply's report of an installation, as its host signed it, with the index it is about |
 | `Refused` | one refusal of a publish, a move, the policy's or a person's, an apply, or the record of a signed policy, with the refusing source and its words, and the offer it refuses or null |
-| `Declared` | the policy a landing declares, in the policy file's own keys: each installation with its component, the channel it follows, its `runs`, its `address` and its `agents`, the rules for an agent's act, and each channel in force with the channel it `promotes_from`, the installations it comes `after` and those its `followers_see`, and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, what the kind names and the names of its signers, and its `approvers`, the teams its policy names, each `@<name>`; the publish records it, held once where the repository's newest declares the same |
+| `Declared` | the policy a landing declares, in the policy file's own keys: what starts the repository's publish, its `publish`, left out where the policy names nothing; each installation with its component, the channel it follows, its `runs`, its `address` and its `agents`, the rules for an agent's act, and each channel in force with the channel it `promotes_from`, the installations it comes `after` and those its `followers_see`, and its gate: its `policy`, `auto` or `manual`, its `require`, each claim a move into it requires, the claims each version requires first, by kind, what the kind names and the names of its signers, and its `approvers`, the teams its policy names, each `@<name>`; the publish records it, held once where the repository's newest declares the same |
 | `PolicySigned` | one person's signed policy: the branch, the landed revision and the digest of the policy file there, each channel whose counted policy it moves, the offer it holds or null, and the claim of the kind `policy_change` whole, its envelope as the person signed it, with its digest; held once by that digest |
 | `ApplyStarted`, `ChannelClosed`, `PolicyLanded`, `RunCarried`, `SignedPolicyOffered` | an apply's start, a channel's close, a policy's landing as its workflow signed it, a carried run of sluice's, and a signature offered; held in the store, with no row of timber's |
 
@@ -279,6 +279,12 @@ what runs its apply and its address, from the repository's newest
 `Declared` event alone, and reads no repository's content. A policy
 that moves an installation's address alone is a policy of its own,
 recorded again, so the newest event holds the addresses in force.
+
+What starts the repository's publish is there too, as `publish`, whose
+`runs` holds one of `ci`, `kind` and `schedule`, such as
+`{ "kind": "timber/publish" }`. A policy that changes it alone is recorded
+again. An event with no `publish` does not say what starts one: the policy
+names nothing, or an older timber wrote the event. Start none by it.
 
 A `Declared` event holds each channel's gate: whether the channel
 waits for an approval, the teams whose members may give it, and what a
