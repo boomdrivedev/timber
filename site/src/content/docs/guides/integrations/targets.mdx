@@ -2438,7 +2438,10 @@ steps, and stops at the first that fails, answering it:
 With `proof = true`, a proof that cannot be read stops the apply before step 4, so no
 release is made without one. Each later apply brings the proof up to date, also where the
 version runs already: it then uploads that one file where the release lacks its bytes, and
-writes nothing else.
+writes nothing else. `gh` removes the old file before it uploads the new one, so for a few
+seconds the release has none. A download that finds no `timber-proof.json` then finds it when
+it is tried again. An apply with no move and no new record of [the listed
+kinds](#what-the-proof-makes-public) between uploads nothing.
 
 No step makes, moves or deletes a version's tag: step 4 refuses before
 any write, and `--verify-tag` stops `gh` making one. The one tag an
@@ -2560,15 +2563,25 @@ newest.
 `proof = true` is off until you write it, since everybody can then read, in
 `timber-proof.json`:
 
-- who signed: the names of the people and the computers, and the identity of the workflows;
+- who signed: the names of the people and the computers, and the identity of the workflows. A
+  key of AWS KMS is named by its ARN, which holds the number of your AWS account;
 - the checks that ran, and how each ended;
 - the channel's moves, each with its version and its time, back to the first one under the
   repository's present address;
 - the commits.
 
-A copy that somebody made can't be called back, also where you take the file down. See all of
-it beforehand: `timber apply` hands the same records to a deploy tool in `TIMBER_PROOF`, and
-`timber verify --proof` with that file shows them.
+These stand in records of four kinds, and the file holds no record of another kind:
+
+- [build records](/claims/#provenance), each with the results of the checks that it carries;
+- [tests](/claims/#test), but for a test that ran on an installation;
+- [rebuilds](/claims/#rebuild);
+- the [moves](/claims/#promotion) of the release's channel.
+
+So the file names no installation and no credential. The file that a deploy tool gets in
+[`TIMBER_PROOF`](#the-versions-proof) is another one: it holds every record beside the
+version, and can begin at a later move.
+
+A copy that somebody made can't be called back, also where you take the file down.
 
 #### A release that GitHub locked
 

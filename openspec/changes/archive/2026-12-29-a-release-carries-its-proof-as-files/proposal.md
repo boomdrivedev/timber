@@ -15,7 +15,9 @@ two came together: whoever replaces the file replaces it too.
   release: `timber-proof.json`, the version's proof in the one form that
   `timber verify --proof` reads (`timber-proof/1`). It is off where the table
   doesn't give it, since a copy that somebody took can't be called back.
-- Each later apply of a version writes the file again where the version's
+- The file holds the kinds of record that the guide lists and no other, so it
+  names no installation and no credential.
+- Each later apply of a version writes the file again where those
   records or its channel's moves changed, so it ends with the channel's last
   move. That holds for an apply that finds the version running already, so the
   release of the version that runs takes the file once the table asks for it.
@@ -80,7 +82,7 @@ one release:
 | | `timber-proof.json` | `packslip.sigstore.json` |
 |---|---|---|
 | for | `timber verify` | mise and other installers |
-| holds | the version's signed records as their signers made them | one new signed list of the archives, their systems and programs |
+| holds | the version's listed records as their signers made them | one new signed list of the archives, their systems and programs |
 | signed | by nobody: its records carry their own signatures | by the publish, in the repository's GitHub job alone |
 | made | by the apply, wherever it runs, where the table asks for it | by the publish, as an artifact of the version |
 

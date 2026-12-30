@@ -46,8 +46,10 @@
 //!    bytes, written into a folder of the apply's own. For a table that sets
 //!    `proof = true`, last, the version's proof in the same folder,
 //!    [`PROOF`], with every move of the channel, so a reader who took any
-//!    earlier version finds the move that they took. Nothing has reached
-//!    GitHub yet.
+//!    earlier version finds the move that they took, and with the kinds of
+//!    record that the guide lists and no other. No report is among them, so
+//!    the report that an apply signs changes no byte of it. Nothing has
+//!    reached GitHub yet.
 //! 3. The tag the version was claimed under, read on GitHub and peeled
 //!    to its commit; the version refused where GitHub holds no such tag,
 //!    or holds it at another revision than the index's
@@ -130,7 +132,7 @@ use timber_seams::{
 
 use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::{Kind, Typed};
-use super::adapter::proof::with_every_move;
+use super::adapter::proof::published;
 use super::adapter::table::{Named, Table};
 use gh::{Asset, At, Backend, Gh, Latest, Release, HOST};
 
@@ -272,12 +274,12 @@ impl Attachment {
         })
     }
 
-    /// The proof of `version` with every move of its channel, written into
-    /// `folder` as [`PROOF`]; unreadable naming the proof where it is not whole
+    /// The proof of `version` as everybody may read it ([`published`]), written
+    /// into `folder` as [`PROOF`]; unreadable naming the proof where it is not whole
     /// or cannot be written. Its records carry their own signatures, so it has
     /// no checksum file.
     fn proof(source: &Source, folder: &Path, version: &Verified) -> SeamResult<Attachment> {
-        let bytes = canonical(&with_every_move(version, source)?);
+        let bytes = canonical(&published(version, source)?);
         let file = folder.join(PROOF);
         fs::write(&file, &bytes).map_err(|e| {
             SeamError::unreadable(

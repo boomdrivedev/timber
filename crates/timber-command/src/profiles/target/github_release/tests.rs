@@ -1354,9 +1354,14 @@ mod proofs {
     //! Requirements: The table turns the release's proof on; A release's
     //! proof holds every move of its channel; Each later apply writes the
     //! release's proof again; An immutable release keeps the proof that it
-    //! has; A draft table's apply leaves the release as a person left it.
+    //! has; A release's proof holds the listed kinds of record alone; A draft
+    //! table's apply leaves the release as a person left it.
 
-    use timber_seams::{Address, Branch, Proof};
+    use timber_core::Reported;
+    use timber_seams::{
+        Address, Branch, Claim, ClaimKind, Fingerprint, Origin, Proof, Signature, SignerId,
+        TestOutcome, TestResult, IN_TOTO,
+    };
     use timber_verify::profiles::signer::workflow::Root;
     use timber_verify::proof::{check, Anchors, Answer, Checked, Given as Policy, Taken};
 
@@ -1480,6 +1485,164 @@ mod proofs {
             .keep_moves(&proving(), &verified, &given())
             .unwrap();
         assert_eq!(uploads(&world).len(), 1);
+    }
+
+    /// `claim` in an envelope that nobody verifies here.
+    fn signed(claim: Claim) -> Envelope {
+        let claim = claim.naming(&Origin::NONE, Some(&ComponentName::new("shop")));
+        let signature = Signature {
+            signer: SignerId::new("host"),
+            keyid: "k1".into(),
+            sig: vec![7, 7],
+            material: None,
+        };
+        let envelope = Envelope::signed(IN_TOTO, claim.payload(), signature);
+        let read = Claim::from_envelope(&envelope).expect("a claim");
+        assert_eq!(read.kind, claim.kind);
+        envelope
+    }
+
+    /// The index of the first version's proof.
+    fn index_of(verified: &Verified) -> Digest {
+        let proof = verified.proof().unwrap().unwrap();
+        proof.indexes.keys().next().unwrap().clone()
+    }
+
+    /// `kind` on the first version's index, whose body is `body`.
+    fn claim(verified: &Verified, kind: ClaimKind, body: Value) -> Envelope {
+        signed(Claim {
+            subject: index_of(verified),
+            kind,
+            revision: Revision::new(REVISION),
+            build: None,
+            body,
+        })
+    }
+
+    /// The report that an apply of `installation` attaches beside the version.
+    fn report(verified: &Verified, installation: &str) -> Envelope {
+        let index = index_of(verified);
+        let print = Fingerprint::new("hmac-sha256:53538d15");
+        let report = Reported {
+            installation: InstallationName::new(installation),
+            component: ComponentName::new("shop"),
+            channel: ChannelName::new("inner-ring"),
+            version: Version::new("1.0.0"),
+            index: index.clone(),
+            runs: index,
+            converged_at: "2026-12-22T00:00:30Z".into(),
+            at: 1_798_000_000,
+            credentials: BTreeMap::from([(CredentialName::of("CLOUD_KEY").unwrap(), print)]),
+        };
+        signed(report.claim(Revision::new(REVISION)))
+    }
+
+    /// `verified` with `more` beside its claims, as a later apply gathers them.
+    fn with_claims(verified: &Verified, more: Vec<Envelope>) -> Verified {
+        let mut proof = verified.proof().unwrap().unwrap().clone();
+        proof.claims.extend(more);
+        verified.clone().with_proof(Ok(proof))
+    }
+
+    /// The second apply finds the report that the first one attached, and so
+    /// does the one that finds the version running.
+    #[test]
+    fn two_applies_of_one_move_upload_the_proof_once() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let after = with_claims(&verified, vec![report(&verified, "github")]);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        world.target.apply(&proving(), &after, &given()).unwrap();
+        world
+            .target
+            .keep_moves(&proving(), &after, &given())
+            .unwrap();
+        assert_eq!(uploads(&world).len(), 1, "{:?}", uploads(&world));
+    }
+
+    #[test]
+    fn a_second_apply_of_one_move_says_nothing_of_an_immutable_release() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let after = with_claims(&verified, vec![report(&verified, "github")]);
+        world.target.apply(&proving(), &verified, &given()).unwrap();
+        world.github.locks("v1.0.0");
+        world.target.apply(&proving(), &after, &given()).unwrap();
+        assert_eq!(note(&world, &proving()), None);
+        world
+            .target
+            .keep_moves(&proving(), &after, &given())
+            .unwrap();
+        assert_eq!(note(&world, &proving()), None);
+        assert_eq!(uploads(&world).len(), 1);
+    }
+
+    /// Beside the version stand another installation's report, a test that ran
+    /// on one, another channel's move, a record of each other kind that the
+    /// guide does not list, and one of a kind that timber does not know.
+    #[test]
+    fn a_releases_proof_names_no_installation_and_no_credential() {
+        let world = World::new();
+        let verified = first(&world, 1);
+        let tested = |suite: &str, installation: Option<&str>| {
+            let result = TestResult {
+                result: TestOutcome::Passed,
+                suite: Some(timber_seams::Suite::new(suite)),
+                installation: installation.map(InstallationName::new),
+            };
+            signed(result.claim(index_of(&verified), Revision::new(REVISION), None))
+        };
+        let rebuild = timber_seams::catalogue::rebuild(&timber_seams::catalogue::Rebuild {
+            revision: Revision::new(REVISION),
+            build: None,
+            matched: true,
+            at: 1_798_000_000,
+            artifact: "pkg:generic/web.tar.gz@1.0.0".into(),
+            provenances: vec![],
+        });
+        let listed = [
+            tested("e2e", None),
+            claim(&verified, ClaimKind::Rebuild, rebuild),
+        ];
+        let secret = json!({ "says": "inner-ring" });
+        let link = json!({ "name": "publish", "materials": [
+            { "name": "source", "digest": { "gitCommit": REVISION } },
+        ] });
+        let to_beta = moves().remove(0);
+        let moved = to_beta.changed(|held| {
+            let said = String::from_utf8(held.payload.clone()).unwrap();
+            let said = said.replace(r#""channel":"beta""#, r#""channel":"inner-ring""#);
+            held.payload = said.into_bytes();
+        });
+        assert_ne!(moved, to_beta);
+        let unknown = Envelope::signed(
+            IN_TOTO,
+            br#"{"predicateType":"https://later.example","says":"inner-ring"}"#.to_vec(),
+            moved.signatures[0].clone(),
+        );
+        let others = [
+            report(&verified, "production-eu"),
+            tested("smoke", Some("production-eu")),
+            moved,
+            claim(&verified, ClaimKind::LayoutPolicy, secret.clone()),
+            claim(&verified, ClaimKind::PolicyChange, secret.clone()),
+            claim(&verified, ClaimKind::PolicyLanding, secret.clone()),
+            claim(&verified, ClaimKind::Fetch, secret),
+            claim(&verified, ClaimKind::Link, link),
+            unknown,
+        ];
+        let beside = with_claims(&verified, [&others[..], &listed[..]].concat());
+        world.target.apply(&proving(), &beside, &given()).unwrap();
+
+        let proof = held(&world, "v1.0.0");
+        let built = verified.proof().unwrap().unwrap().claims.clone();
+        assert_eq!(proof.claims, [&built[..], &listed[..]].concat());
+        for envelope in proof.claims.iter().chain(&proof.moves) {
+            let said = String::from_utf8_lossy(&envelope.payload);
+            for name in ["production-eu", "inner-ring", "CLOUD_KEY", "53538d15"] {
+                assert!(!said.contains(name), "{name} in {said}");
+            }
+        }
     }
 
     /// The version runs, and its table asks for the proof since.

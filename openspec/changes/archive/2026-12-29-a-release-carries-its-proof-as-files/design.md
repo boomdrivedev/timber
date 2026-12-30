@@ -14,7 +14,7 @@ that the release holds. So the file exists where the release is made.
 **Goals:**
 
 - One form of the proof, one reader of it, and no second writer.
-- The same bytes for the same move and the same records, whoever applies it.
+- The same bytes for the same move and the same listed records, whoever applies it.
 - The release's proof ends with the channel's last move, or the apply says so.
 
 **Non-Goals:**
@@ -51,6 +51,18 @@ address, as every proof does, since a reader refuses a move of an earlier one.
 
 - Not taken: the whole chain for every target. It changes what a deploy tool is
   told of the version that runs.
+
+Of the proof's claims the code takes a list of kinds: a build record, with the
+results that it carries, a second build's result, and a test's result that names no
+installation. These are what the decision and the guide list, and what a reader's
+policy can ask of the file. A kind that is not on the list is not in the file, so a
+new kind of claim is published only once somebody adds it here and in the guide. No
+report is among them: it names an installation and its credentials, the check asks
+the file for none, and each apply signs one after it wrote the file. A move of
+another channel is not among them either.
+
+- Not taken: a list of the kinds to leave out. A new kind would then be published by
+  itself.
 
 The file grows by one move for each version, an envelope with its certificate.
 The bytes are `canonical` JSON, as `TIMBER_PROOF`'s are.
@@ -152,8 +164,9 @@ file that a release carries.
 ## Risks / Trade-offs
 
 - [A copy of the proof can't be called back] → It is off by default, the guide
-  lists what it makes public, and says that `timber verify --proof` shows all of
-  it beforehand.
+  lists what it makes public, and the file holds the listed kinds of record alone.
+- [GitHub replaces an asset by removing the old one first, so a release has no proof
+  for a few seconds of a later apply] → The guide says so.
 - [An immutable release keeps the file that it was published with, so a reader
   who took a later move is refused after a way back] → The apply says so, and the
   guide does.

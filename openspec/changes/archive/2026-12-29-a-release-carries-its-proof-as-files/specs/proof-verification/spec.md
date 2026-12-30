@@ -128,10 +128,7 @@ the path that the reader gave. Neither SHALL be told as refused.
 The guide SHALL show how a person checks a program from a release with a released
 timber: what to download, the whole command to copy, and the answer of a right
 file and of a changed one. It SHALL say where the reader learns the signer from,
-what the check cannot show, and what `proof = true` makes public: who signed, the
-checks and how they ended, the channels, the times and the commits. It SHALL say
-that a copy can't be called back, and that `timber verify --proof` shows all of it
-beforehand.
+and what the check cannot show.
 
 #### Scenario: A reader with a new computer
 
@@ -139,6 +136,20 @@ beforehand.
 - **THEN** each file that they need is in the release or written out in the guide, and no step signs in anywhere
 
 ## MODIFIED Requirements
+
+### Requirement: The guide lists what a release's proof makes public
+
+The guide SHALL list what `proof = true` makes public: who signed, a key of AWS
+KMS by its ARN, which holds the number of the AWS account, the checks and how they
+ended, the channel's moves, the times and the commits. It SHALL list the kinds of
+record that the file holds, and say that it names no installation and no
+credential, that a copy can't be called back, and that the release has no such file
+for the few seconds in which a later apply replaces it.
+
+#### Scenario: A project that signs by a key service
+
+- **WHEN** a person reads the guide before they write `proof = true`
+- **THEN** it tells them that the number of their AWS account becomes public, and which kinds of record the file holds
 
 ### Requirement: A proof is checked with what the reader gives alone
 

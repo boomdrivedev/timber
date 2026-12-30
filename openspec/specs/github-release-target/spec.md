@@ -616,8 +616,8 @@ the repository's own SHALL be handed its table as written
 ### Requirement: The table turns the release's proof on
 
 The table SHALL read `proof`, an optional boolean, false where it is not written.
-Where it is true, apply SHALL attach one more asset, `timber-proof.json`: the
-version's proof in the form of `version-proof`, for a table that sets
+Where it is true, apply SHALL attach one more asset, `timber-proof.json`: a
+proof of the version in the form of `version-proof`, for a table that sets
 `draft = true` too and wherever the apply runs. Where it is false, apply SHALL
 write no such asset and remove none. It SHALL sign nothing for it and attach no
 checksum file of it
@@ -647,7 +647,7 @@ checksum file of it
 
 In `timber-proof.json`, `moves` SHALL hold every move that the version was handed
 over with (`installation-apply`), whatever the installation runs. So two applies
-of one move with the same records give the same bytes, and a reader who took any
+of one move with the same listed records give the same bytes, and a reader who took any
 earlier version finds the move that they took.
 
 #### Scenario: A release after others
@@ -655,10 +655,34 @@ earlier version finds the move that they took.
 - **WHEN** the latest release is of `1.1.0`, the channel moved to `1.0.0`, `1.1.0` and `1.2.0`, and `1.2.0` is applied
 - **THEN** `timber-proof.json` holds the three moves, and the file that `TIMBER_PROOF` names is as `version-proof` gives it
 
+### Requirement: A release's proof holds the listed kinds of record alone
+
+Of the claims of the version's proof, `timber-proof.json` SHALL hold each build
+record, with the results that it carries, each second build's result, and each
+test's result that names no installation, in the proof's order, and no other, one
+of a kind that timber does not know among them. A move SHALL stand in `moves`
+alone. The file that `TIMBER_PROOF` names SHALL stay as `version-proof` gives it
+(`a-github-release-target-runs-gh-with-a-token-read-at-use@6911c2c07610`).
+
+#### Scenario: Another installation's report
+
+- **WHEN** the installation `production-eu` reported the version with a fingerprint of the credential `CLOUD_KEY`, and the release's apply runs
+- **THEN** no record of `timber-proof.json` holds `production-eu`, `CLOUD_KEY` or that fingerprint, and the version's build records are all there
+
+#### Scenario: A test on an installation
+
+- **WHEN** a test beside the version names the suite `e2e` and no installation, and another names the installation `production-eu`
+- **THEN** `timber-proof.json` holds the first one and not the second
+
+#### Scenario: Another channel's move
+
+- **WHEN** `stable` moved to the version too, and the release follows `beta`
+- **THEN** `timber-proof.json` holds the moves of `beta` alone
+
 ### Requirement: Each later apply writes the release's proof again
 
 Where the table sets `proof = true` and a release that is not immutable holds no
-uploaded `timber-proof.json` with the bytes of the version's proof, each apply SHALL
+uploaded `timber-proof.json` with the bytes that this apply gives it, each apply SHALL
 upload it in the place of any other, though the version runs already. For one that runs
 already, apply SHALL write nothing else.
 
@@ -674,7 +698,7 @@ already, apply SHALL write nothing else.
 
 #### Scenario: The same move applied again
 
-- **WHEN** apply converged, and apply of the same move runs again with no new record beside the version
+- **WHEN** apply converged and its report stands beside the version, and apply of the same move runs again
 - **THEN** no asset is uploaded
 
 #### Scenario: An upload that stopped half way
@@ -684,8 +708,8 @@ already, apply SHALL write nothing else.
 
 ### Requirement: An immutable release keeps the proof that it has
 
-Where GitHub says that the release is immutable and it lacks the bytes of the
-version's proof, apply SHALL upload no proof, SHALL end as it would have
+Where GitHub says that the release is immutable and it lacks the bytes that this
+apply gives the proof, apply SHALL upload no proof, SHALL end as it would have
 otherwise, and SHALL say in its answer that the release's proof ends before the
 channel's last move or lacks a newer record, or that the release has none.
 
@@ -693,6 +717,11 @@ channel's last move or lacks a newer record, or that the release has none.
 
 - **WHEN** the channel moved to `1.0.0`, to `1.1.0` and back to `1.0.0`, the release of `1.0.0` is immutable, and the third move is applied
 - **THEN** the release of `1.0.0` is marked latest with the file that it had, apply ends well naming the release and that its proof ends before the last move, and that file is refused for a reader who last took the move to `1.1.0`
+
+#### Scenario: The same move applied to an immutable release
+
+- **WHEN** the release of `1.0.0` was made with its proof and is immutable, and apply of the same move runs again
+- **THEN** apply ends well and says nothing of the proof
 
 #### Scenario: An immutable release with no proof
 
