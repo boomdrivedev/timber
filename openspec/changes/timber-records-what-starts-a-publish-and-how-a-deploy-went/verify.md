@@ -1,111 +1,99 @@
 # Verification
 
-Judged at `28d51f37ae`, by reading the code, the tests and the documents. The work
-falls short in five places, so the change is not archived.
+Judged at `d33c44be16`, by reading the code, the tests and the documents. The work
+falls short in three places, so the change is not archived.
 
 ## The checks
 
 | Check | Outcome |
 |---|---|
-| `sluice exec bolt/timber-next` | Stopped by hand, on the operator's word that no test runs on this computer. It gives no result. |
-| Its static tasks before that | All 15 completed: format, commit messages, and each lint of the parts that changed. 12 came from the cache, and Sluice had recorded no result for them, so it was about to run them again. |
-| `openspec instructions apply --json` | `all_done`, 17 of 17 tasks |
+| `sluice exec bolt/timber-next` | Stopped by hand while it waited for room, on the person's word that no test runs on this computer. Sluice's last words: `stopped: nothing ran`. It gives no result. |
+| `openspec instructions apply --json` | 34 of 34 tasks done |
 | `openspec validate --strict` | valid |
 
-**Runs that are owed**, on the Mac Studio on the bolt's newest head: every test of
-the change, the check that each task names among them. Each named test exists.
-None was seen to pass here.
+**Runs that are owed**, on the Mac Studio on the bolt's newest head: every check that
+`sluice exec bolt/timber-next` names, format, lint and type check among them, and
+with them each test that a task names. Each named test exists. None was seen to
+pass here.
 
 ## What falls short
 
-### 1. With a given start, the question comes after the begin
+### 1. A begin that comes after its start's lapse exits 0
 
-Requirement: *The question of an apply comes before its start*. "The question SHALL
-read no key and ask no target", and "A no SHALL write no event."
+Requirement: *The exit of an apply that applies nothing says whether the version is
+there*: "Otherwise it SHALL exit … 3 where a later start is still to come".
 
-`timber apply --start <id>`, or `--params` without `--yes`, at a terminal goes
-`Apply::given` → `under` → `begun` (`crates/timber-core/src/runs.rs`). The begin is
-recorded first. `converge` (`crates/timber-core/src/apply.rs`) then reads the keys
-and asks the target what runs, and only then asks the person. So:
+The cloud can lapse a start between the host's read of it and the host's begin. The
+store's order is then the start, the lapse, the begin, and the begin does not count.
+`Apply::begun` (`crates/timber-core/src/runs.rs`, the branch `if !holds`) answers
+each begin that does not count with `Went::nothing`, which exits 0. Here no run is at
+work and the version is not there: the rule's answer is a start that is due, or a
+wait. A CI job is then green with nothing deployed.
 
-- the run holds the start while the person thinks;
-- a no records an end `refused`, and no timer tries that start again.
+`Apply::out` takes the same case before the begin through `Apply::idle` and
+`Apply::next`, so there it exits 3 and names the next try.
 
-`params_without_yes_ask_at_a_terminal` holds the command to this: it expects a
-run's line after a no. Decision 11 of the design allows a `refused` end for a move
-that the run meets, and not for the first question.
+Needed: give the answer in `begun` by the rule's own answer too, and a test with a
+lapse placed before the run's begin.
 
-Needed: ask by `How::Asked` before the begin of a given start too, and test that a
-no there leaves no begin and no end.
+### 2. A program that has a limit outlives timber
 
-### 2. The status does not ask the rule what a stopped deploy waits for
+Requirement: *No program of a run outlives timber*: "the programs of a run SHALL end
+when timber ends, however timber ended".
 
-Requirement: *The status says what a stopped deploy waits for*. "SHALL give when the
-rule of when tries again, or, where only a new fact starts it, name … `--again`."
+`started` (`crates/timber-command/src/profiles/run.rs`) hands a call with a limit to
+`within` or `fed_within` before it looks at the run's hour. Each puts the program in
+a process group of its own, with no `Watcher`. In a run these are the programs that
+tell a tool of the deploy (`profiles/tools/program.rs`, `profiles/tools/github/gh.rs`)
+and the registry's credential helper (`profiles/store/registry/client.rs`). Where
+timber is killed, nothing ends them, and their limit goes with timber, which alone
+kept it. A repository's own program that tells of `started` can so work beside a
+later run.
 
-`Starts::newest` (`crates/timber-core/src/runs.rs`) takes `next` from the start's
-answer and its `wait_until`, and drops `judged.answer`. Once a new fact came after
-the end, such as a move of the channel, the rule makes a start at once
-(`a_move_after_a_refusal_starts_the_new_version`). The status still says that only
-`--again` tries a refused deploy, or gives the old wait's end for an unreadable one.
+Needed: watch the group of each program of a run, with a limit or without, and a test
+of one with a limit.
 
-Needed: take it from the rule's answer. No test covers `Starts::newest`: the one of
-the status gives the rendering a start made by hand.
+### 3. An end found at a second look is not said to wait for the cloud
 
-### 3. The status shows no start of an installation that follows a pattern
+Requirement: *An end that waits for the cloud is said*: "Where the store holds a
+run's end and the cloud has not taken it, the apply SHALL wait up to 30 seconds for
+the cloud, and then SHALL say …".
 
-Requirement: *The status shows each installation's newest start*, "beneath each
-installation that has one".
+A write can be taken and its answer lost, which decision 8 of the design names.
+`Under::end` then finds the end by `is_recorded` and takes it as `Stood::Held`.
+`is_recorded` drops how the events were read, so an end that is on this computer's
+copy alone is answered as held: no wait, and no word of it in the text or the JSON.
 
-`installations` (`crates/timber-core/src/status.rs`) asks the rule about the
-channel as declared, such as `alpha/*`. The rule takes a channel and never a
-pattern, and counts a start only on the subject's own channel. So each start that
-the cloud makes for `alpha/x` is passed over, and the JSON's `start` is null. The
-proposal leaves out only the *start* of such an installation on a host.
-
-Needed: ask for the channels that its starts name and show the newest, with a test.
-
-### 4. An end of a run past its hour does not always name the hour
-
-Requirement: *A host's run ends itself one hour after its begin*. "SHALL then sign no
-report and record an end `unreadable` that names the hour."
-
-`converge` looks at the hour before and after `target.apply`. Where the hour ends
-the target's program in `target.report` after that, `reported` returns that error
-before its own `in_time`. The end then says that a program was ended when its time
-was over, or, once a key was handed, only that its words are in the run's output.
-Neither names the hour. The report is unsigned, as asked.
-
-Needed: put the hour's words in place of the target's in that step too, with a test.
-
-### 5. An answer after the start leaves out the start's id
-
-Requirement: *An apply takes the start that it runs under*. "The answer of each apply
-that had a start SHALL name the start's id and the run's."
-
-On a host, a begin that the store does not take, or that the cloud does not take in
-30 seconds, returns an error from `begun`. `run` makes it a `Went` with `under`
-none, so neither the text nor the JSON names the start that the host just wrote.
-With `--start` the given id is printed.
-
-Needed: carry the start, and the run where its begin was written, into that answer.
+Needed: answer `Stood::Waits` with the sync's words where that read is not from the
+source, and a test of it.
 
 ## What holds, by reading
 
 | Capability | Judgement |
 |---|---|
-| `apply-runs` | Each other requirement is met: starts that count, the host's start, the wait for the cloud, unknown events, jobs, the begin, the head after it, one end on each way out, no key in an end, upkeep with no run, an end not recorded, the lapse with no cloud |
-| `command-line` | Met but for 5 |
+| `apply-runs` | Each other requirement is met. Among them: the question before the begin of a given start, one run over every branch's policy, a renamed repository's events, the hour named by an end after the target's apply, the end written until it is held, `--again` after a converged end |
+| `command-line` | Met: an error after the start names the start, and the run where its begin was written |
+| `installation-status` | Met: the next try is the rule's own answer, and a pattern shows its channels' newest start |
 | `drive-store` | Met: five events in the published form, the table `starts`, one commit of an end with its report or refusal, protocol 19 |
 | `seam-contracts`, `seam-fakes`, `conformance-suite` | Met |
-| `installation-status` | Falls short in 2 and 3 |
 | `actions-workflow` | Met: the input `start` and `timeout-minutes: 60`, in the writer, its snapshots, this repository's `timber.yml` and the guide |
 
 ## Smaller things, which hold nothing back
 
-- No test has a target's program exit 3 after it was handed a key and reads the
-  exit code in the end, as that scenario says. The code carries it.
+- An installation that is only kept up to date, where a run begins between the two
+  looks at it: the target is handed nothing, as asked, but the apply exits 3 beside
+  its line `nothing:`, though another run is at work (`Apply::kept`).
+- `timber apply` of an installation that follows a pattern exits 0 on a host, which
+  the exit's requirement does not name. Where the store's policy has the
+  installation follow another channel, it exits 4 as if it were not declared.
 - On a drive with the cloud, an event that timber doesn't know is read again for 30
   seconds before the answer, though no wait changes it (`Apply::settled`).
-- In `drive/live.rs` the comment of `source_seam` now stands above
-  `source_written`.
+- No test has a target's program exit 3 after it was handed a key and reads the
+  exit code in the end, as that scenario says. The code carries it.
+
+## For the landing
+
+Sluice says that this branch would conflict with #721,
+`fix/timber-next--a-branchs-policy-speaks-only-for-its-own-channel`, in eight files,
+`governed.rs`, `installation-apply/spec.md` and `seam-contracts/spec.md` among them.
+Commit `e7cd40e1d7` here makes the fix that #721 is named for.
