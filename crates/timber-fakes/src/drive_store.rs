@@ -635,11 +635,11 @@ impl DriveStore for FakeDriveStore {
                     }
                 }
                 Record::Policy(policy) => {
-                    // Only while reachable does the drive store read its newest
-                    // policy from the source; once not, it keeps the policy
-                    // whatever it holds.
+                    // Only while reachable does the drive store read its
+                    // branch's newest policy from the source; once not, it
+                    // keeps the policy whatever it holds.
                     let held = s.unreachable.is_none()
-                        && match s.policies.last() {
+                        && match s.policies.iter().rev().find(|p| p.branch == policy.branch) {
                             Some(newest) => newest.declares_the_same(policy),
                             None => policy.declares_nothing(),
                         };

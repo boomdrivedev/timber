@@ -295,6 +295,18 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             cites: &[61],
             run: an_empty_stores_tree,
         },
+        Scenario {
+            name: "a bolt's policy landed on main",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_bolts_policy_landed_on_main,
+        },
+        Scenario {
+            name: "a branch's first policy that declares nothing",
+            plays: None,
+            cites: &[61, 63],
+            run: a_branchs_first_policy_that_declares_nothing,
+        },
     ]
 }
 
@@ -951,6 +963,64 @@ fn a_policy_back_as_it_was(rig: &dyn DriveStoreRig) {
         ok(drive_store.policies(), "the policies"),
         made,
         "a policy back as it was is not held again after the one between"
+    );
+}
+
+/// `policy`, landed on the branch `bolt/next`.
+fn on_the_bolt(policy: DeclaredPolicy) -> DeclaredPolicy {
+    DeclaredPolicy {
+        branch: Branch::new("bolt/next"),
+        ..policy
+    }
+}
+
+/// Main's policy A, a bolt's B, then B landed on main by two revisions: the
+/// drive store answers A, the bolt's B and main's B once, since each branch's
+/// policy is compared with its own newest
+/// (timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same).
+fn a_bolts_policy_landed_on_main(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let made = [
+        policy("4f2a9c1", &[]),
+        on_the_bolt(policy("7b0e3d9", &[eu()])),
+        policy("9c8d7e6", &[eu()]),
+    ];
+    for policy in made.iter().chain([&policy("a1b2c3d", &[eu()])]) {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        made,
+        "a policy is not held once for each branch that declares it"
+    );
+}
+
+/// Main's policy recorded, then a bolt's first, which declares nothing, and
+/// the bolt's next, which declares what main's does: the drive store holds
+/// none of the first and the bolt's own of the next, whatever main holds
+/// (timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same).
+fn a_branchs_first_policy_that_declares_nothing(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let mains = policy("4f2a9c1", &[]);
+    let nothing = on_the_bolt(DeclaredPolicy {
+        installations: vec![],
+        channels: vec![],
+        ..policy("7b0e3d9", &[])
+    });
+    let bolts = on_the_bolt(policy("9c8d7e6", &[]));
+    for policy in [&mains, &nothing, &bolts] {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        [mains, bolts],
+        "a branch's first policy is not compared with a policy that declares nothing"
     );
 }
 

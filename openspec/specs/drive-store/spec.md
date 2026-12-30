@@ -451,7 +451,7 @@ policy.
 The store's tables SHALL keep a row of `policies` for each `Declared`
 event, by its sequence, naming the repository, the branch, the
 revision, the installations, the channels, what starts a publish and the changes that wait as
-the event holds them, and the moment, so the repository's newest policy event is its row of the
+the event holds them, and the moment, so a branch's newest policy event is its row of the
 greatest sequence.
 
 #### Scenario: Two policies of one repository
@@ -603,7 +603,7 @@ does, since an older timber wrote none whatever its policy named.
 
 #### Scenario: A record of an older timber
 
-- **WHEN** the newest `v1.Declared` event was written by an older timber, and a landing of the same policy, whose `[publish]` names `{ kind = "timber/publish" }`, is recorded
+- **WHEN** a branch's newest `v1.Declared` event was written by an older timber, and that branch's landing of the same policy, whose `[publish]` names `{ kind = "timber/publish" }`, is recorded
 - **THEN** the older record is answered with what starts a publish not said, and one more event holds that kind
 
 ### Requirement: A Declared installation's machine stands beside ci alone
@@ -640,7 +640,7 @@ policy with the counted one yet.
 
 #### Scenario: A policy whose waiting changes alone differ
 
-- **WHEN** a policy is recorded that declares what the newest one does, and nothing waits any more
+- **WHEN** a policy is recorded that declares what its branch's newest one does, and nothing waits any more
 - **THEN** the store holds one more `v1.Declared` event, with no `waits`
 
 #### Scenario: A new installation

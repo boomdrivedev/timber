@@ -1320,14 +1320,14 @@ SHALL be unreadable with the store's words.
 - **WHEN** the store answers a policy's record unreadable with the words `disk full`
 - **THEN** the record is unreadable with `disk full`, and the drive store holds no policy
 
-### Requirement: A policy is held once where the newest declares the same
+### Requirement: A policy is held once where its branch's newest declares the same
 
-The drive store SHALL write a policy only where the repository's newest
-policy it holds declares other installations or channels or another start of
-a publish, holding none counting as a policy that declares none of them; otherwise it SHALL answer it
-held and write nothing. It SHALL compare only while it reads its store
-from the source, and write the policy whatever it holds otherwise
-(`timbers-records-are-events-of-its-store-for-each-drive`).
+The drive store SHALL write a policy only where its own branch's newest
+declares other installations or channels or another start of a publish; a
+branch holding none counts as one that declares none of them. Otherwise it
+SHALL answer it held and write nothing. It SHALL compare only while it reads
+its store from the source, and write the policy whatever it holds otherwise
+(`timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same`).
 
 #### Scenario: One policy declared by two landings
 
@@ -1343,6 +1343,16 @@ from the source, and write the policy whatever it holds otherwise
 
 - **WHEN** the drive store holds no policy and a policy declaring no installation, no channel and no start of a publish is recorded
 - **THEN** it answers held, and the policies are absent
+
+#### Scenario: A bolt's policy landed on main
+
+- **WHEN** `main` records a policy A, `bolt/next` a policy B that declares another channel, and then `main` B for two revisions
+- **THEN** the drive store answers A, B of `bolt/next` and B of `main` once, in that order, also where the bolt's channel closed before `main` recorded B
+
+#### Scenario: A branch's first policy that declares nothing
+
+- **WHEN** `main` holds a policy, and `bolt/next` records first one that declares nothing and then one that declares what `main`'s does
+- **THEN** the drive store holds none of the first, and the second as the policy of `bolt/next`
 
 #### Scenario: A start of a publish named by a later landing
 
@@ -1628,7 +1638,7 @@ policy recorded with no address SHALL answer each of its installations with none
 ### Requirement: A policy that moves an installation's address is another policy
 
 The drive store SHALL count an installation's address in what a policy
-declares, so a policy that differs from the repository's newest only in
+declares, so a policy that differs from its branch's newest only in
 an installation's address SHALL be written, and one whose addresses are
 all the same as the newest's SHALL be answered held and written once
 (`timbers-records-are-events-of-its-store-for-each-drive`).
@@ -1676,7 +1686,7 @@ and no approver.
 ### Requirement: A policy that changes a channel's gate is another policy
 
 The drive store SHALL count each channel's gate in what a policy declares, so
-a policy that differs from the repository's newest only in a channel's
+a policy that differs from its branch's newest only in a channel's
 promotion policy, its claims or its approvers SHALL be written, and one
 whose gates are the newest's SHALL be answered held and written once
 (`timbers-records-are-events-of-its-store-for-each-drive`).
