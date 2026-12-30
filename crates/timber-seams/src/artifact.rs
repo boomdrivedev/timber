@@ -210,6 +210,53 @@ text! {
     ChannelName
 }
 
+/// The most characters that a [`ChannelName::slug`] holds.
+const SLUG: usize = 40;
+
+/// The hex digits of the name's digest that end a slug which lost something.
+const HASH: usize = 8;
+
+impl ChannelName {
+    /// The name for a tool that takes no `/` in one, such as a stage or a Worker:
+    /// small ASCII letters, digits and dashes, at most [`SLUG`], beginning with a
+    /// letter or a digit and ending with no dash
+    /// (each-bolt-moves-an-alpha-channel-of-its-own). `alpha/reads-its-store` is
+    /// `alpha-reads-its-store`: a first `/`, the one after a pattern's name,
+    /// becomes a dash and counts as no loss. Any other change puts a dash and the
+    /// first [`HASH`] hex digits of the name's SHA-256 at the end, and so does a
+    /// name that ends as such a hash does by itself, so two names of one pattern
+    /// have two slugs. It is worked out from the name alone, so each computer
+    /// gives the same.
+    pub fn slug(&self) -> String {
+        let name = self.as_str();
+        let mut slug = String::with_capacity(name.len());
+        for c in name.chars().map(|c| c.to_ascii_lowercase()) {
+            match c {
+                'a'..='z' | '0'..='9' => slug.push(c),
+                _ if slug.is_empty() || slug.ends_with('-') => {}
+                _ => slug.push('-'),
+            }
+        }
+        let slug = slug.trim_end_matches('-');
+        let last = slug.rsplit('-').next().unwrap_or_default();
+        let ends_as_a_hash = last.len() == HASH && last.bytes().all(|b| b.is_ascii_hexdigit());
+        if !slug.is_empty()
+            && slug == name.replacen('/', "-", 1)
+            && slug.len() <= SLUG
+            && !ends_as_a_hash
+        {
+            return slug.to_string();
+        }
+        let digest = Digest::of(name.as_bytes());
+        let hash = &digest.hex()[..HASH];
+        let kept = &slug[..slug.len().min(SLUG - HASH - 1)];
+        match kept.trim_end_matches('-') {
+            "" => hash.to_string(),
+            kept => format!("{kept}-{hash}"),
+        }
+    }
+}
+
 /// A channel as every seam that takes one knows it, its component and
 /// its name together; the component none where the repository declares
 /// no component (a-version-belongs-to-a-declared-component), so two
@@ -711,6 +758,53 @@ mod tests {
     /// A part of metadata as given: empty, or a name.
     fn part() -> impl Strategy<Value = String> {
         prop_oneof![1 => Just(String::new()), 3 => arbitrary::word()]
+    }
+
+    // Requirement: A run is named the channel in a form that holds no slash
+
+    fn slug(name: &str) -> String {
+        ChannelName::new(name).slug()
+    }
+
+    /// Each hash is written down here, so every computer gives this one.
+    #[test]
+    fn a_slug_says_the_channel_and_ends_in_a_hash_where_it_lost_something() {
+        let long = |end: &str| format!("alpha/{}{end}", "a".repeat(53));
+        let fits = format!("alpha/{}", "a".repeat(34));
+        let cut = |hash: &str| format!("alpha-{}-{hash}", "a".repeat(25));
+        for (name, expected) in [
+            ("beta", "beta".to_string()),
+            ("alpha/reads-its-store", "alpha-reads-its-store".into()),
+            (fits.as_str(), fits.replace('/', "-")),
+            ("alpha/a-b", "alpha-a-b".into()),
+            ("alpha/a/b", "alpha-a-b-f35feb49".into()),
+            ("alpha/a--b", "alpha-a-b-77fa640e".into()),
+            ("alpha/x", "alpha-x".into()),
+            ("alpha/X", "alpha-x-ff0b965b".into()),
+            ("alpha/deadbeef", "alpha-deadbeef-35fc2b79".into()),
+            ("$$", "523ff5b6".into()),
+            (long("x").as_str(), cut("62f125b7")),
+            (long("y").as_str(), cut("94254d18")),
+        ] {
+            assert_eq!(slug(name), expected, "{name}");
+            assert!(expected.len() <= SLUG, "{expected}");
+        }
+        assert_eq!(slug(&long("x")).len(), SLUG);
+    }
+
+    proptest! {
+        #[test]
+        fn a_slug_is_a_name_that_every_tool_takes(name in ".{1,80}", other in "[a-zA-Z0-9._/-]{1,60}") {
+            let made = slug(&name);
+            prop_assert!(!made.is_empty() && made.len() <= SLUG, "{made}");
+            let signs = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+            prop_assert!(made.chars().all(signs), "{made}");
+            prop_assert!(!made.starts_with('-') && !made.ends_with('-'), "{made}");
+
+            // No other bolt's channel by the same pattern has it.
+            let (one, two) = (format!("alpha/{name}"), format!("alpha/{other}"));
+            prop_assert!(one == two || slug(&one) != slug(&two), "{one} and {two}");
+        }
     }
 
     #[test]

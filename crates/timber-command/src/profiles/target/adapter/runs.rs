@@ -47,7 +47,9 @@ use timber_seams::{
     Source, Verified,
 };
 
-use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL};
+use super::definition::{
+    filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
+};
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
 use crate::credentials::file::{self, File};
@@ -244,6 +246,9 @@ impl Operation<'_> {
         values
             .entry(CHANNEL.into())
             .or_insert_with(|| installation.channel.name.to_string());
+        values
+            .entry(CHANNEL_SLUG.into())
+            .or_insert_with(|| installation.channel.name.slug());
         values.insert(
             "scratch".into(),
             self.scratch().to_string_lossy().into_owned(),
@@ -309,7 +314,7 @@ impl Operation<'_> {
 
     /// The variables of the host's a run does not see, each credential's
     /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
-    /// installation's channel in `TIMBER_CHANNEL`, and, for an
+    /// installation's channel in `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`, and, for an
     /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
         &self,
@@ -336,8 +341,9 @@ impl Operation<'_> {
         for (variable, held) in &self.credentials {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
-        let channel = self.runs.installation.channel.name.as_str();
-        set.push((format!("{TIMBER}CHANNEL"), channel.into()));
+        let channel = &self.runs.installation.channel.name;
+        set.push((format!("{TIMBER}CHANNEL"), channel.as_str().into()));
+        set.push((format!("{TIMBER}CHANNEL_SLUG"), channel.slug().into()));
         if let Some(applying) = applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),

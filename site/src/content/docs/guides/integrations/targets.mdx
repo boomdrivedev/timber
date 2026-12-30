@@ -425,7 +425,8 @@ read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
-`{{channel}}`, the channel that the installation follows, `{{scratch}}`, and the checkout's repository as timber reads it from its
+`{{channel}}`, the channel that the installation follows, `{{channel_slug}}`,
+[the same without a slash](#the-channel-without-a-slash), `{{scratch}}`, and the checkout's repository as timber reads it from its
 remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
 and `{{repository_name}}`. An apply's runs and `env` also name the
 version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
@@ -543,7 +544,8 @@ installation's credentials.
 Each run sees the host's variables less those `drop` names, less every
 `TIMBER_*` of the host's, and less each variable named as one of the
 installation's credentials; then `env`; then the credentials; then
-`TIMBER_CHANNEL`, the channel that the installation follows; then,
+`TIMBER_CHANNEL`, the channel that the installation follows, and
+`TIMBER_CHANNEL_SLUG`, [the same without a slash](#the-channel-without-a-slash); then,
 for an apply, the verified version:
 
 | variable | what |
@@ -1395,7 +1397,7 @@ A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
 the program runs once more, for the version before. Each run is in the checkout, with no shell
 and no terminal, whether a job, a host or a person makes the deploy. It sees
-[what an apply's run sees](#what-a-run-sees), with these beside
+[what an apply's run sees](#what-a-run-sees) but `TIMBER_CHANNEL_SLUG`, with these beside
 `TIMBER_VERSION` and the others there:
 
 | variable | what |
@@ -1704,9 +1706,19 @@ each bolt that has a version and whose branch is there, with an answer for
 each. Where there is none, it says so and exits 4.
 
 One installation has a preview for each bolt, so its address has to hold the
-channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, and
-each run sees it as `TIMBER_CHANNEL`. The name holds a `/`, so for a tool that
-takes none in a name, a program of yours has to write it another way.
+channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
+suits a path. For a tool that takes no `/` in a name, such as a stage or a
+Worker, write `{{channel_slug}}`: `alpha-x`. Each run sees the two as
+`TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`.
+
+##### The channel without a slash
+
+`{{channel_slug}}` is the channel in small letters, digits and dashes, its first
+`/` a dash: `alpha/reads-its-store` gives `alpha-reads-its-store`. Where a name has
+more to change, is longer than 40 characters or ends as such a hash does, the
+slug is cut to make room and ends in a dash and the first 8 hex digits of the
+name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
+`alpha-reads-its-store-of-every-daa94992`.
 
 Where an adapter of timber's own puts every channel at one place, a bolt's
 version would go over another bolt's, or over what is live. timber refuses that

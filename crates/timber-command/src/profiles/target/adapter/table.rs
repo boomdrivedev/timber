@@ -22,7 +22,9 @@ use timber_verify::policy::HOST_VARIABLES as HOSTS;
 /// The prefix of the variables timber sets for an apply's runs.
 pub use timber_verify::policy::TIMBER_VARIABLES as TIMBER;
 
-use super::definition::{braced, filled, output, outputs, Definition, Kind, Typed, CHANNEL};
+use super::definition::{
+    braced, filled, output, outputs, Definition, Kind, Typed, CHANNEL, CHANNEL_SLUG,
+};
 
 /// What an installation's table gives the adapter: each setting's value,
 /// of its kind, and each credential's variable with its SecretSpec
@@ -153,9 +155,11 @@ impl Table {
             let read = match (declared.kind, value) {
                 // A setting may name the channel, by which one table gives
                 // each branch's preview an address of its own.
-                (Kind::String, Value::String(text)) => Typed::String(
-                    text.replace(&braced(CHANNEL), installation.channel.name.as_str()),
-                ),
+                (Kind::String, Value::String(text)) => {
+                    let name = &installation.channel.name;
+                    let text = text.replace(&braced(CHANNEL), name.as_str());
+                    Typed::String(text.replace(&braced(CHANNEL_SLUG), &name.slug()))
+                }
                 (Kind::String, _) => {
                     return Err(setting(
                         key,

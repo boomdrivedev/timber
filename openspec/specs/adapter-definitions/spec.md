@@ -125,6 +125,30 @@ definition's own setting named `channel` SHALL win over the placeholder
 - **WHEN** `preview` follows `alpha/*` with `path = "previews/{{channel}}"`, and is applied for `bolt/x`
 - **THEN** `{{path}}` fills to `previews/alpha/x`, and each run sees `TIMBER_CHANNEL=alpha/x`
 
+### Requirement: A run is named the channel in a form that holds no slash
+
+`{{channel_slug}}` and `TIMBER_CHANNEL_SLUG` SHALL be given where `{{channel}}`
+and `TIMBER_CHANNEL` are: the channel in small letters, digits and dashes, at
+most 40 characters, its first `/` a dash. Where anything else of the name is
+changed or cut, or the name ends as such a hash does, the slug SHALL end in a
+dash and the first 8 hex digits of the name's SHA-256
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A plain channel
+
+- **WHEN** an installation follows `beta`, or `preview` is applied for `bolt/reads-its-store`
+- **THEN** `{{channel_slug}}` fills to `beta`, or to `alpha-reads-its-store`
+
+#### Scenario: Two names that read alike
+
+- **WHEN** the channels are `alpha/a/b` and `alpha/a-b`
+- **THEN** the slugs are `alpha-a-b-f35feb49` and `alpha-a-b`
+
+#### Scenario: Names too long to keep
+
+- **WHEN** two channels of 60 characters differ in the last one alone
+- **THEN** each slug has at most 40 characters, and the two differ
+
 ### Requirement: An apply's placeholders name the verified version
 
 In an apply, `{{index}}` SHALL be the verified index's digest,
