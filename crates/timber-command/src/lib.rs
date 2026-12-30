@@ -329,9 +329,13 @@ pub struct Binding {
     /// `signer` alone, none where the file names no `[signing]`
     /// (timber-reads-public-packages-through-a-pull-through-cache).
     pub upstreams: std::collections::BTreeMap<timber_seams::Ecosystem, timber_seams::Upstream>,
-    /// Whether the landing reads the checkout's own branches alone, no remote
-    /// being bound, so what landed at a remote of theirs is not known here.
-    pub landing_reads_no_remote: bool,
+    /// The remote that the landing reads, whose history each clone of the
+    /// repository shares; none where it reads the checkout's own branches
+    /// alone, so what landed at a remote of theirs is not known here.
+    pub landing_remote: Option<String>,
+    /// The profile that the bindings file's `[landing]` names; none where the
+    /// file has no such table, and the landing is the one given.
+    pub landing_profile: Option<String>,
     /// How a history reaches the shared history its remotes hold: with
     /// the git command, as [`bindings::bind`] binds it
     /// (timber-keeps-no-credential).
@@ -344,9 +348,11 @@ pub struct Binding {
 
 impl Binding {
     /// The history of the repository at `at`, its remotes reached and its
-    /// revisions merged as this binding does.
+    /// revisions merged as this binding does, the remote that its landing
+    /// reads the one that its branches share.
     pub fn history(&self, at: &Path) -> SeamResult<History> {
-        History::reaching(at, self.shared.clone(), self.merges.clone())
+        let history = History::reaching(at, self.shared.clone(), self.merges.clone())?;
+        Ok(history.landing_at(self.landing_remote.clone()))
     }
 
     /// The words of each store's head the binding's act left out of the

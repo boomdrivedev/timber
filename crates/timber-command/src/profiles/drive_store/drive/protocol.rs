@@ -73,6 +73,9 @@ pub const SOCKET: &str = "drive-store.sock";
 /// of version 16 or before cannot read
 /// (timber-binds-the-registry-of-the-checkouts-drive,
 /// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
+/// Version 18 takes what starts a repository's publish in the record of a
+/// policy, which a serving process of version 17 or before would take and drop
+/// (a-publish-names-what-runs-it-as-an-apply-does).
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -81,7 +84,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 17;
+pub const PROTOCOL: u32 = 18;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -450,20 +453,20 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{ChannelName, Sealed};
+    use timber_seams::{Branch, ChannelName, DeclaredPolicy, Revision, Sealed, StartedBy};
 
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_17_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_18_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":17,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":18,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":17,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":18,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
@@ -501,9 +504,32 @@ mod tests {
         }
     }
 
+    /// The record of a policy carries what starts the publish from version
+    /// 18 on, and a serving process reads it as it was written.
+    #[test]
+    fn protocol_18_carries_what_starts_a_publish_in_the_record_of_a_policy() {
+        assert_eq!(PROTOCOL, 18);
+        let ask = Ask::Record {
+            record: Record::Policy(DeclaredPolicy {
+                branch: Branch::new("main"),
+                revision: Revision::new("4f2a9c1"),
+                installations: vec![],
+                channels: vec![],
+                publish: Some(StartedBy::Kind("timber/publish".into())),
+                waits: vec![],
+            }),
+        };
+        let line = serde_json::to_string(&ask).unwrap();
+        assert!(
+            line.contains(r#""publish":{"kind":"timber/publish"}"#),
+            "{line}"
+        );
+        assert_eq!(serde_json::from_str::<Ask>(&line).unwrap(), ask);
+    }
+
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(

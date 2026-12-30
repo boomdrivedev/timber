@@ -241,7 +241,7 @@ impl Checks {
         revision: &Revision,
         counted: &[Digest],
     ) -> SeamResult<Vec<CheckStanding>> {
-        let Read::Kept { at, said } = self.read else {
+        let (Read::Kept { at, said } | Read::Merged { at, said }) = self.read else {
             return Ok(self.standings);
         };
         let unproved = self.standings.iter().find(|check| match &check.standing {

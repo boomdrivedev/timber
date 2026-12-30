@@ -77,6 +77,24 @@ core.10).
 - **WHEN** the archive of an output's task hash, made on another host, is placed in the outputs directory of the checkout the build is bound over, and ensure is asked for that output at the revision in a repository where the task has never run
 - **THEN** moon answers the task from its cache without running its command, and the output's declared files hold the bytes the other host's build wrote
 
+### Requirement: A task is made again where its archive is gone
+
+Where moon holds neither an archive nor a manifest of what the run before
+made in the revision's checkout, as in another worktree of the repository,
+ensure SHALL take away moon's record of the tasks it ran there before it
+runs moon, so moon replays each task or runs it. Where moon holds one of
+the two for each output's task, ensure SHALL keep that record.
+
+#### Scenario: Another worktree of the repository
+
+- **WHEN** an output is ensured at a revision in one worktree of a repository, and then ensured and reported in a second worktree whose outputs directory is empty, the first one there or removed
+- **THEN** report answers the same build identity and the output's files, and the second worktree's outputs directory holds the archive
+
+#### Scenario: The archive is still held
+
+- **WHEN** an output is ensured again in the worktree that holds its archive
+- **THEN** moon's record of the run before is kept
+
 ### Requirement: moon runs with no setting of the host's environment
 
 Every run of moon SHALL have no `MOON_*` variable of timber's own

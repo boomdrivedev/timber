@@ -547,7 +547,8 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         signer: None,
         trust: vec![],
         upstreams: Default::default(),
-        landing_reads_no_remote: false,
+        landing_remote: None,
+        landing_profile: None,
         shared: Arc::new(FakeSharedHistory),
         merges: Arc::new(timber_fakes::FakeTreeMerge::default()),
     }
@@ -637,8 +638,6 @@ impl Publishing {
         let scratch = Scratch::new();
         scratch.named("acme/app");
         let repo = &scratch.repo;
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         repo.write(
             POLICY_FILE,
             &format!(
@@ -757,7 +756,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 17,
+            "protocol": 18,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -922,7 +921,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     assert_eq!(get(address, "/serving.json").0, 200);
     let said = json!({
         "hello": "timber",
-        "protocol": 17,
+        "protocol": 18,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",

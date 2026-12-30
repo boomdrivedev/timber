@@ -26,8 +26,8 @@ use timber_core::{cache_name, prune, publish, Fate, MovedEntry, PruneAsk};
 use timber_fakes::FakeStore;
 use timber_seams::{
     AskedCheck, Branch, BuildId, Check, ComponentName, Digest, DriveStore, IsLanded, LandedResult,
-    LandedResults, Landing, NewestLanding, Outcome, RanCheck, Read, Record, Revision, Seam,
-    SeamError, Seams, SignerId, Source, Store, UnreadLine, Verdict, Version,
+    LandedResults, Landing, NewestLanding, Outcome, ProvenAt, RanCheck, Read, Record, Revision,
+    Seam, SeamError, Seams, SignerId, Source, Store, UnreadLine, Verdict, Version,
 };
 
 const SYSTEM: &str = "linux-x64";
@@ -716,6 +716,34 @@ fn newest_as_last_fetched_holds_every_branch_or_is_unreadable() {
         matches!(partial, Err(SeamError::Unreadable(_))),
         "{partial:?}"
     );
+}
+
+/// The newest landing that the host read is on the newer of timber's copy and
+/// git's own of the remote, below a push that is no landing.
+#[test]
+fn the_last_read_is_the_newest_landing_that_either_copy_holds() {
+    let rig = SluiceRig::new();
+    let first = rig.recorder.land(1, true).commits.remove(0);
+    let host = rig.scratch.clone_as("host");
+    let landing = Sluice::new(&host.path, Some("origin".into()));
+    let main = Branch::new(MAIN);
+    let last = || {
+        let last = landing.last_read(&main).unwrap();
+        let by_timber = matches!(last.when, ProvenAt::Read(_));
+        (last.revision.to_string(), by_timber)
+    };
+    assert_eq!(last(), (first.clone(), false));
+    landing.newest().unwrap();
+    assert_eq!(last(), (first, true));
+
+    let second = rig.recorder.land(1, true).commits.remove(0);
+    rig.recorder.owners_push();
+    host.git(&["pull", "-q", "origin", MAIN]);
+    assert_eq!(last(), (second.clone(), false));
+    rig.unreachable();
+    let landed = landing.landed(&main, &Revision::new(&second)).unwrap();
+    assert!(landed.landed, "{landed:?}");
+    assert!(matches!(landed.read, Read::Merged { .. }), "{landed:?}");
 }
 
 /// `bolt/x` landed after timber last read the remote, which is then gone:

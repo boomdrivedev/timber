@@ -44,7 +44,7 @@ use timber_seams::{
     Envelope, HeldAddress, HeldReport, InstallationAddress, InstallationName, InstallationReport,
     Link, NotesFrom, PolicyChannel, PolicyClaim, PolicyInstallation, PromotionPolicy, Publish,
     Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, Signature, SignedPolicy,
-    SignerId, Source, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
+    SignerId, Source, StartedBy, Team, Version, VersionNotes, VersionOutput, Why, IN_TOTO,
 };
 
 use timber_seams::{Address, Claim, Moved, Origin, Promotion, Satisfied};
@@ -218,6 +218,12 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             run: an_address_moved_by_a_later_landing,
         },
         Scenario {
+            name: "what starts a publish recorded and read back",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: what_starts_a_publish_recorded_and_read_back,
+        },
+        Scenario {
             name: "a publish's link read back",
             plays: None,
             cites: &[60, 61, 63],
@@ -288,6 +294,18 @@ pub fn scenarios() -> Vec<Scenario<dyn DriveStoreRig>> {
             plays: None,
             cites: &[61],
             run: an_empty_stores_tree,
+        },
+        Scenario {
+            name: "a bolt's policy landed on main",
+            plays: None,
+            cites: &[60, 61, 63],
+            run: a_bolts_policy_landed_on_main,
+        },
+        Scenario {
+            name: "a branch's first policy that declares nothing",
+            plays: None,
+            cites: &[61, 63],
+            run: a_branchs_first_policy_that_declares_nothing,
         },
     ]
 }
@@ -885,6 +903,7 @@ fn policy(revision: &str, channels: &[PolicyChannel]) -> DeclaredPolicy {
             agents: AgentRules::default(),
         }],
         channels: declared,
+        publish: None,
         waits: vec![],
     }
 }
@@ -944,6 +963,64 @@ fn a_policy_back_as_it_was(rig: &dyn DriveStoreRig) {
         ok(drive_store.policies(), "the policies"),
         made,
         "a policy back as it was is not held again after the one between"
+    );
+}
+
+/// `policy`, landed on the branch `bolt/next`.
+fn on_the_bolt(policy: DeclaredPolicy) -> DeclaredPolicy {
+    DeclaredPolicy {
+        branch: Branch::new("bolt/next"),
+        ..policy
+    }
+}
+
+/// Main's policy A, a bolt's B, then B landed on main by two revisions: the
+/// drive store answers A, the bolt's B and main's B once, since each branch's
+/// policy is compared with its own newest
+/// (timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same).
+fn a_bolts_policy_landed_on_main(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let made = [
+        policy("4f2a9c1", &[]),
+        on_the_bolt(policy("7b0e3d9", &[eu()])),
+        policy("9c8d7e6", &[eu()]),
+    ];
+    for policy in made.iter().chain([&policy("a1b2c3d", &[eu()])]) {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        made,
+        "a policy is not held once for each branch that declares it"
+    );
+}
+
+/// Main's policy recorded, then a bolt's first, which declares nothing, and
+/// the bolt's next, which declares what main's does: the drive store holds
+/// none of the first and the bolt's own of the next, whatever main holds
+/// (timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same).
+fn a_branchs_first_policy_that_declares_nothing(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let mains = policy("4f2a9c1", &[]);
+    let nothing = on_the_bolt(DeclaredPolicy {
+        installations: vec![],
+        channels: vec![],
+        ..policy("7b0e3d9", &[])
+    });
+    let bolts = on_the_bolt(policy("9c8d7e6", &[]));
+    for policy in [&mains, &nothing, &bolts] {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        [mains, bolts],
+        "a branch's first policy is not compared with a policy that declares nothing"
     );
 }
 
@@ -1019,6 +1096,36 @@ fn an_address_moved_by_a_later_landing(rig: &dyn DriveStoreRig) {
         ok(drive_store.policies(), "the policies"),
         made,
         "a policy that moves an installation's address alone is not written as a policy of its own"
+    );
+}
+
+/// One policy whose `[publish]` alone changes at each landing, from none to
+/// each binding and to none again, recorded: the drive store answers each,
+/// with its binding as given, since what starts a publish counts in what a
+/// policy declares (a-publish-names-what-runs-it-as-an-apply-does).
+fn what_starts_a_publish_recorded_and_read_back(rig: &dyn DriveStoreRig) {
+    let drive_store = rig.drive_store();
+    let made = [
+        ("4f2a9c1", None),
+        ("7b0e3d9", Some(StartedBy::Ci("github-actions".into()))),
+        ("9c8d7e6", Some(StartedBy::Kind("timber/publish".into()))),
+        ("a1b2c3d", Some(StartedBy::Schedule("launchd".into()))),
+        ("b2c3d4e", None),
+    ]
+    .map(|(revision, publish)| DeclaredPolicy {
+        publish,
+        ..policy(revision, &[])
+    });
+    for policy in &made {
+        ok(
+            drive_store.record(&Record::Policy(policy.clone())),
+            "the record of a policy",
+        );
+    }
+    assert_eq!(
+        ok(drive_store.policies(), "the policies"),
+        made,
+        "the drive store does not answer what starts a publish, or none, as given"
     );
 }
 
@@ -1424,8 +1531,8 @@ fn signed_policies_as_last_read(rig: &dyn DriveStoreRig) {
                 "the signed policies as last read carry other words"
             );
         }
-        Read::Source => {
-            panic!("the signed policies of a drive store cut off are read from the source")
+        read => {
+            panic!("the signed policies of a drive store cut off are read {read:?}")
         }
     }
     assert_eq!(

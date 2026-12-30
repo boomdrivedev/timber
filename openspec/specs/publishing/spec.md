@@ -479,7 +479,7 @@ name no repository, and the publish SHALL go on.
 
 #### Scenario: A repository with no remote
 
-- **WHEN** a revision of a repository whose branch names no remote is published
+- **WHEN** the core publishes a revision of a repository whose branch names no remote
 - **THEN** the index names the revision and no repository, and the publish answers as it otherwise would
 
 ### Requirement: A declared component's version is named with its component
@@ -757,9 +757,9 @@ answer as it is, with the drive store's words beside it.
 ### Requirement: A publish records the policy its landing declares
 
 Once the root is read, and before the declarations are read or any
-component is derived, a publish SHALL read the channels and the
-installations the policy declares at the landing's own revision and hand
-them to the drive store as that revision's and branch's policy, whatever
+component is derived, a publish SHALL read the channels, the installations
+and what starts a publish as the policy declares them at the landing's own
+revision and hand them to the drive store as that revision's and branch's policy, whatever
 it then publishes (65, 131, 136,
 `timbers-records-are-events-of-its-store-for-each-drive`). It SHALL
 start nothing the policy names
@@ -769,6 +769,11 @@ start nothing the policy names
 
 - **WHEN** a revision whose policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }` is published as `0.2.0` of `lib`
 - **THEN** the fake drive store records the policy, naming the revision, the branch, `srv`, `beta` and what runs its apply, before it records the publish of `0.2.0`, and the fake target records no call
+
+#### Scenario: What starts a publish
+
+- **WHEN** a revision whose policy names `[publish]` `runs = { kind = "timber/publish" }` is published
+- **THEN** the policy recorded names the kind `timber/publish` as what starts a publish, and nothing is started
 
 #### Scenario: A landing that touched no component
 

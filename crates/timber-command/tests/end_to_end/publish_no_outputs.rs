@@ -40,9 +40,6 @@ struct Host {
 impl Host {
     fn new() -> Host {
         let scratch = Scratch::new();
-        let repo = &scratch.repo;
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         scratch.named("agentplot/plain");
         let path = scratch.path_of("publisher-path", &["git", "sh"]);
         let host = Host { scratch, path };

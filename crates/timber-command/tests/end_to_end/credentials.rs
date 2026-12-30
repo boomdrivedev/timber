@@ -130,8 +130,6 @@ impl World {
         let scratch = Scratch::new();
         scratch.named("acme/site");
         let repo = &scratch.repo;
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         let at = scratch.path();
         let stand_in = StandIn::start();
         let store = store.map(|store| store.replace("AT", path(&at)));

@@ -1461,7 +1461,7 @@ removed.
 The drive store's group SHALL hold a drive store to its records: a publish, a
 report, a refusal and a policy each answered held and read back as
 given, a record given twice held once, a policy held once only where
-the newest declares the same, the publishes of one component answered
+its branch's newest declares the same, the publishes of one component answered
 apart from another's, and an installation's reports answered with their
 indexes and envelopes as signed.
 
@@ -1489,6 +1489,21 @@ indexes and envelopes as signed.
 
 - **WHEN** a drive store holding no policy records one declaring no installation and no channel
 - **THEN** the record answers held, and the policies are absent
+
+#### Scenario: A bolt's policy landed on main
+
+- **WHEN** a policy A is recorded on `main`, a policy B on `bolt/next`, then B on `main` for two revisions
+- **THEN** the policies answer A, the bolt's B and `main`'s B once, in that order
+
+#### Scenario: A branch's first policy that declares nothing
+
+- **WHEN** a policy is recorded on `main`, then on `bolt/next` one that declares nothing and one that declares what `main`'s does
+- **THEN** the policies answer `main`'s and the bolt's second, in that order
+
+#### Scenario: What starts a publish recorded and read back
+
+- **WHEN** one policy is recorded for five revisions, whose `[publish]` is none, then `ci`, `kind` and `schedule` in turn, then none again
+- **THEN** the policies answer all five in that order, each with its binding as given or none
 
 #### Scenario: A policy recorded as last read
 
@@ -2150,8 +2165,8 @@ revision not landed records none.
 
 #### Scenario: A landing's policy recorded
 
-- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, and the landed revision is published
-- **THEN** the fake drive store records the policy before the version's publish, naming the revision, `srv`, `beta` and what runs its apply, and the publish's answer names that policy
+- **WHEN** a world's policy declares `srv` following `beta` and applied by `{ ci = "github-actions" }`, its `[publish]` names `{ kind = "timber/publish" }`, and the landed revision is published
+- **THEN** the fake drive store records the policy before the version's publish, naming the revision, `srv`, `beta`, what runs its apply and what starts a publish, and the publish's answer names that policy
 
 #### Scenario: A landing that touched no component
 

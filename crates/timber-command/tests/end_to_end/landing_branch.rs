@@ -12,8 +12,8 @@ use timber_command::profiles::landing::branch::PlainBranch;
 use timber_conformance::seams::landing::{self, LandingRig, Recorded};
 use timber_conformance::{run, Rig};
 use timber_seams::{
-    AskedCheck, Branch, Check, IsLanded, LandedResult, LandedResults, Landing, RanCheck, Read,
-    Revision, SeamError,
+    AskedCheck, Branch, Check, IsLanded, LandedResult, LandedResults, Landing, LastRead, ProvenAt,
+    RanCheck, Read, Revision, SeamError,
 };
 
 /// Why the branch landing runs no scenario of a judging revision.
@@ -559,6 +559,79 @@ const LANDED: IsLanded = IsLanded {
     judging: None,
     read: Read::Source,
 };
+
+/// The newest landing that the host read, by timber's copy or by git's own of
+/// the remote, whichever holds the other, and never the clone's own `main`.
+#[test]
+fn the_last_read_is_the_newer_of_the_copy_and_gits_own() {
+    let scratch = Scratch::new();
+    let host = scratch.clone_as("host");
+    let landing = PlainBranch::new(&host.path, Some("origin".into()));
+    let main = main_branch();
+    let last = || landing.last_read(&main);
+    let dated = |commit: &str| {
+        let date = host.git(&["log", "-1", "--format=%ct", commit]);
+        date.trim().parse::<u64>().unwrap()
+    };
+    let lands = |file: &str| {
+        scratch.repo.write(file, file);
+        let landed = scratch.repo.commit("feat: more");
+        scratch.repo.push();
+        landed
+    };
+
+    let first = scratch.repo.head();
+    let by_git = |revision: &str| LastRead {
+        revision: Revision::new(revision),
+        when: ProvenAt::Merged(dated(revision)),
+    };
+    assert_eq!(last(), Ok(by_git(&first)));
+    let first = Revision::new(first);
+    assert_eq!(landing.landed(&main, &first), Ok(LANDED));
+    let (at, _) = copied_at(&host);
+    let by_timber = |revision: &Revision, at| LastRead {
+        revision: revision.clone(),
+        when: ProvenAt::Read(at),
+    };
+    assert_eq!(last(), Ok(by_timber(&first, at)));
+
+    // A pull moves git's own, and a commit of the clone's own neither.
+    let second = lands("second.txt");
+    host.git(&["pull", "-q", "origin", "main"]);
+    host.write("own.txt", "own");
+    let own = Revision::new(host.commit("feat: never landed"));
+    assert_eq!(last(), Ok(by_git(&second)));
+    let away = scratch.remote.with_extension("away");
+    fs::rename(&scratch.remote, &away).unwrap();
+    let answer = |revision: &Revision| {
+        let answer = landing.landed(&main, revision).unwrap();
+        let (when, _) = answer.read.away().expect("the remote is away");
+        (answer.landed, when)
+    };
+    let merged = |revision: &str| ProvenAt::Merged(dated(revision));
+    assert_eq!(answer(&Revision::new(&second)), (true, merged(&second)));
+    assert_eq!(answer(&first), (true, ProvenAt::Read(at)));
+    assert_eq!(answer(&own), (false, ProvenAt::Read(at)));
+    fs::rename(&away, &scratch.remote).unwrap();
+
+    // timber reads a landing that git's own copy lacks.
+    let third = Revision::new(lands("third.txt"));
+    assert_eq!(landing.landed(&main, &third), Ok(LANDED));
+    let (at, _) = copied_at(&host);
+    assert_eq!(last(), Ok(by_timber(&third, at)));
+
+    // Neither holds the other.
+    host.git(&["update-ref", "refs/remotes/origin/main", own.as_str()]);
+    let Err(SeamError::Refused(not)) = last() else {
+        panic!("not refused: {:?}", last())
+    };
+    let said = not.said.unwrap();
+    for words in [own.as_str(), third.as_str(), "neither holds the other"] {
+        assert!(said.contains(words), "{words} is not in {said}");
+    }
+    let unbound = PlainBranch::new(&host.path, None).last_read(&main);
+    assert!(matches!(unbound, Err(SeamError::Absent(_))), "{unbound:?}");
+}
 
 /// The branch `next`, which the shell `before` changes in the remote once
 /// timber listed it, read as it was listed.

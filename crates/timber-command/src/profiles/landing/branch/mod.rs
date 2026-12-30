@@ -13,7 +13,8 @@
 //! host's copy, remade at the fetch so it says when
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). Where
 //! the remote does not answer, landed answers from the copy of the
-//! branch and verdicts-of from the repository, each saying when the
+//! branch, a yes from git's own copy of the remote's branch too, and
+//! verdicts-of from the repository, each saying when the
 //! remote was last fetched and carrying git's words; a branch the copy
 //! does not hold is unreadable with those words, never not landed
 //! (absent-refused-and-unreadable-are-three-answers). Newest answers
@@ -31,9 +32,9 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, Newest, NewestLanding, NoAsk,
-    Read, RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, Verdicts,
-    Why,
+    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, LastRead, Newest, NewestLanding,
+    NoAsk, ProvenAt, Read, RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult,
+    Source, Verdicts, Why,
 };
 
 use super::copy::{Refs, HEADS};
@@ -142,12 +143,13 @@ impl PlainBranch {
         }
     }
 
-    /// Landed as the copy of `branch` was last fetched, for `failed`, the
-    /// remote's answer; `failed` itself where the copy holds no such
-    /// branch.
+    /// Landed as `branch` was last read from `remote`, for `failed`, the
+    /// remote's answer: by the copy, and a yes by git's own copy too, which a
+    /// pull moves and timber's does not follow, at the date of `revision`.
+    /// `failed` itself where neither says.
     fn landed_as_fetched(
         &self,
-        branch: &Branch,
+        (remote, branch): (&str, &Branch),
         revision: &Revision,
         failed: SeamError,
     ) -> SeamResult<IsLanded> {
@@ -155,14 +157,26 @@ impl PlainBranch {
             return Err(failed);
         };
         let name = format!("{HEADS}{branch}");
-        let Some((head, at)) = self.copy().head(&name)? else {
-            return Err(failed);
-        };
-        Ok(IsLanded {
-            landed: self.holds(&head, revision)?,
+        let copy = self.copy();
+        let answer = |landed, read| IsLanded {
+            landed,
             judging: None,
-            read: Read::Kept { at, said },
-        })
+            read,
+        };
+        let held = copy.head(&name)?;
+        if let Some((head, at)) = &held {
+            if self.holds(head, revision)? {
+                return Ok(answer(true, Read::Kept { at: *at, said }));
+            }
+        }
+        if let Some(head) = copy.gits_own(remote, branch)? {
+            if self.holds(&head, revision)? {
+                let at = copy.dated(revision.as_str())?;
+                return Ok(answer(true, Read::Merged { at, said }));
+            }
+        }
+        held.map(|(_, at)| answer(false, Read::Kept { at, said }))
+            .ok_or(failed)
     }
 
     /// The empty set of a revision the repository holds, as the remote
@@ -266,7 +280,7 @@ impl Landing for PlainBranch {
             .brought(&[ALL_HEADS], |listed| listed == name);
         let listed = match brought {
             Ok(listed) => listed,
-            Err(failed) => return self.landed_as_fetched(branch, revision, failed),
+            Err(failed) => return self.landed_as_fetched((remote, branch), revision, failed),
         };
         let source = |landed| IsLanded {
             landed,
@@ -324,6 +338,30 @@ impl Landing for PlainBranch {
             landings: heads(listed),
             read: Read::Source,
         })
+    }
+
+    /// The newer of the copy's head of the branch and git's own; absent with
+    /// no remote bound, since nothing is then read from one.
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        let Some(remote) = &self.remote else {
+            let what = format!("a remote that {branch} is read from");
+            return Err(SeamError::absent(self.source(), what));
+        };
+        let copy = self.copy();
+        let mut read = Vec::new();
+        if let Some((head, at)) = copy.head(&format!("{HEADS}{branch}"))? {
+            read.push(LastRead {
+                revision: Revision::new(head),
+                when: ProvenAt::Read(at),
+            });
+        }
+        if let Some(head) = copy.gits_own(remote, branch)? {
+            read.push(LastRead {
+                when: ProvenAt::Merged(copy.dated(&head)?),
+                revision: Revision::new(head),
+            });
+        }
+        copy.newest_read((remote, branch), read)
     }
 
     /// None, whatever lines a message carries, from a clone that holds every
@@ -389,6 +427,7 @@ impl Landing for PlainBranch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::profiles::run::stand_in::StandIn;
 
     /// An ask is refused naming the landing, the revision and each check,
     /// with a remote bound and with none, and git is not run: no stand-in
@@ -410,6 +449,32 @@ mod tests {
             };
             let expected = SeamError::refused(&Source::new(Seam::Landing, "branch"), why, None);
             assert_eq!(refused, Err(expected));
+        }
+    }
+
+    /// The remote is away and no copy is held: git's command and git's words
+    /// name the address that `[landing]` gives, and no token of it.
+    #[test]
+    fn a_remote_that_does_not_answer_is_named_with_no_secret() {
+        let address = "https://t0ken@forge.example/o/r.git";
+        let _git = StandIn::new("git", move |call| {
+            let away = call.args.iter().any(|arg| arg == "ls-remote");
+            Ok(Ran {
+                code: Some(if away { 128 } else { 0 }),
+                status: String::new(),
+                stdout: Vec::new(),
+                stderr: format!("fatal: could not read Password for '{address}'").into(),
+            })
+        });
+        let landing = PlainBranch::new("/shop", Some(address.into()));
+        let main = Branch::new("main");
+        let asked = landing.landed(&main, &Revision::new("4f1c9ae"));
+        for not in [asked.unwrap_err(), landing.newest().unwrap_err()] {
+            for printed in [not.to_string(), serde_json::to_string(&not).unwrap()] {
+                assert!(!printed.contains("t0ken"), "{printed}");
+                let shown = printed.matches("https://forge.example/o/r.git");
+                assert_eq!(shown.count(), 2, "{printed}");
+            }
         }
     }
 }

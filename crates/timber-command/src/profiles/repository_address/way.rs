@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use timber_seams::{Address, Source};
+use timber_seams::{without_secrets, Address, Source};
 
 use super::{Named, Says, WITHIN};
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -152,7 +152,7 @@ struct Rule {
 impl Rule {
     /// The setting as a person finds it, with no secret that it holds.
     fn words(&self) -> String {
-        let (base, prefix) = (without_user(&self.base), without_user(&self.prefix));
+        let (base, prefix) = (without_secrets(&self.base), without_secrets(&self.prefix));
         format!("`url.{base}.{} = {prefix}` {}", self.key, self.from)
     }
 }
@@ -307,18 +307,6 @@ impl Way {
             self.remote
         )
     }
-}
-
-/// `text`, an address or the start of one, with no user, password or query
-/// where it has a scheme.
-pub(super) fn without_user(text: &str) -> String {
-    let Some((scheme, rest)) = text.split_once("://") else {
-        return text.to_string();
-    };
-    let rest = rest.split(['?', '#']).next().unwrap_or_default();
-    let host = rest.find('/').unwrap_or(rest.len());
-    let from = rest[..host].rfind('@').map_or(0, |at| at + 1);
-    format!("{scheme}://{}", &rest[from..])
 }
 
 #[cfg(test)]
