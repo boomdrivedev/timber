@@ -2266,6 +2266,19 @@ not:
 It reads no bindings file, opens no key, credential or store, reaches no
 network and runs no program, so it runs in any checkout.
 
+**The default branch.** timber makes versions of the remote's default branch
+and of bolts alone. Where your clone knows another default branch than `main`,
+the check warns, and its exit stays the same:
+
+```console
+$ timber check
+.config/timber.toml reads, and nothing in it is refused
+warning: Timber makes no version of main here. develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch. That is what this clone last read of origin: git remote set-head origin --auto reads it again.
+```
+
+It reads git's own copy, `refs/remotes/origin/HEAD`. A clone without that ref,
+as many CI jobs make, says nothing.
+
 **Keys that timber does not know.** A key that timber does not know, in
 any table of the file, is refused by its table and its name, with the
 closest key that timber knows there:

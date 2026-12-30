@@ -13,10 +13,10 @@ checkout breaks.
 `timber check` SHALL read `.config/timber.toml`, each root's file that it
 names, `.config/sluice.toml`, moon's own files where a rule rests on them, and
 workflows of `.github/workflows/`, from
-the working tree that holds the folder it runs in. What it reads
-SHALL govern no act (`the-policy-is-read-from-a-landed-revision`). It
-SHALL read no bindings file, open no key, credential or store, reach no
-network and run no program
+the working tree that holds the folder it runs in, and the default branch from
+git's copy of the remote. It SHALL govern no act
+(`the-policy-is-read-from-a-landed-revision`), read no bindings file, open no
+key, credential or store, reach no network and run no program
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
 
 #### Scenario: A host that binds nothing
@@ -184,6 +184,34 @@ its adapter.
 
 - **WHEN** it runs with `--json` over a policy with two parts refused
 - **THEN** it prints one JSON document whose two refusals each hold an `error` of the `kind` `unreadable`, with the entry's words
+
+### Requirement: timber check warns where the remote's default branch is another than main
+
+Where git's copy of the remote, `origin` or else the one remote, names another
+default branch than `main`, and the repository holds `main`, `timber check`
+SHALL warn that timber makes no version of `main`, naming that branch, what to
+change and how to read the remote again. The warning SHALL refuse nothing and
+change no exit. With no remote or no such answer it SHALL say nothing.
+
+#### Scenario: A team that releases from main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `develop`, the repository holds `main`, and nothing in the policy is refused
+- **THEN** it exits 0, and a line begins `warning: ` and names `develop`, `main` and `git remote set-head origin --auto`
+
+#### Scenario: As JSON
+
+- **WHEN** it runs there with `--json`
+- **THEN** the document's `warnings` holds the same words, and its `refusals` is empty
+
+#### Scenario: Nothing known of the remote
+
+- **WHEN** the repository has no remote, or no `refs/remotes/origin/HEAD`
+- **THEN** no line and no `warnings` says anything of it
+
+#### Scenario: A repository with no main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `trunk`, and the repository holds no `main`
+- **THEN** no line warns
 
 ### Requirement: The task that runs timber check is the repository's own
 

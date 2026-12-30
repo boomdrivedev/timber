@@ -241,11 +241,7 @@ impl Governed {
         if branch.bolt().is_some() || by.own(branch).next().is_some() {
             return None;
         }
-        let default = by.landed.branch();
-        Some(format!(
-            "{default} is the remote's default branch, so its policy decides. To release from \
-             {branch}, make {branch} the remote's default branch."
-        ))
+        Some(default_decides(by.landed.branch(), branch))
     }
 
     fn refused(&self, whose: String) -> SeamError {
@@ -255,6 +251,15 @@ impl Governed {
         }
         SeamError::refused(&policy(), Why::Said, Some(said))
     }
+}
+
+/// That `default`, the remote's default branch, decides what is released, and
+/// how `branch` would.
+pub fn default_decides(default: &Branch, branch: &Branch) -> String {
+    format!(
+        "{default} is the remote's default branch, so its policy decides. To release from \
+         {branch}, make {branch} the remote's default branch."
+    )
 }
 
 /// What a person is told before they sign a move of `channel` to `version` by the
