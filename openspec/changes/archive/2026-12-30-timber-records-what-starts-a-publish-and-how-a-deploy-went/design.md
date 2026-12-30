@@ -188,7 +188,7 @@ The rules that bind the design:
   (`the-policy-is-read-from-a-landed-revision`), so another branch's run of an
   installation such as `live` can hardly begin.
 - [The action hands no start] → A job without one applies nothing, exits 4 and says
-  what to update, so the action's release comes before timber's.
+  what to update, so no job gets this timber before the action that hands one on.
 - [A file of `--params` whose `start` is no UUID version 7 was given back as it
   stood] → It is unreadable, since no store holds such a start. The kind's launch
   gives the id that the cloud wrote.
@@ -214,14 +214,18 @@ This change does not reach main before production's cloud does all of these:
 
 Then these move, in this order:
 
-1. The thirteen workflows, each written again with `timber init actions --force`, so
-   each takes the input `start`. GitHub refuses a dispatch that names an input which
-   the workflow lacks.
-2. The action that hands on the dispatch's `start`, with timber's release. An older
-   timber refuses `--start` as an argument that it doesn't know.
-3. The cloud's dispatches name the start, and so does each launch of a kind.
+1. timber's release, on the computer where the workflows are written. It alone
+   writes the input `start`. The action still installs the release before it, so
+   each job goes on as it did.
+2. The thirteen workflows, each written again by that release with `timber init
+   actions --force`, so each takes the input `start`. GitHub refuses a dispatch that
+   names an input which the workflow lacks.
+3. The action's release that hands on the dispatch's `start` and installs timber's
+   release, both in one. An older timber refuses `--start` as an argument that it
+   doesn't know.
+4. The cloud's dispatches name the start, and so does each launch of a kind.
 
-A job between the second step and the third is given no start and exits 4.
+A job between the third step and the fourth is given no start and exits 4.
 
 Each of these calls exits 0 in today's timber, and a script or a scheduler that
 reads the exit meets another:

@@ -73,7 +73,7 @@ This change is built once both of these are on `bolt/timber-next`:
 | The published forms of the events | the drive's cloud, whose set timber pins |
 | The cloud's starts, lapses, dispatches and launches, and a member's ask | the drive's cloud |
 | `--params`, the file of a launch's arguments, `start` among them | timber's change `timber-has-the-kinds-publish-and-apply` |
-| The dispatch's `start` handed to `timber apply --start` | `boomdrivedev/timber-action`, before this change is released |
+| The dispatch's `start` handed to `timber apply --start` | `boomdrivedev/timber-action`, in its release that installs this change's timber |
 | A start, on a host, of an installation that follows a pattern of channels | no change yet; the command says that the cloud starts it |
 
 ## Capabilities
