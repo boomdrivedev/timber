@@ -1,0 +1,194 @@
+--- stderr ---
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Checking smallvec v1.15.2
+    Checking tokio v1.54.1
+   Compiling zerocopy v0.8.63
+   Compiling zerocopy-derive v0.8.63
+    Checking icu_normalizer v2.4.0
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+   Compiling regex-syntax v0.8.11
+    Checking url v2.5.9
+   Compiling serde_core v1.0.229
+   Compiling aho-corasick v1.1.5
+   Compiling regex-automata v0.4.18
+   Compiling regex v1.13.1
+    Checking parking_lot_core v0.9.12
+    Checking parking_lot v0.12.5
+    Checking ciborium-io v0.2.2
+    Checking bs58 v0.5.1
+    Checking diff v0.1.13
+    Checking yansi v1.0.1
+    Checking separator v0.4.1
+    Checking pretty_assertions v1.4.1
+    Checking roxmltree v0.14.1
+    Checking http v0.2.12
+   Compiling serde v1.0.229
+    Checking tokio-util v0.7.20
+    Checking tokio-rustls v0.26.6
+    Checking async-compression v0.4.54
+    Checking aws-smithy-async v1.3.1
+    Checking h2 v0.4.20
+    Checking tower v0.5.3
+    Checking aws-smithy-types v1.9.0
+    Checking ppv-lite86 v0.2.21
+    Checking rand_chacha v0.3.1
+    Checking ahash v0.8.16
+    Checking tower-http v0.6.11
+    Checking rand v0.8.8
+    Checking aws-smithy-runtime-api v1.19.1
+    Checking num-bigint-dig v0.8.6
+    Checking half v2.7.1
+    Checking ciborium-ll v0.2.2
+    Checking rsa v0.9.10
+    Checking jsonschema-value v0.60.2
+    Checking aws-smithy-schema v1.1.0
+    Checking referencing v0.60.2
+    Checking ssh-key v0.6.7
+    Checking ciborium v0.2.2
+    Checking jsonschema v0.60.2
+    Checking hyper v1.12.0
+    Checking cbor-diag v0.1.12
+   Compiling unic-langid-impl v0.9.6
+    Checking assert-json-diff v2.0.2
+    Checking hyper-util v0.1.21
+    Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+    Checking aws-smithy-protocol-test v0.64.0
+   Compiling unic-langid v0.9.6
+    Checking aws-smithy-http v0.64.2
+    Checking aws-credential-types v1.3.1
+    Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking aws-smithy-observability v0.3.0
+    Checking hyper-rustls v0.27.10
+    Checking tokio-stream v0.1.19
+   Compiling bindgen v0.72.1
+    Checking reqwest v0.13.5
+    Checking aws-smithy-http-client v1.5.1
+    Checking aws-types v1.7.0
+    Checking aws-sigv4 v1.6.3
+    Checking google-cloud-wkt v1.11.0
+   Compiling hashbrown v0.17.1
+    Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking aws-smithy-json v0.65.0
+   Compiling serde_json v1.0.154
+   Compiling winnow v1.0.4
+   Compiling toml_parser v1.1.5+spec-1.1.0
+   Compiling indexmap v2.14.2
+    Checking aws-smithy-runtime v1.16.1
+   Compiling parse-zoneinfo v0.3.1
+   Compiling libsqlite3-sys v0.35.0
+   Compiling ref-cast v1.0.27
+   Compiling zmij v1.0.23
+    Checking unicode-ident v1.0.27
+   Compiling borrow-or-share v0.2.4
+   Compiling bit-vec v0.8.0
+   Compiling toml_datetime v1.1.2+spec-1.1.0
+   Compiling itoa v1.0.18
+   Compiling toml_edit v0.25.17+spec-1.1.0
+   Compiling bit-set v0.8.0
+   Compiling fluent-uri v0.4.1
+    Checking proc-macro2 v1.0.107
+   Compiling chrono-tz-build v0.3.0
+    Checking rand_chacha v0.9.0
+    Checking aws-runtime v1.10.2
+    Checking google-cloud-rpc v1.6.0
+    Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking tlog_tiles v0.2.0
+   Compiling toml v0.5.11
+   Compiling basic-toml v0.1.10
+   Compiling micromap v0.3.0
+   Compiling percent-encoding v2.3.2
+   Compiling referencing v0.61.2
+    Checking rusqlite v0.37.0
+   Compiling i18n-config v0.4.8
+   Compiling find-crate v0.6.3
+   Compiling intl-memoizer v0.5.3
+    Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking google-cloud-gax v1.15.0
+    Checking rand v0.9.5
+   Compiling chrono-tz v0.9.0
+    Checking quote v1.0.47
+   Compiling fancy-regex v0.20.2
+   Compiling proc-macro-crate v3.5.0
+    Checking sigstore-tuf v0.18.0
+   Compiling intl_pluralrules v7.0.2
+   Compiling fluent-langneg v0.13.1
+   Compiling jsonschema-regex v0.61.2
+   Compiling jsonschema-value v0.61.2
+   Compiling jsonschema-macros-core v0.61.2
+   Compiling fluent-bundle v0.16.0
+    Checking sigstore-tsa v0.18.0
+    Checking sigstore-trust-root v0.18.0
+    Checking google-cloud-auth v1.19.0
+    Checking syn v3.0.9
+    Checking opentelemetry_sdk v0.33.1
+    Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling i18n-embed-impl v0.8.4
+    Checking google-cloud-api v1.8.0
+    Checking sigstore-rekor v0.18.0
+    Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking typespec v1.1.0
+   Compiling serde_derive_internals v0.29.1
+   Compiling schemars v0.8.22
+    Checking typespec_client_core v1.1.0
+   Compiling schemars_derive v0.8.22
+   Compiling jsonschema-macros v0.61.2
+    Checking google-cloud-gax-internal v0.7.22
+    Checking icu_segmenter v2.4.0
+    Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling fluent v0.17.0
+    Checking astral-reqwest-middleware v0.5.1
+    Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-next+2F35/crates/timber-seams)
+    Checking granit-parser v0.0.7
+    Checking aws-smithy-xml v0.64.0
+    Checking version-ranges v0.1.3
+    Checking serde-saphyr v0.0.29
+    Checking jsonschema v0.61.2
+    Checking tera v1.20.1
+    Checking cacache v13.1.0
+   Compiling i18n-embed v0.16.0
+    Checking codespace v0.1.1
+    Checking aws-smithy-query v0.64.0
+    Checking sigstore-verify v0.18.0
+    Checking ambient-id v0.0.11
+    Checking weir-capture v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking tokio-tungstenite v0.30.0
+    Checking azure_core v1.1.0
+    Checking textwrap v0.16.4
+    Checking google-cloud-type v1.6.0
+    Checking hyper-timeout v0.5.2
+    Checking backon v1.7.0
+    Checking regress v0.12.0
+    Checking heck v0.5.0
+    Checking miette v7.6.0
+    Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking age-core v0.12.0
+    Checking sigstore-oidc v0.18.0
+    Checking git-cliff-core v2.14.2
+    Checking kube-client v4.2.1
+    Checking typespace v0.1.4
+    Checking google-cloud-iam-v1 v1.13.0
+    Checking process-wrap v11.0.0
+    Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-next+2F35/crates/timber-verify)
+    Checking crossterm v0.29.0
+    Checking weir-delivery v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+   Compiling i18n-embed-fl v0.10.1
+error[E0063]: missing field `renamed` in initializer of `policy::keys::Keys`
+   --> crates/timber-verify/src/policy/keys.rs:282:28
+    |
+282 | const PUBLISH_RUNS: Keys = Keys {
+    |                            ^^^^ missing `renamed`
+
+    Checking aws-sdk-sts v1.122.0
+    Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+    Checking google-cloud-location v1.12.0
+    Checking aws-sdk-signin v1.31.0
+    Checking aws-sdk-sso v1.117.0
+    Checking aws-sdk-ssooidc v1.119.0
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `timber-verify` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...

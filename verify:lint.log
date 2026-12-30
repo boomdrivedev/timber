@@ -1,0 +1,126 @@
+--- stderr ---
+    Blocking waiting for file lock on build directory
+    Checking serde_core v1.0.229
+   Compiling syn v3.0.9
+    Checking indexmap v2.14.2
+    Checking getrandom v0.4.3
+    Checking winnow v1.0.4
+    Checking tempfile v3.27.0
+    Checking toml_parser v1.1.5+spec-1.1.0
+   Compiling synstructure v0.14.0
+   Compiling serde_derive v1.0.229
+   Compiling zerovec-derive v0.11.7
+   Compiling zerofrom-derive v0.1.8
+    Checking zerofrom v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling displaydoc v0.2.7
+    Checking serde_json v1.0.154
+    Checking yoke v0.8.4
+   Compiling thiserror-impl v2.0.21
+    Checking serde v1.0.229
+    Checking zerovec v0.11.9
+    Checking zerotrie v0.2.5
+    Checking zeroize v1.9.1
+    Checking jiff v1.1.0
+    Checking thiserror v2.0.21
+    Checking generic-array v0.14.7
+    Checking der v0.7.10
+    Checking tinystr v0.8.5
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+    Checking icu_locale_core v2.4.0
+    Checking digest v0.10.7
+    Checking spki v0.7.3
+    Checking sha2 v0.10.9
+    Checking potential_utf v0.1.6
+    Checking icu_collections v2.4.0
+    Checking signature v2.2.0
+    Checking icu_provider v2.4.0
+    Checking hmac v0.12.1
+    Checking pkcs8 v0.10.2
+    Checking serde_json_canonicalizer v0.4.1
+    Checking icu_properties v2.4.0
+    Checking hkdf v0.12.4
+    Checking sec1 v0.7.3
+    Checking icu_normalizer v2.4.0
+    Checking crypto-bigint v0.5.5
+    Checking sigstore-types v0.18.0
+    Checking tls_codec v0.4.2
+    Checking x509-cert v0.2.5
+    Checking idna_adapter v1.2.2
+    Checking idna v1.1.0
+    Checking rfc6979 v0.4.0
+    Checking elliptic-curve v0.13.8
+    Checking ed25519 v2.2.3
+    Checking curve25519-dalek v4.1.3
+    Checking rustls-pki-types v1.15.1
+    Checking ecdsa v0.16.9
+    Checking primeorder v0.13.6
+    Checking url v2.5.9
+    Checking ed25519-dalek v2.2.0
+    Checking inout v0.1.4
+    Checking aws-lc-rs v1.19.0
+   Compiling ref-cast-impl v1.0.27
+    Checking cipher v0.4.4
+    Checking ssh-encoding v0.2.0
+    Checking ahash v0.8.16
+    Checking ssh-cipher v0.2.0
+    Checking ref-cast v1.0.27
+    Checking p256 v0.13.2
+    Checking jsonschema-value v0.60.2
+    Checking fluent-uri v0.4.1
+    Checking sigstore-crypto v0.18.0
+    Checking ssh-key v0.6.7
+    Checking rustls-webpki v0.103.16
+    Checking referencing v0.60.2
+    Checking cms v0.2.3
+    Checking email_address v0.2.10
+    Checking serde_spanned v1.1.2
+    Checking semver v1.0.28
+    Checking toml_datetime v0.7.5+spec-1.1.0
+    Checking winnow v0.7.15
+    Checking jsonschema v0.60.2
+    Checking timber-seams v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-next+2F35/crates/timber-seams)
+    Checking libgit2-sys v0.18.8+1.9.7
+    Checking toml v0.9.12+spec-1.1.0
+    Checking sigstore-tsa v0.18.0
+    Checking sigstore-merkle v0.18.0
+    Checking sigstore-trust-root v0.18.0
+    Checking signed_note v0.2.0
+    Checking tlog_tiles v0.2.0
+    Checking sigstore-rekor v0.18.0
+    Checking sigstore-bundle v0.18.0
+    Checking livestore-core v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+    Checking wait-timeout v0.2.1
+    Checking bit-vec v0.10.2
+    Checking quick-error v1.2.3
+    Checking bit-set v0.11.1
+    Checking rusty-fork v0.3.1
+    Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+    Checking sigstore-verify v0.18.0
+    Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking git2 v0.21.0
+    Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+    Checking p384 v0.13.1
+    Checking rand v0.10.4
+    Checking rand_xorshift v0.5.0
+    Checking chacha20 v0.10.2
+    Checking console v0.16.6
+    Checking similar v2.7.0
+    Checking core_detect v1.0.0
+    Checking unarray v0.1.4
+    Checking insta v1.49.0
+    Checking proptest v1.12.0
+    Checking timber-fakes v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-next+2F35/crates/timber-fakes)
+    Checking timber-verify v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/timber/timber.git/sluice/.places/sluice+2Ftry+2Fbolt+2Ftimber-next+2F35/crates/timber-verify)
+error[E0063]: missing field `renamed` in initializer of `policy::keys::Keys`
+   --> crates/timber-verify/src/policy/keys.rs:282:28
+    |
+282 | const PUBLISH_RUNS: Keys = Keys {
+    |                            ^^^^ missing `renamed`
+
+For more information about this error, try `rustc --explain E0063`.
+error: could not compile `timber-verify` (lib) due to 1 previous error
+warning: build failed, waiting for other jobs to finish...
+error: could not compile `timber-verify` (lib test) due to 1 previous error
