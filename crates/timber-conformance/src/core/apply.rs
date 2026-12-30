@@ -436,6 +436,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             waits: None,
             unknown_keys: vec![],
             stands: Some(stands),
+            as_of: None,
         }),
         "the apply named another installation, channel, version or report"
     );
@@ -910,6 +911,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             waits: None,
             unknown_keys: vec![],
             stands: Some(stands),
+            as_of: None,
         }),
         "an installation applied by CI was applied otherwise than one naming nothing"
     );

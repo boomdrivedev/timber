@@ -11,9 +11,10 @@ use crate::world::{
     TOOLS,
 };
 use serde_json::{json, Value};
+use timber_core::release::AsOf;
 use timber_core::{
     answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
-    PromoteAsk, Published, Reported, RunsBefore, To,
+    PromoteAsk, Published, Reported, RunsBefore, To, Yes,
 };
 use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
@@ -2281,6 +2282,54 @@ fn an_apply_whose_landing_answers_as_last_fetched_is_unreadable_and_asks_no_targ
         assert!(not.what.contains(words), "no {words} in {}", not.what);
     }
     assert_eq!(ops(&applying.target), [], "the target was asked");
+}
+
+/// The remote stops answering while the person reads: they were not told, so
+/// they are asked again, over the policy as last read, and the answer says so.
+#[test]
+fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so() {
+    let Applying { world, target, .. } = applying();
+    let mut seen = Vec::new();
+    let (answer, times) = asked_of(&world, |_, shown| {
+        seen.push(shown.as_of.clone());
+        world.fakes.landing.unreachable("no route");
+        Some(YES_AT)
+    });
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("the apply answered {answer:?}, not applied")
+    };
+    assert_eq!(times, 2);
+    let as_of = AsOf {
+        revision: world.head.clone(),
+        at: timber_fakes::NOW,
+        said: "no route".into(),
+    };
+    assert_eq!(seen, [None, Some(as_of.clone())]);
+    assert_eq!(applied.as_of.as_ref(), Some(&as_of));
+    assert_eq!(
+        serde_json::to_value(&applied).unwrap()["as_of"],
+        json!({
+            "revision": world.head,
+            "read_at": timber_seams::utc(timber_fakes::NOW),
+            "said": "no route",
+        })
+    );
+    assert!(ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The channel's chain as last read stops the apply that a person would say
+/// yes to, too (nothing-acts-on-a-chain-read-as-last-read).
+#[test]
+fn an_apply_by_the_policy_as_last_read_acts_on_no_chain_as_last_read() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.unreachable("no route");
+    world.fakes.drive_store.unreachable("no store");
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("the apply answered {answer:?}, not unreadable")
+    };
+    assert_eq!((times, not.source.seam), (0, Seam::DriveStore));
+    assert!(!ops(&target).contains(&TargetOp::Apply));
 }
 
 /// A check the landed policy came to require since the move is asked of
@@ -5282,7 +5331,7 @@ fn asked_over(
     mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
 ) -> (SeamResult<Answered>, usize) {
     let mut times = 0;
-    let answer = apply_asking(seams, &world.history(), &ask(), &mut |shown| {
+    let answer = apply_asking(seams, &world.history(), &ask(), Yes::Typed, &mut |shown| {
         times += 1;
         question(times - 1, shown)
     });

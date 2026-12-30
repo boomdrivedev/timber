@@ -89,13 +89,16 @@ in that clone.
 
 `timber apply`, `timber promote` and `timber follow` read the policy at the
 newest landing that the remote answers, whatever the clone's own branch holds.
-Where the remote does not answer, an apply applies nothing. A promote and a
-follow go on, since each apply judges the move again, and say the remote's
-words and which policy they have:
+Where the remote does not answer, they say its words and which policy they
+have:
 
 ```text
 The policy is from 4f1c9ae, read 2026-12-30T10:45:51Z. A newer one may have merged.
 ```
+
+A promote and a follow go on, since each apply judges the move again. An apply
+goes on where a person types `y` at the terminal; in a job, in a script and
+with `--yes` it applies nothing and exits 3.
 
 A host with no file, or a file with no `[landing]`, binds sluice where
 the repository is set up for it, its `HEAD` commit holding

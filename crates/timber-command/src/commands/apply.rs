@@ -30,6 +30,10 @@
 //! alone. With `--json`, in a job or with no terminal it asks and shows
 //! nothing.
 //!
+//! Where the landing's remote does not answer, the policy is known only as
+//! last read. A person at the terminal is told so and may type their yes to
+//! it; every other apply is unreadable, `--yes` among them.
+//!
 //! `--params` gives the drive, the component, the installation and the start
 //! from a file, as a kind's launch carries them ([`params`]). It is no yes. The
 //! start is given back in every answer, and nothing here checks it.
@@ -38,7 +42,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History};
+use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History, Yes};
 use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
@@ -182,7 +186,8 @@ fn ask_person(
     in_aws_is_refused(args, binding, &history)?;
     let ask = asked(args, binding)?;
     let mut again = false;
-    apply_asking(&binding.seams, &history, &ask, &mut |shown| {
+    let given = if args.yes { Yes::Given } else { Yes::Typed };
+    apply_asking(&binding.seams, &history, &ask, given, &mut |shown| {
         let yes = question::asked(out, shown, again, args.yes, typed);
         again = true;
         yes
@@ -270,7 +275,9 @@ fn part<T>(
 /// digest, or the answer given in its place, and beneath it, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
-/// (a-report-signer-that-names-installations-counts-only-for-them).
+/// (a-report-signer-that-names-installations-counts-only-for-them); and,
+/// where the landing's remote did not answer, its words and as of when the
+/// policy is known.
 fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     let applied = match answer {
         Ok(applied) => applied,
@@ -310,17 +317,23 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     }
     part(out, "report", &applied.report, ToString::to_string)?;
     match &applied.uncounted {
-        None => Ok(()),
+        None => {}
         Some(Ok(signer)) => writeln!(
             out,
             "    not counted: the policy lets {signer} claim no report of {} of {}",
             applied.installation, applied.component
-        ),
+        )?,
         Some(Err(not)) => {
             writeln!(out, "    whether it counts:")?;
-            render::not(out, "      ", not)
+            render::not(out, "      ", not)?;
         }
     }
+    if let Some(as_of) = &applied.as_of {
+        for line in as_of.lines(&render::utc(as_of.at)) {
+            writeln!(out, "  {line}")?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1019,6 +1032,7 @@ mod tests {
             waits: None,
             unknown_keys: vec![],
             stands: Some(s.stands()),
+            as_of: None,
         });
         assert_eq!(printed, answer_json(&core));
     }
@@ -1756,6 +1770,12 @@ mod tests {
             (code, String::from_utf8(out).unwrap(), answered)
         }
 
+        /// The landing's remote answers once more, and then no longer.
+        fn cut_off(&self) {
+            timber_seams::Landing::newest(&self.fakes.landing).unwrap();
+            self.fakes.landing.unreachable("ssh: no route to host");
+        }
+
         /// Whether the target was asked to apply.
         fn handed(&self) -> bool {
             self.ops().contains(&TargetOp::Apply)
@@ -1810,6 +1830,59 @@ mod tests {
         assert!(printed.starts_with("swancloud-srv.cache   "), "{printed}");
         assert!(!printed.contains("[y/N]"), "{printed}");
         assert!(s.handed());
+    }
+
+    // Requirement: A person may apply by the policy as last read
+
+    /// The person sees the remote's words and as of when the policy is, and
+    /// their yes puts the version live; the answer says the same.
+    #[test]
+    fn a_yes_typed_while_the_remote_does_not_answer_puts_the_version_live() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.cut_off();
+        let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
+        assert_eq!((code, answered), (render::OK, 1), "{printed}");
+        let (shown, after) = printed.split_once(QUESTION).expect("the question");
+        let policy = format!("The policy is from {}, read ", s.head);
+        for part in [shown, after] {
+            assert!(part.contains("ssh: no route to host\n"), "{printed}");
+            assert!(part.contains(&policy), "{printed}");
+            assert!(
+                part.contains(". A newer one may have merged.\n"),
+                "{printed}"
+            );
+        }
+        assert!(after.contains(") applied\n"), "{printed}");
+        assert!(s.handed());
+    }
+
+    /// Nobody typed a yes to the policy as last read, so nothing is put live.
+    #[test]
+    fn no_apply_without_a_typed_yes_goes_on_while_the_remote_does_not_answer() {
+        for (args, person) in [
+            (&["apply", "cache"][..], false),
+            (&["apply", "cache", "--yes"], false),
+            (&["apply", "cache", "--yes"], true),
+            (&["apply", "cache", "--json"], true),
+        ] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.cut_off();
+            let (code, printed) = match person {
+                true => {
+                    let (code, printed, answered) = s.run_before(args, &["y"]);
+                    assert_eq!(answered, 0, "{args:?}: {printed}");
+                    (code, printed)
+                }
+                false => s.run(args),
+            };
+            assert_eq!(code, render::UNREADABLE, "{args:?}: {printed}");
+            for words in ["ssh: no route to host", "nothing is applied"] {
+                assert!(printed.contains(words), "{args:?}: {printed}");
+            }
+            assert!(!s.handed(), "{args:?}: {printed}");
+        }
     }
 
     /// With `--json` at a terminal, and with no terminal, an apply prints

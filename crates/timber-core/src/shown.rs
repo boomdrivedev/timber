@@ -16,7 +16,7 @@ use timber_verify::run::Run;
 use crate::check::{self, Gathered, Subject};
 use crate::names;
 use crate::promotion::{head_move, held};
-use crate::release::newest_landed;
+use crate::release::{newest_known, newest_landed, AsOf, NewestKnown, APPLY};
 use crate::{is_of_notes, newest, reporters, tell, History, Landed, Newest, Provenance, LOCAL};
 
 /// One apply as a person is shown it before it is made.
@@ -31,6 +31,9 @@ pub struct ApplyShown {
     /// carries, in the order of its artifacts.
     pub built_by: Vec<BuiltBy>,
     pub policy: PolicyShown,
+    /// As of when that policy is known, where the landing's remote does not
+    /// answer; none where it is the newest landing's.
+    pub as_of: Option<AsOf>,
 }
 
 /// What the installation runs, by its newest report that counts.
@@ -79,6 +82,36 @@ pub struct ChangedLine {
     pub text: String,
 }
 
+/// How the yes to an apply is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Yes {
+    /// By a person who reads what is shown and then types it.
+    Typed,
+    /// Before anything is shown, or by no one.
+    Given,
+}
+
+impl Yes {
+    /// The newest landing of `branch`, whose policy an apply takes. Where the
+    /// landing's remote does not answer, only a person who is told so and then
+    /// types their yes may go on by the newest one known here
+    /// (the-policy-is-read-from-a-landed-revision).
+    pub(crate) fn newest(
+        self,
+        seams: &Seams,
+        history: &History,
+        branch: &Branch,
+    ) -> SeamResult<NewestKnown> {
+        match self {
+            Yes::Typed => newest_known(seams, history, branch, APPLY),
+            Yes::Given => newest_landed(seams, history, branch).map(|landed| NewestKnown {
+                landed,
+                as_of: None,
+            }),
+        }
+    }
+}
+
 /// What an apply shows, and what it was read from: a person's yes is to
 /// this and to nothing else.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +130,9 @@ pub(crate) struct Checked<'a, 'g> {
     pub(crate) history: &'a History,
     pub(crate) branch: &'a Branch,
     pub(crate) at_head: &'a Landed,
+    /// As of when the policy there is known, where the remote does not answer.
+    pub(crate) as_of: Option<&'a AsOf>,
+    pub(crate) yes: Yes,
     pub(crate) component: &'a Component,
     pub(crate) channel: &'a ChannelId,
     pub(crate) installation: &'a InstallationName,
@@ -141,6 +177,7 @@ impl Checked<'_, '_> {
                 before,
                 built_by: self.built_by()?,
                 policy,
+                as_of: self.as_of.cloned(),
             },
             head: self.head.clone(),
             policy: self.seams.policy.signed_over(head)?.digests(),
@@ -149,10 +186,12 @@ impl Checked<'_, '_> {
     }
 
     /// Whether the branch, the channel or what the installation runs moved
-    /// since `agreed` was read, so what was shown may stand no more.
+    /// since `agreed` was read, so what was shown may stand no more. So too
+    /// where the remote stopped answering since, which the person was not told.
     pub(crate) fn moved(&self, agreed: &Agreed) -> SeamResult<bool> {
-        let landed = newest_landed(self.seams, self.history, self.branch)?;
-        if landed.revision() != self.at_head.revision() {
+        let known = self.yes.newest(self.seams, self.history, self.branch)?;
+        let cut_off = known.as_of.is_some() && self.as_of.is_none();
+        if cut_off || known.landed.revision() != self.at_head.revision() {
             return Ok(true);
         }
         let chain = held(self.seams.drive_store.as_ref(), self.channel)?;

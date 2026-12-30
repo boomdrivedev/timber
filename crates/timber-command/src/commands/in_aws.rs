@@ -9,13 +9,15 @@
 //! A command asks it before anything is signed, recorded or asked of a store,
 //! a target or a person. Each is judged at the branch's newest landing, since the
 //! checkout's own branch can be behind it: an apply as the core's apply reads
-//! it, whose policy it applies ([`newest_landed`]), and a publish as the landing
-//! answers it, also where the checkout's branch is ahead of it or not there
-//! ([`at_newest`]). The core reads nothing of a binding
+//! it, whose policy it applies, and as last fetched where the remote does not
+//! answer ([`newest_known`]), and a publish as the landing answers it, also where
+//! the checkout's branch is ahead of it or not there ([`at_newest`]). The core
+//! reads nothing of a binding
 //! (the-core-starts-nothing-after-an-offer-or-a-landing). A policy that can't
 //! be read here is left to the act itself, whose answer it is.
 
-use timber_core::{release::newest_landed, History, Landed};
+use timber_core::release::{newest_known, APPLY};
+use timber_core::{History, Landed};
 use timber_seams::{
     AppliedBy, Branch, ComponentName, DeclaredInstallation, InstallationName, ReleaseBinding,
     Revision, Seam, SeamError, SeamResult, Source, StartedBy, Why, BOUND,
@@ -118,7 +120,9 @@ fn at_head(
     history: &History,
     branch: &Branch,
 ) -> Option<(Revision, ReleaseBinding)> {
-    let landed = newest_landed(&binding.seams, history, branch).ok()?;
+    let landed = newest_known(&binding.seams, history, branch, APPLY)
+        .ok()?
+        .landed;
     let release = binding.seams.policy.release(landed.revision()).ok()?;
     Some((landed.revision().clone(), release))
 }

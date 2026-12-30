@@ -29,18 +29,50 @@ core.22).
 - **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
 - **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
 
-### Requirement: An apply that can't know the newest landing applies nothing
+### Requirement: An apply that no person answers needs the newest landing
 
-Where the landing answers the newest landing as last fetched, an apply SHALL
-be unreadable naming that landing with the landing's words. Where the newest
-landing lacks the checkout's own landed head, the apply SHALL be refused
+Where the landing answers the newest landing as last fetched, an apply that
+asks nobody SHALL be unreadable naming that landing with the landing's words:
+one in a job or a script, with `--yes` or with `--json`. Where the newest
+landing lacks the checkout's own landed head, every apply SHALL be refused
 saying what to do, as a publish is. In each case no target SHALL be asked
 anything.
 
 #### Scenario: A remote that does not answer
 
-- **WHEN** `timber apply` runs and the landing's remote does not answer
+- **WHEN** `timber apply --yes` runs and the landing's remote does not answer
 - **THEN** it exits 3 naming the newest landing of `main` and the remote's words, and nothing is applied
+
+### Requirement: A person may apply by the policy as last read
+
+Where the remote does not answer, an apply before a person at a terminal SHALL
+read the policy at the newest landing last read. The question SHALL also show
+the remote's words, and the line `The policy is from <commit>, read <time>. A
+newer one may have merged.` A yes typed there SHALL put the version live, and
+the answer SHALL say the same, in JSON as `as_of`.
+
+#### Scenario: A yes with the remote away
+
+- **WHEN** the landing's remote does not answer, `timber apply` runs at a terminal, and the person types `y`
+- **THEN** the version is put live, and the question and the answer each hold the remote's words and the policy's commit and time
+
+#### Scenario: A remote that stops answering before the yes
+
+- **WHEN** the remote answers before the question, and no longer answers after the yes
+- **THEN** the person is asked again, with both lines, before anything is put live
+
+### Requirement: An apply by the policy as last read reads no chain so
+
+An apply that a person answers while the remote is away SHALL still be
+unreadable where the drive store answers the channel's chain, or a signed
+policy, as last read (`nothing-acts-on-a-chain-read-as-last-read`). It SHALL
+take the version's tag and the roots that the repository was published under
+from the clone, and SHALL be unreadable where the clone lacks that tag.
+
+#### Scenario: Cut off from the store too
+
+- **WHEN** neither the landing's remote nor the drive store answers, and `timber apply` runs at a terminal
+- **THEN** it exits 3 with the drive store's words, and the person is asked nothing
 
 ### Requirement: Apply reaches the target the installation names
 

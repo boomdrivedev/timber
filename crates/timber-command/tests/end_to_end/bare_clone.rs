@@ -14,6 +14,7 @@ use serde_json::Value;
 
 use crate::own_computer::{answered, command, Host, ADDRESS, STUDIO};
 use crate::scratch::{git, reached_by_ssh, Repo};
+use crate::terminal::Terminal;
 
 /// The computer with a first landing that no version holds.
 fn computer() -> Host {
@@ -217,6 +218,41 @@ fn bare_clone_whose_remote_does_not_answer_applies_nothing() {
     assert_eq!(json["error"]["kind"], "unreadable", "{json}");
     assert!(json["error"].to_string().contains("landing"), "{json}");
     assert!(!host.folder.exists(), "the site was put in place");
+}
+
+/// The remote does not answer. A person at the terminal is told so, and their
+/// yes puts live what the channel names; the same command with `--yes` ends
+/// with 3 and asks nothing.
+#[test]
+fn bare_clone_whose_remote_does_not_answer_applies_by_a_typed_yes_alone() {
+    let host = computer();
+    let runner = Runner::of(&host, "runner");
+    let (_, index) = runner.publishes();
+    let landed = host.scratch.repo.head();
+    let remote = &host.scratch.remote;
+    fs::rename(remote, remote.with_extension("away")).unwrap();
+    let apply = |more: &[&str]| {
+        let mut command = runner.command(&[&["apply", "production"], more].concat());
+        // A person's terminal, though a job runs this test.
+        command.env_remove("GITHUB_ACTIONS");
+        Terminal::run(command)
+    };
+
+    let (code, shown) = apply(&["--yes"]).ended();
+    assert_eq!(code, Some(3), "{shown}");
+    assert!(!host.folder.exists(), "{shown}");
+
+    let mut terminal = apply(&[]);
+    terminal.waits_for("live? [y/N]");
+    let policy = format!("The policy is from {landed}, read ");
+    let asked = terminal.shown();
+    assert!(asked.contains(&policy), "{asked}");
+    assert!(asked.contains("does not appear to be a git"), "{asked}");
+    terminal.types("y");
+    let (code, shown) = terminal.ended();
+    assert_eq!(code, Some(0), "{shown}");
+    assert_eq!(shown.matches(&policy).count(), 2, "{shown}");
+    assert_eq!(host.runs(), index);
 }
 
 // Requirement: A move is judged by the newest landing that is known

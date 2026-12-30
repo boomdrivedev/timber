@@ -150,7 +150,7 @@ pub use repair::*;
 pub use served::*;
 pub use setup::*;
 pub use shared::*;
-pub use shown::{ApplyShown, BuiltBy, ChangedLine, PolicyShown, RunsBefore};
+pub use shown::{ApplyShown, BuiltBy, ChangedLine, PolicyShown, RunsBefore, Yes};
 pub use standing::Stands;
 pub use status::*;
 pub use verify::*;
