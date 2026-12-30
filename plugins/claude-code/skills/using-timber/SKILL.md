@@ -141,8 +141,9 @@ through `timber apply` and the installation's adapter:
   (`each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`).
 - A deploy that was refused is not tried again until something changes.
   Mend the cause first. `timber apply <installation> --again` asks once more,
-  and also where the target lost what timber put there. The ask is a
-  person's, so tell them the command and why
+  and also where the target lost what timber put there. Where no deploy of
+  the installation is recorded yet, it exits 1: move the channel or wait for
+  the next version. The ask is a person's, so tell them the command and why
   (`a-refused-apply-starts-again-only-on-a-new-fact`).
 - timber meets each system through an adapter, a definition in TOML of
   the program that the apply runs, its settings, its credentials and how

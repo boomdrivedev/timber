@@ -1359,6 +1359,10 @@ fn an_ask_with_no_start_held_is_refused_and_records_nothing() {
     let it = declared();
     applied_over(&it.world, &it.world.fakes.seams(), &ask()).unwrap();
     it.target.runs_nothing(&cache());
+    // The plain apply names no command that would be refused.
+    let plain = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
+    let why = stopped_short(&plain, 1);
+    assert!(why.contains(words) && !why.contains("--again"), "{why}");
     let handed = ops(&it.target).len();
     let refused = went(&it, Goes::Again, &Computer::at(APPLIED_AT + 60));
     let why = stopped_short(&refused, 1);
@@ -1402,6 +1406,12 @@ fn an_ask_under_a_pattern_with_no_start_held_is_refused() {
         skippable: false,
     });
     applied_over(&it.world, &fakes.seams(), &bolt.ask).unwrap();
+    it.target.runs_nothing(&bolt.ask.installation);
+    let (seams, history) = (fakes.seams(), it.world.history());
+    let on = Computer::new();
+    let plain = run(&seams, &history, &bolt.ask, Goes::ByTheRule, None, &on);
+    let why = stopped_short(&plain, 1);
+    assert!(why.contains(words) && !why.contains("--again"), "{why}");
     let handed = ops(&it.target).len();
     let of_main = ApplyAsk {
         branch: it.world.main.clone(),

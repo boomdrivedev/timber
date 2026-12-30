@@ -1868,7 +1868,7 @@ says why, and its exit says whether the channel's version is there:
 | Exit | What it says |
 |---|---|
 | 0 | the version is there, another run is at work on it, or the channel names none; the line begins with `nothing:` |
-| 1 | the last deploy was refused, or the target runs something else: mend it and ask once more |
+| 1 | the last deploy was refused, or the target runs something else: mend it and do what the answer names |
 | 3 | the last deploy could not read something and its next try waits, or the target can't be read |
 | 4 | the policy in timber's store doesn't declare the installation or has it follow another channel, or a CI job was given no start |
 
@@ -1905,6 +1905,18 @@ deploy that waits for its next try, and where the target lost what timber put
 there: `timber apply live` then names what runs, and with `--again` the channel's
 version is put there again. While a deploy runs, it asks for nothing and says so. A
 CI job can't ask.
+
+It asks for a deploy that timber recorded. An installation whose deploys all came
+before timber recorded them has none to ask for, so both commands exit 1 and say
+what to do:
+
+```text
+No deploy of production-eu is recorded yet. Move its channel, or wait for the next version.
+```
+
+From its next version on, `--again` works for it too. For an installation that
+follows a pattern, name the channel's next version by a move, or start its preview
+from its bolt.
 
 **Read how it went.** `timber status` shows each installation's newest start
 beneath its line: the version, the try, and whether it waits, runs or stopped,

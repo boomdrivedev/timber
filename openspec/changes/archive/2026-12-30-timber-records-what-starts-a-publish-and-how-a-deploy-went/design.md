@@ -178,6 +178,8 @@ The rules that bind the design:
 - [A target changed by hand runs another version than its newest report says] → The
   rule reads events and makes no start, so `timber apply` names both versions and
   the command `timber apply <installation> --again`, exits 1 and changes nothing.
+  With no start held it names no such command, which would be refused, and says to
+  move the channel or wait for the next version.
   timber never puts it back by itself.
 - [Another computer's clock is wrong] → A run by another branch's policy holds the
   installation by its begin's own time. A clock that is ahead holds it longer. By

@@ -301,7 +301,8 @@ Where the rule makes no start since the installation runs its channel's version,
 date a target that keeps the version's moves, with no start and no run, and only
 while no run of the installation goes on. Where the target says that it runs
 another version, the command SHALL apply nothing, exit 1 and name
-`timber apply <installation> --again`.
+`timber apply <installation> --again`, or, with no start held, what that command
+would say.
 
 #### Scenario: A report that was not attached
 
@@ -310,8 +311,13 @@ another version, the command SHALL apply nothing, exit 1 and name
 
 #### Scenario: A target changed by hand
 
-- **WHEN** the store's newest report names `0.4.0`, the channel's version, and the target answers `0.3.0`
+- **WHEN** `live`'s newest start converged on `0.4.0`, the channel's version, and the target answers `0.3.0`
 - **THEN** the apply names both versions and `timber apply live --again`, exits 1, and hands the target nothing
+
+#### Scenario: A target changed by hand, with no start held
+
+- **WHEN** the store's newest report names the channel's version, no start of `live` is held, and the target answers `0.3.0`
+- **THEN** the apply names both versions, says to move the channel or wait for the next version, names no `--again`, and exits 1
 
 #### Scenario: A target that can't be read
 

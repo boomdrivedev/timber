@@ -808,7 +808,10 @@ impl Apply<'_> {
         }
         let start = match &judgement.answer {
             Answer::Start(start) => start.clone(),
-            Answer::Nothing(NoStart::RunsItsVersion) => return self.kept(&asked),
+            Answer::Nothing(NoStart::RunsItsVersion) => {
+                let held = judgement.newest.is_some();
+                return self.kept(&facts, &asked, held);
+            }
             Answer::Nothing(why) => {
                 let said = self.why(&facts, &asked, why, judgement.newest.as_ref());
                 return Ok(self.idle(said, &judgement.answer, &asked.of));
@@ -997,8 +1000,9 @@ impl Apply<'_> {
     }
 
     /// The installation that runs its channel's version by the store, kept up
-    /// to date with no start and no run.
-    fn kept(&self, asked: &Asked) -> SeamResult<Went> {
+    /// to date with no start and no run. Where its target runs another, the
+    /// answer names `--again` only where a start is `held` for it to ask for.
+    fn kept(&self, facts: &Facts, asked: &Asked, held: bool) -> SeamResult<Went> {
         // Read again just before the target is handed anything, since a run can
         // begin while the version is judged.
         let still = || {
@@ -1027,10 +1031,14 @@ impl Apply<'_> {
                     Ok(index) => version_name(self.seams, &of.component, index.as_str()),
                     Err(_) => "nothing".into(),
                 };
+                let next = if held {
+                    format!("To put {version} there again: `{}`", again(self.ask, of))
+                } else {
+                    self.none_recorded(facts, of)
+                };
                 let words = format!(
                     "{of} runs {runs}, which timber did not put there: by its store {of} runs \
-                     {version}, the version of {channel}. To put {version} there again: `{}`",
-                    again(self.ask, of)
+                     {version}, the version of {channel}. {next}"
                 );
                 let target = Source::new(Seam::Target, BOUND);
                 Went::of(Err(SeamError::refused(&target, Why::Said, Some(words))))
