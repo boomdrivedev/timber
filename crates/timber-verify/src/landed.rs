@@ -10,9 +10,9 @@
 //! or one that a landed revision names, and at no other.
 
 use timber_seams::{
-    Audience, Branch, ChannelName, Component, ComponentName, Declarations, DeclaredChannel,
-    IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read, Required,
-    Revision, Seam, SeamError, SeamResult, SignerId, Source, UnknownKey, Why, BOUND,
+    Audience, Branch, ChannelName, ChannelPattern, Component, ComponentName, Declarations,
+    DeclaredChannel, IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read,
+    Required, Revision, Seam, SeamError, SeamResult, SignerId, Source, UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -261,13 +261,26 @@ pub fn policy_at(policy: &dyn Policy, at: &dyn At, audience: &Audience) -> SeamR
 /// The whole channels answer at `at`, the channels in
 /// force and the givens held off apart from them, as the policy seam
 /// answers it (the-policy-is-read-from-a-landed-revision,
-/// a-channel-is-its-component-and-its-name).
+/// a-channel-is-its-component-and-its-name); and in force beside them the own
+/// channel that each pattern gives the branch, where no table of the file
+/// declares it, which no file has to name
+/// (each-bolt-moves-an-alpha-channel-of-its-own).
 pub fn policy_channels_at(policy: &dyn Policy, at: &dyn At) -> SeamResult<PolicyChannels> {
-    policy.channels(at.revision())
+    let mut channels = policy.channels(at.revision())?;
+    for own in channels
+        .patterns
+        .iter()
+        .filter_map(|p| p.own_of(at.branch()))
+    {
+        let place = channels.in_force.binary_search_by(|c| c.channel.cmp(&own));
+        if let Err(place) = place {
+            channels.in_force.insert(place, ChannelPattern::made(own));
+        }
+    }
+    Ok(channels)
 }
 
-/// The channels in force at `at`, as the policy seam
-/// answers them; never a given held off
+/// The channels in force at `at` ([`policy_channels_at`]); never a given held off
 /// (the-policy-is-read-from-a-landed-revision,
 /// a-channel-is-its-component-and-its-name).
 pub fn channels_at(policy: &dyn Policy, at: &dyn At) -> SeamResult<Vec<DeclaredChannel>> {
@@ -328,7 +341,7 @@ pub fn chosen<'d>(
 #[cfg(test)]
 mod tests {
     use timber_fakes::{FakeLanding, FakePolicy};
-    use timber_seams::{ChannelId, PromotionPolicy};
+    use timber_seams::{Approvers, BranchPattern, ChannelId, PromotionPolicy};
 
     use super::*;
 
@@ -356,6 +369,50 @@ mod tests {
         assert_eq!(whole.held.len(), 1);
         assert_eq!(whole.held[0].channel.channel, canary);
         assert_eq!(channels_at(&policy, &landed), Ok(vec![]));
+    }
+
+    // Requirement: A pattern makes a branch's own channel
+
+    /// The channels in force for `branch` at a revision whose file declares
+    /// `alpha/*`, moved by `bolt/*`, and nothing else but what `script` adds.
+    fn in_force(branch: &str, script: impl Fn(&FakePolicy)) -> Vec<DeclaredChannel> {
+        let (landing, policy) = (FakeLanding::new(), FakePolicy::new());
+        let (branch, revision) = (Branch::new(branch), Revision::new("4f2a9c1"));
+        landing.land(&branch, &revision);
+        policy.pattern(ChannelPattern {
+            component: None,
+            name: "alpha/*".into(),
+            branches: BranchPattern::new("bolt/*"),
+        });
+        script(&policy);
+        let landed = Landed::check(&landing, &branch, &revision).unwrap();
+        channels_at(&policy, &landed).unwrap()
+    }
+
+    #[test]
+    fn a_branch_that_a_pattern_names_has_its_own_channel_in_force_and_no_other() {
+        let own = ChannelId::new(None, ChannelName::new("alpha/x"));
+        let made = ChannelPattern::made(own);
+        assert!(made.moves_on_publish() && made.prereleases);
+        assert_eq!(in_force("bolt/x", |_| {}), [made]);
+        assert_eq!(in_force("main", |_| {}), []);
+    }
+
+    /// A table that writes the channel by hand says how it moves.
+    #[test]
+    fn a_channel_that_the_file_declares_is_listed_once_as_declared() {
+        let own = ChannelId::new(None, ChannelName::new("alpha/x"));
+        let listed = in_force("bolt/x", |policy| {
+            let required = Required::Channel {
+                claims: vec![],
+                promotes_from: None,
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![]),
+            };
+            policy.require(Audience::Channel(own.clone()), required);
+        });
+        assert_eq!(listed.len(), 1, "{listed:?}");
+        assert_eq!(listed[0].policy, PromotionPolicy::Manual);
     }
 
     /// The judging revision of `7b0e3d9` landed on `main`, its landing

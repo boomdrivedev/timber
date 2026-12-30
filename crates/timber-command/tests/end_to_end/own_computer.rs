@@ -340,19 +340,22 @@ fn an_apply_by_the_pattern_puts_out_each_open_bolt_and_none_is_no_success() {
         .collect();
     assert_eq!(applied, ["alpha/x", "alpha/y"], "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
-    assert_eq!(host.previewed("alpha/y"), Some(y.clone()));
+    assert_eq!(host.previewed("alpha/y"), Some(y));
     assert!(!host.folder.exists(), "production was put out");
 
-    // A bolt whose branch is deleted has no preview to put out.
+    // A bolt whose branch is deleted has no preview to put out. The other's
+    // runs already, and its own report stands beside the newer one of the first.
+    let reported = json["value"]["channels"][0]["value"]["report"].clone();
     let repo = &host.scratch.repo;
-    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/y"]);
     let (code, json) = apply();
     assert_eq!(code, Some(0), "{json}");
     let left = json["value"]["channels"].as_array().unwrap();
     assert_eq!(left.len(), 1, "{json}");
-    assert_eq!(left[0]["channel"], "alpha/y", "{json}");
+    assert_eq!(left[0]["channel"], "alpha/x", "{json}");
     assert_eq!(left[0]["value"]["applied"], false, "{json}");
-    repo.git(&["push", "-q", "origin", "--delete", "bolt/y"]);
+    assert_eq!(left[0]["value"]["report"], reported, "{json}");
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
     none(apply());
 }
 

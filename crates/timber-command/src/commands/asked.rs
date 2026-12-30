@@ -15,7 +15,7 @@
 use std::collections::BTreeSet;
 
 use timber_core::release::{newest_known, MOVE};
-use timber_core::{recorded, AskedPolicy, At, Governed, History, Landed, Refusing};
+use timber_core::{channels_at, recorded, AskedPolicy, At, Governed, History, Landed, Refusing};
 use timber_seams::{
     Act, Audience, Branch, ChannelId, ChannelName, Check, ClaimKind, ComponentName, LandedResults,
     Policy, RequiredClaim, Revision, Seam, SeamError, SeamResult, Source, Version, Why, BOUND,
@@ -192,11 +192,12 @@ fn channels(
     governed: &Governed,
     is_asked: impl Fn(&ChannelId) -> bool,
 ) -> Vec<(ChannelId, Vec<RequiredClaim>)> {
-    let Ok(channels) = policy.channels(landed.revision()) else {
+    let Ok(in_force) = channels_at(policy, landed) else {
         return Vec::new();
     };
-    let in_force = channels.in_force.into_iter().map(|c| c.channel);
     in_force
+        .into_iter()
+        .map(|listed| listed.channel)
         .filter(|channel| governed.governs(channel) && is_asked(channel))
         .map(|channel| {
             let audience = Audience::Channel(channel.clone());

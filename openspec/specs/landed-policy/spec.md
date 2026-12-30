@@ -312,6 +312,35 @@ goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
 - **WHEN** `release` matches no pattern of `main`'s policy, and its own policy names `beta`
 - **THEN** its policy governs no channel and no installation
 
+### Requirement: A pattern makes a branch's own channel
+
+Each act that reads the channels in force at a revision of a branch SHALL read
+there the own channel that each pattern of the policy at that revision gives the
+branch, `alpha/x` for `bolt/x`, though no table names it. A table that names it
+SHALL say how it moves; otherwise each publish of the branch moves it, and it
+takes prereleases (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt that no table names
+
+- **WHEN** the policy at `bolt/x`'s head has `bolt/*` move `alpha/*` and names no `alpha/x`, and `bolt/x` publishes 0.3.0-bolt.x.1
+- **THEN** `timber follow 0.3.0-bolt.x.1 --branch bolt/x` moves `alpha/x` to it
+
+#### Scenario: The same policy on main
+
+- **WHEN** the channels in force are read at `main`'s head, with the same file
+- **THEN** no channel that the pattern makes is among them
+
+### Requirement: A bolt whose policy lacks the pattern is told
+
+Where the default branch's policy gives a branch a channel of its own and the
+policy at the branch's head does not, a publish of the branch and a follow SHALL
+warn, naming the channel, the pattern and the branch to merge.
+
+#### Scenario: A bolt cut before the pattern landed
+
+- **WHEN** `main` landed the pattern `alpha/*` after `bolt/x` was cut, and `bolt/x` publishes
+- **THEN** no channel moves, and a warning names `alpha/x` and `alpha/*` and says `Merge main into bolt/x.`
+
 ### Requirement: A branch that is not the default one is told which decides
 
 For a branch that is neither the remote's default one nor a bolt, and that no
@@ -333,7 +362,7 @@ this branch the one.
 
 #### Scenario: A bolt
 
-- **WHEN** `bolt/x` publishes, with a channel of its own or none
+- **WHEN** `bolt/x` publishes, and `main`'s policy gives it no channel, or one that its own policy has too
 - **THEN** no warning names a channel that it leaves out
 
 ### Requirement: A version moves the channels of its own branch alone

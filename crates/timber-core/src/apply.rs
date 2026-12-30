@@ -1207,11 +1207,13 @@ fn reported(
     // none is made twice (timber-records-a-report-before-it-attaches-it).
     if c.already {
         let reporters = reporters(seams, c.judged.at_head)?;
-        let reports = acted_reports(
+        let mut reports = acted_reports(
             &Chained(seams.drive_store.as_ref()),
             installation,
             &component.name,
         )?;
+        let channel = &c.installation.channel.name;
+        c.judged.governed.of_its_place(&mut reports, channel);
         // No target answers a roster, so the installation is no
         // machine's instance (126).
         match newest_of(seams, &reporters, &reports, None) {

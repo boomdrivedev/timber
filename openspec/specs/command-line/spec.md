@@ -865,6 +865,18 @@ core.31). Absent, refused and unreadable SHALL be three exits (58).
 - **WHEN** `timber apply` runs on a host with no bindings file and no given layout
 - **THEN** the given layout is not made
 
+### Requirement: Apply prints each preview of a pattern
+
+Where apply is made for each open branch, the command SHALL print each answer,
+and ask a person for each, one refused or declined stopping no other. `--json`
+SHALL print one document, whose value holds `pattern` and `channels`, each
+channel's answer with its `channel` and `branch`. The exit SHALL be the worst.
+
+#### Scenario: Two previews as JSON
+
+- **WHEN** `timber apply preview --json` runs with `alpha/x` and `alpha/y` each at a version
+- **THEN** its `channels` hold the answer for `alpha/x` of `bolt/x`, then the one for `alpha/y` of `bolt/y`
+
 ### Requirement: Apply asks at a terminal before it puts a version live
 
 Where its stdin and its stdout are a terminal, and it runs in no CI job,

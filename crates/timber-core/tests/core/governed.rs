@@ -292,6 +292,49 @@ fn a_branch_that_is_not_the_remotes_default_one_is_told_which_decides() {
     assert_eq!(said(answer), format!("{whose} {advice}"));
 }
 
+// Requirement: A pattern makes a branch's own channel
+
+/// `bolt/z`, whose channel no policy names: it is
+/// the pattern's, which each version of the bolt moves and no other branch's.
+#[test]
+fn a_bolt_that_no_table_names_moves_the_channel_that_the_pattern_makes() {
+    let (world, _) = world();
+    let bolt = Branch::new("bolt/z");
+    world.repo.branch(bolt.as_str(), None);
+    let head = world.repo.touch("feat: of another bolt", &["crates/lib"]);
+    world.fakes.landing.land(&bolt, &head);
+    let at_bolt = landed(&world, &bolt, &head);
+    let moves = |at: &Landed, version: &str| {
+        let lib = ComponentName::new("lib");
+        let moved = following(&world.fakes.seams(), at, &lib, &Version::new(version));
+        moved.unwrap()
+    };
+    let made = ChannelPattern::made(of("alpha/z"));
+    assert_eq!(moves(&at_bolt, "0.3.0-bolt.z.1"), [made]);
+    assert_eq!(moves(&at_bolt, "0.3.0"), []);
+    let mains = moves(&landed(&world, &world.main, &world.head), "0.3.0");
+    let mains: Vec<&str> = mains.iter().map(|c| c.channel.name.as_str()).collect();
+    assert_eq!(mains, ["beta"], "main's version moves a bolt's channel");
+}
+
+/// The bolt was cut before `main` landed the pattern: nothing moves, and the
+/// person is told what does.
+#[test]
+fn a_bolt_whose_policy_lacks_the_pattern_is_told_to_take_main_in() {
+    let (world, _) = world();
+    let bolt = Branch::new("bolt/z");
+    world.repo.branch(bolt.as_str(), None);
+    let head = world.repo.touch("feat: of an older bolt", &["crates/lib"]);
+    world.fakes.landing.land(&bolt, &head);
+    let told = || left_out(&world.fakes.seams(), &world.history(), &bolt);
+    assert_eq!(told(), None);
+    world.fakes.policy.lacks_patterns_at(&head);
+    let words = told().unwrap();
+    for said in ["alpha/z", "alpha/*", "Merge main into bolt/z."] {
+        assert!(words.contains(said), "{said} is not in {words}");
+    }
+}
+
 #[test]
 fn a_bolts_status_and_policy_show_its_own_channel_and_preview() {
     let (mut world, _) = world();

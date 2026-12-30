@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use weir_duration::{parse_duration, DurationError, DurationOptions};
 
 use crate::{
-    ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
+    Branch, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
     InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
     ToolTold,
 };
@@ -582,6 +582,60 @@ pub struct ChannelPattern {
     pub component: Option<ComponentName>,
     pub name: String,
     pub branches: BranchPattern,
+}
+
+impl ChannelPattern {
+    /// The pattern as the channel that an installation which follows it names.
+    /// No chain is of it.
+    pub fn followed(&self) -> ChannelId {
+        self.channel(&self.name)
+    }
+
+    /// The own channel that the pattern gives `branch`: `alpha/x` of `bolt/x`,
+    /// where `bolt/*` moves `alpha/*`; none where the pattern does not name the
+    /// branch.
+    pub fn own_of(&self, branch: &Branch) -> Option<ChannelId> {
+        let name = under(self.branches.prefix(), branch.as_str())?;
+        Some(self.channel(&format!("{}/{name}", self.stem()?)))
+    }
+
+    /// Whether the pattern gives some branch `channel`.
+    pub fn makes(&self, channel: &ChannelId) -> bool {
+        channel.component == self.component
+            && self
+                .stem()
+                .and_then(|stem| under(stem, channel.name.as_str()))
+                .is_some_and(|name| name != "*")
+    }
+
+    /// How a channel that the pattern makes moves: by each publish of its
+    /// branch, whose versions are prereleases, and by no other channel.
+    pub fn made(channel: ChannelId) -> DeclaredChannel {
+        DeclaredChannel {
+            channel,
+            policy: PromotionPolicy::Auto,
+            promotes_from: None,
+            after: vec![],
+            soak_time: None,
+            prereleases: true,
+            followers_see: vec![],
+        }
+    }
+
+    /// The name before the pattern's `/*`.
+    fn stem(&self) -> Option<&str> {
+        self.name.strip_suffix("/*")
+    }
+
+    fn channel(&self, name: &str) -> ChannelId {
+        ChannelId::new(self.component.clone(), ChannelName::new(name))
+    }
+}
+
+/// What `named` holds after `prefix` and a `/`, where it holds more.
+fn under<'a>(prefix: &str, named: &'a str) -> Option<&'a str> {
+    let rest = named.strip_prefix(prefix)?.strip_prefix('/')?;
+    (!rest.is_empty()).then_some(rest)
 }
 
 text! {
@@ -1947,5 +2001,41 @@ mod tests {
             assert!(said.ends_with(write), "{said}");
         }
         assert_eq!(AccessTime::new("90s").minutes(), 60);
+    }
+
+    /// `alpha/*` of `web`, which `branches` moves.
+    fn alpha(branches: &str) -> ChannelPattern {
+        ChannelPattern {
+            component: Some(ComponentName::new("web")),
+            name: "alpha/*".into(),
+            branches: BranchPattern::new(branches),
+        }
+    }
+
+    fn of(component: &str, name: &str) -> ChannelId {
+        ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
+    }
+
+    // Requirement: A pattern makes a branch's own channel
+
+    #[test]
+    fn a_pattern_gives_each_branch_that_it_names_a_channel_of_its_own() {
+        let own = |branches: &str, branch: &str| alpha(branches).own_of(&Branch::new(branch));
+        assert_eq!(own("bolt/*", "bolt/x"), Some(of("web", "alpha/x")));
+        assert_eq!(own("bolt/web/*", "bolt/web/x"), Some(of("web", "alpha/x")));
+        for branch in ["main", "bolt", "bolt/", "bolts/x", "fix/bolt/x"] {
+            assert_eq!(own("bolt/*", branch), None, "{branch}");
+        }
+        assert_eq!(own("bolt/web/*", "bolt/x"), None);
+    }
+
+    #[test]
+    fn a_pattern_makes_the_channels_under_its_name_and_never_itself() {
+        let makes = |component: &str, name: &str| alpha("bolt/*").makes(&of(component, name));
+        assert!(makes("web", "alpha/x"));
+        for name in ["alpha/*", "alpha", "alpha/", "alphas/x", "beta"] {
+            assert!(!makes("web", name), "{name}");
+        }
+        assert!(!makes("lib", "alpha/x"), "another component's");
     }
 }

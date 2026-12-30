@@ -13,12 +13,13 @@ use timber_seams::{
 use timber_verify::checking::Versions;
 use timber_verify::run::Run;
 
-use crate::check::{self, Gathered, Subject};
+use crate::check::{self, Chained, Gathered, Subject};
 use crate::names;
 use crate::promotion::{head_move, held};
 use crate::release::{newest_known, newest_landed, AsOf, NewestKnown, APPLY};
 use crate::{
-    is_of_notes, newest, reporters, tell, Governed, History, Landed, Newest, Provenance, LOCAL,
+    acted_reports, is_of_notes, newest_of, reporters, tell, Governed, History, Landed, Newest,
+    Provenance, LOCAL,
 };
 
 /// One apply as a person is shown it before it is made.
@@ -223,13 +224,13 @@ impl Checked<'_, '_> {
     /// does.
     fn newest(&self) -> SeamResult<Option<Newest>> {
         let reporters = reporters(self.seams, self.at_head)?;
-        match newest(
-            self.seams,
+        let mut reports = acted_reports(
+            &Chained(self.seams.drive_store.as_ref()),
             self.installation,
             &self.component.name,
-            &reporters,
-            None,
-        ) {
+        )?;
+        self.governed.of_its_place(&mut reports, &self.channel.name);
+        match newest_of(self.seams, &reporters, &reports, None) {
             Ok(counted) => Ok(Some(counted.newest)),
             Err(SeamError::Absent(_)) => Ok(None),
             Err(not) => Err(not),

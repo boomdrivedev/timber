@@ -6078,6 +6078,61 @@ fn a_bolts_preview_goes_out_where_mains_policy_puts_previews() {
     assert_eq!(reads[0].place.as_ref().unwrap().address, mains);
 }
 
+// Requirement: Apply by the default branch puts out each open branch's preview
+
+/// What an apply of `installation` by `branch` is of: each branch and its own
+/// channel, none where it is of that one installation.
+fn previews_of(
+    world: &World,
+    branch: &Branch,
+    installation: InstallationName,
+) -> Option<SeamResult<Vec<(String, String)>>> {
+    let (seams, history) = (world.fakes.seams(), world.history());
+    let lib = ComponentName::new("lib");
+    let found = timber_core::previews(&seams, &history, branch, Some(&lib), &installation)?;
+    Some(found.map(|previews| {
+        let each = previews.of.iter();
+        each.map(|of| (of.branch.to_string(), of.channel.name.to_string()))
+            .collect()
+    }))
+}
+
+/// `bolt/y` is open and has no version, so it has no channel; once `bolt/x` is
+/// deleted none is left, which is said and is no success.
+#[test]
+fn an_apply_by_main_is_of_each_open_bolt_that_has_a_version() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let (main, landing) = (&world.main, &world.fakes.landing);
+    landing.land(&Branch::new("bolt/y"), &bolt.head);
+    let x = ("bolt/x".to_string(), "alpha/x".to_string());
+    assert_eq!(previews_of(world, main, preview()), Some(Ok(vec![x])));
+    assert_eq!(previews_of(world, main, cache()), None);
+    assert_eq!(previews_of(world, &bolt.ask.branch, preview()), None);
+
+    landing.delete(&bolt.ask.branch);
+    let none = previews_of(world, main, preview()).unwrap();
+    let Err(SeamError::Absent(not)) = none else {
+        panic!("answered {none:?}")
+    };
+    assert!(not.what.contains("alpha/*"), "{}", not.what);
+}
+
+/// The pattern itself is no channel, so an apply of the one installation by
+/// `main` puts nothing out.
+#[test]
+fn an_apply_of_the_pattern_itself_is_absent_and_asks_the_target_nothing() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        ..bolt.ask.clone()
+    };
+    let not = absent(applied_over(world, &world.fakes.seams(), &ask));
+    assert!(not.what.contains("alpha/*"), "{}", not.what);
+    assert_eq!(ops(&bolt.it.target), []);
+}
+
 /// `main`'s policy names the previews, so one that the bolt's alone declares is
 /// none, and nothing is asked of its target.
 #[test]

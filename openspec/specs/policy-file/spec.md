@@ -1927,8 +1927,7 @@ that names no channel is.
 The channels answer SHALL carry each channel pattern apart from the
 channels in force and the held givens, once each, ordered by name and
 then component, with its component and its branches, and SHALL list no
-channel in force or held by a pattern's name. The profile SHALL read
-`branches` alone of a pattern's table.
+channel in force or held by a pattern's name.
 
 #### Scenario: beta and stable beside a pattern
 
@@ -1939,6 +1938,25 @@ channel in force or held by a pattern's name. The profile SHALL read
 
 - **WHEN** the file at the revision declares no channel pattern, or the revision holds no policy file
 - **THEN** the channels answer carries no pattern
+
+### Requirement: A channel that a pattern makes has a policy
+
+The policy for a channel that no table names and a pattern of its component
+makes SHALL be a given channel's: no claim of its own, and the same signers to
+move it. Where the pattern's table names `require`, `approvers`,
+`promotes_from` or a `policy` other than `auto`, it SHALL be unreadable naming
+the table and the key, since nothing holds that gate
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt's channel
+
+- **WHEN** the file writes `[channels."alpha/*"]` naming `branches = "bolt/*"`, and no `alpha/x`
+- **THEN** the policy for `alpha/x` is the one for `beta`, and the policy for `alpha/*` is absent
+
+#### Scenario: A gate on the pattern
+
+- **WHEN** `[channels."alpha/*"]` also names `policy = "manual"`
+- **THEN** the policy for `alpha/x` is unreadable naming `[channels."alpha/*"]` and `policy`, and the channels answer is read
 
 ### Requirement: A channel pattern outside its form is unreadable
 

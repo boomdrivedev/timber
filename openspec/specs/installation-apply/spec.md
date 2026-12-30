@@ -62,6 +62,39 @@ asked, naming the channel that it follows, and one that it lacks SHALL be absent
 - **WHEN** the remote's default branch is `develop`, whose policy has `cache` follow `stable`, and `timber apply cache` runs for `main`
 - **THEN** it is refused naming `develop`'s `stable`, and says that `develop`'s policy decides and how to make `main` the remote's default branch
 
+### Requirement: Apply by the default branch puts out each open branch's preview
+
+Where apply is asked by the default branch for an installation that follows a
+pattern, it SHALL be made once for each branch that the pattern names, that the
+repository holds and whose own channel holds a version, each answered on its
+own. Where there is none, it SHALL be absent, naming the pattern
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two bolts
+
+- **WHEN** `preview` follows `alpha/*`, `bolt/x` and `bolt/y` each published a version, and `timber apply preview` runs
+- **THEN** each version is put out for its own channel, `alpha/x` and `alpha/y`
+
+#### Scenario: A deleted bolt
+
+- **WHEN** `bolt/x` is deleted, and `timber apply preview` runs again
+- **THEN** `alpha/y` alone is applied
+
+#### Scenario: No bolt
+
+- **WHEN** no open bolt has a version, and `timber apply preview` runs
+- **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
+
+### Requirement: A preview's reports are read for its own channel
+
+What a branch's preview runs SHALL be read from the reports that name the
+branch's own channel, since one installation has a preview for each branch.
+
+#### Scenario: A newer report of another bolt
+
+- **WHEN** `alpha/x` was applied, then `alpha/y`, and `timber apply preview --branch bolt/x` runs with nothing new
+- **THEN** it answers the report made for `alpha/x`, and signs none
+
 ### Requirement: A branch's apply needs the default branch's newest landing
 
 An apply for another branch than the default one SHALL be unreadable where the

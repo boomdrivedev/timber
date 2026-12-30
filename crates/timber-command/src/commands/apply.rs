@@ -36,6 +36,11 @@
 //! newer landing may hold what this one lacks; every other apply is unreadable,
 //! `--yes` among them.
 //!
+//! An installation that follows a channel pattern, applied by the default
+//! branch, is applied once for each open bolt that has a version, each answered
+//! on its own, and an apply that finds none says so and is no success
+//! ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
+//!
 //! `--params` gives the drive, the component, the installation and the start
 //! from a file, as a kind's launch carries them ([`params`]). It is no yes. The
 //! start is given back in every answer, and nothing here checks it.
@@ -44,8 +49,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use serde::Serialize;
+use serde_json::json;
 use timber_core::release::AsOf;
-use timber_core::{answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, History, Yes};
+use timber_core::{
+    answer_json, apply, apply_asking, previews, Answered, Applied, ApplyAsk, ApplyShown, History,
+    PreviewOf, Previews, Yes,
+};
 use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
@@ -57,7 +67,7 @@ mod question;
 
 use question::Typed;
 
-#[derive(Debug, Args)]
+#[derive(Clone, Debug, Args)]
 pub struct ApplyArgs {
     /// The installation to converge, as the policy file declares it; needed
     /// unless the file of `--params` names it.
@@ -68,7 +78,8 @@ pub struct ApplyArgs {
     #[arg(long)]
     pub component: Option<String>,
     /// The branch whose installation to apply: every one is the default
-    /// branch's, but a bolt's own preview.
+    /// branch's, but a bolt's own preview. By the default branch, an
+    /// installation that follows a pattern is applied for each open bolt.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
@@ -138,23 +149,27 @@ fn run_before(
     person: Option<&mut Typed<'_>>,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let mut as_of = None;
-    let answer = match person.filter(|_| !args.json) {
-        None => ask(args, binding, at),
-        Some(typed) => match ask_person(args, binding, at, out, (&mut as_of, typed)) {
-            Ok(Answered::Applied(applied)) => Ok(*applied),
-            Ok(Answered::Declined(shown)) => {
-                let version = question::name(&shown.version);
-                let _ = writeln!(out, "{version} was not put live, and nothing changed")
-                    .and_then(|()| start_line(out, args.start.as_deref()))
-                    .and_then(|()| render::drive_line(out, drive));
-                return render::REFUSED;
-            }
-            Err(not) => Err(not),
-        },
+    let mut person = person.filter(|_| !args.json);
+    let (mut answer, as_of) = made(args, binding, at, out, person.as_deref_mut());
+    // An installation that follows a pattern follows no one channel, so its
+    // apply is of each open bolt's preview.
+    if let Some(previews) = previews_of(args, binding, at, &answer) {
+        match previews {
+            Ok(previews) => return each(args, binding, at, out, (person, &previews)),
+            Err(not) => answer = Err(not),
+        }
+    }
+    let answer = match answer {
+        Ok(Answered::Applied(applied)) => Ok(*applied),
+        Ok(Answered::Declined(shown)) => {
+            let _ = declined(out, &shown)
+                .and_then(|()| start_line(out, args.start.as_deref()))
+                .and_then(|()| render::drive_line(out, drive));
+            return render::REFUSED;
+        }
+        Err(not) => Err(not),
     };
-    let said = as_of.map(|as_of| as_of.lines(render::utc).to_vec());
-    let warnings = [said.unwrap_or_default(), render::warnings_of(binding)].concat();
+    let warnings = [as_of, render::warnings_of(binding)].concat();
     let _ = if args.json {
         json(out, &answer, args.start.as_deref(), drive, &warnings)
     } else {
@@ -163,10 +178,115 @@ fn run_before(
             .and_then(|()| start_line(out, args.start.as_deref()))
             .and_then(|()| render::drive_line(out, drive))
     };
-    match &answer {
+    code(&answer)
+}
+
+/// The one apply that `args` name, asked of `person` where one is there, and
+/// the lines that say as of when its policy is known.
+fn made(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+    person: Option<&mut Typed<'_>>,
+) -> (SeamResult<Answered>, Vec<String>) {
+    let mut as_of = None;
+    let answer = match person {
+        None => ask(args, binding, at).map(|applied| Answered::Applied(Box::new(applied))),
+        Some(typed) => ask_person(args, binding, at, out, (&mut as_of, typed)),
+    };
+    let said = as_of.map(|as_of| as_of.lines(render::utc).to_vec());
+    (answer, said.unwrap_or_default())
+}
+
+/// The previews that the apply of `args` is of, asked only where the apply
+/// found no version for the installation, as one that follows a pattern does
+/// not; none where its own answer stands ([`previews`]).
+fn previews_of(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    answer: &SeamResult<Answered>,
+) -> Option<SeamResult<Previews>> {
+    let (Err(SeamError::Absent(_)), Ok(binding)) = (answer, binding) else {
+        return None;
+    };
+    previews(
+        &binding.seams,
+        &binding.history(at).ok()?,
+        &Branch::new(&args.branch),
+        args.component.as_ref().map(ComponentName::new).as_ref(),
+        &args.installation(),
+    )
+}
+
+/// The apply of each of `previews`, by its own branch, each answered on its
+/// own: one that is refused, or that the person declines, stops no other. The
+/// exit is the worst of them.
+fn each(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    out: &mut dyn Write,
+    (mut person, previews): (Option<&mut Typed<'_>>, &Previews),
+) -> i32 {
+    let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let mut codes = Vec::new();
+    let mut channels = Vec::new();
+    for PreviewOf { branch, channel } in &previews.of {
+        let one = ApplyArgs {
+            branch: branch.to_string(),
+            ..args.clone()
+        };
+        let (answer, as_of) = made(&one, binding, at, out, person.as_deref_mut());
+        let answer = match answer {
+            Ok(Answered::Applied(applied)) => Ok(*applied),
+            Ok(Answered::Declined(shown)) => {
+                let _ = declined(out, &shown);
+                codes.push(render::REFUSED);
+                continue;
+            }
+            Err(not) => Err(not),
+        };
+        codes.push(code(&answer));
+        if args.json {
+            let mut value = answer_json(&answer);
+            value["branch"] = branch.as_str().into();
+            value["channel"] = channel.name.as_str().into();
+            channels.push(value);
+            continue;
+        }
+        let _ = match &answer {
+            Ok(_) => Ok(()),
+            Err(_) => writeln!(out, "{} on {}:", args.installation(), channel.name),
+        }
+        .and_then(|()| text(out, &answer))
+        .and_then(|()| render::warning_lines(out, &as_of));
+    }
+    let (start, warnings) = (args.start.as_deref(), render::warnings_of(binding));
+    let _ = if args.json {
+        let value = json!({ "pattern": previews.pattern.name, "channels": channels });
+        json(out, &Ok(value), start, drive, &warnings)
+    } else {
+        render::warning_lines(out, &warnings)
+            .and_then(|()| start_line(out, start))
+            .and_then(|()| render::drive_line(out, drive))
+    };
+    render::worst(codes)
+}
+
+/// The exit of `answer`: the worst of the apply's and its report's.
+fn code(answer: &SeamResult<Applied>) -> i32 {
+    match answer {
         Ok(applied) => render::exit(&applied.report),
         Err(not) => render::code(not),
     }
+}
+
+/// The line of an apply that the person said no to.
+fn declined(out: &mut dyn Write, shown: &ApplyShown) -> io::Result<()> {
+    let version = question::name(&shown.version);
+    writeln!(out, "{version} was not put live, and nothing changed")
 }
 
 fn ask(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Applied> {
@@ -242,9 +362,9 @@ fn start_line(out: &mut dyn Write, start: Option<&str>) -> io::Result<()> {
 
 /// The answer as one JSON document: the apply's, in the core's one form, the
 /// `start` that the file of `--params` named beside it.
-fn json(
+fn json<T: Serialize>(
     out: &mut dyn Write,
-    answer: &SeamResult<Applied>,
+    answer: &SeamResult<T>,
     start: Option<&str>,
     drive: Option<&weir_resident::store::DriveId>,
     warnings: &[String],
@@ -352,9 +472,8 @@ mod tests {
     use std::rc::Rc;
 
     use clap::Parser;
-    use serde_json::{json, Value};
+    use serde_json::Value;
     use tempfile::TempDir;
-    use timber_core::answer_json;
     use timber_fakes::{FakeSigner, FakeTarget, Fakes, Fault, TargetOp, Times, NO_MARKER};
     use timber_seams::keys::{LedgerKeys, Standing};
     use timber_seams::{
