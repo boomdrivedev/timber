@@ -76,6 +76,24 @@ nothing. A store with no backend SHALL be its own order.
 - **WHEN** the store has no backend
 - **THEN** the start and the begin count at once, and the apply goes on
 
+### Requirement: An event that this timber does not know stops the apply
+
+Where the events of the installation hold one whose name this timber doesn't know,
+`timber apply` SHALL be unreadable just before it, naming the event and that a
+later timber than its own version knows it, and SHALL write no start, no begin and
+no lapse. One whose schema lets a reader pass over it SHALL be left out with one
+warning.
+
+#### Scenario: A later timber's event
+
+- **WHEN** the store holds an event of `live` whose name this timber doesn't know
+- **THEN** `timber apply live` exits 3 naming the event and this timber's version, and the store holds no new event
+
+#### Scenario: One that may be passed over
+
+- **WHEN** that event's schema marks it as one that a reader may pass over
+- **THEN** the apply goes on without it, with one warning that names it
+
 ### Requirement: A job writes no start
 
 In a CI job `timber apply` SHALL write no start. With none given it SHALL apply
@@ -114,6 +132,17 @@ live, also where the channel moved after the start was made.
 
 - **WHEN** a start names `0.4.0`, the run's begin counts, and the channel moves to `0.5.0` before the run reads the chain
 - **THEN** the run applies `0.5.0`, its end is `converged` with the index of `0.5.0`, and it names the start of `0.4.0`
+
+### Requirement: A start names a channel that its installation follows
+
+A run whose start names a channel that its installation doesn't follow by the
+landed policy SHALL change nothing, and its end SHALL be `absent`, naming the
+channel.
+
+#### Scenario: A channel that the policy left
+
+- **WHEN** a start of `live` names `beta`, and the landed policy binds `live` to `stable` once the run began
+- **THEN** no key is read, the fake target records no call, and the run's end is `absent` naming `beta`
 
 ### Requirement: A run records one end on each way out
 
@@ -157,7 +186,9 @@ own exit code and record no begin and no end.
 ### Requirement: The question of an apply comes before its start
 
 At a terminal, `timber apply` SHALL make its checks and ask its question before it
-writes the start, so no start is out while a person thinks. After a yes it SHALL
+writes the start, so no start is out while a person thinks. The question SHALL
+read no key and ask no target: it SHALL take what runs from the newest report that
+the store holds. After a yes it SHALL
 ask the rule again. A no SHALL write no event. A check that fails there SHALL ask
 nothing, and the run SHALL meet it again and record it as its end.
 

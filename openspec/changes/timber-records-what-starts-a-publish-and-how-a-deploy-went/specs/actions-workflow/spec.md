@@ -20,6 +20,23 @@ runs under (`timber-runs-in-a-ci-job-by-its-own-action`).
 - **WHEN** `timber init actions` writes the workflow
 - **THEN** `workflow_dispatch`'s `inputs` are `drive: {required: true}`, `component: {}`, `environment: {}`, `channel: {}`, `after: {}`, `machine: {}` and `start: {}`, in that order, and no other <!-- boom: allow environment -->
 
+### Requirement: A workflow whose publish runs elsewhere runs on the dispatch alone
+
+Where the checkout's policy names `codebuild`, a kind or a scheduler for its
+publish, the workflow SHALL run on `workflow_dispatch` alone, with no `push` and
+no `delete`, and its job SHALL name no condition. Its header SHALL name what
+starts a publish (`a-publish-names-what-runs-it-as-an-apply-does`).
+
+#### Scenario: A publish in AWS and a deploy on GitHub
+
+- **WHEN** the policy names `codebuild` for its publish, declares `alpha/*` moved by `bolt/*`, and an installation that `github-actions` applies
+- **THEN** the workflow's `on` holds `workflow_dispatch` with its inputs and nothing else, the job names no `if`, and the header names `codebuild`
+
+#### Scenario: The publish goes back to GitHub
+
+- **WHEN** the policy names `github-actions` again, and `timber init actions --force` runs
+- **THEN** the file is the one that a policy with no `[publish]` gives
+
 ## ADDED Requirements
 
 ### Requirement: The job ends within an hour

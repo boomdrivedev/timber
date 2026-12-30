@@ -1,5 +1,25 @@
 # Spec Delta
 
+## MODIFIED Requirements
+
+### Requirement: An apply gives back the start that its file names
+
+`timber apply --params` SHALL run the apply under the file's `start`, as `--start`
+does, and SHALL give it in its answer: in a line of its text, and as the member
+`start` with `--json`, whether it applied, had nothing to do or was refused. A
+`start` that is no UUID version 7 SHALL be unreadable, naming the file and
+`start`.
+
+#### Scenario: The start in the answer
+
+- **WHEN** `timber apply --params p.json --json` runs with the start `019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90`, once where that start counts and once where it does not
+- **THEN** each answer's `start` is `019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90`
+
+#### Scenario: A start of another form
+
+- **WHEN** the file's `start` is `019b2f1e`
+- **THEN** the command exits 3 naming the file and `start`, and opens no store
+
 ## ADDED Requirements
 
 ### Requirement: An apply takes the start that it runs under

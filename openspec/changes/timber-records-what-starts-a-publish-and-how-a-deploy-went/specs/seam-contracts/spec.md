@@ -17,10 +17,10 @@ store's words.
 
 ### Requirement: The drive store answers one installation's events in order
 
-The drive store SHALL answer, for one component, installation and channel, each
-event that the rule of when reads, in the store's one order, and how they were
-read. It SHALL answer them as the pinned set's events, so the core hands them to
-the rule unchanged.
+The drive store SHALL answer each event that the rule of when reads of one
+installation of a component, or of every one, in the store's one order, with the
+repository that it is bound to and how the events were read. The policies and the
+moves that the rule reads SHALL be among them.
 
 #### Scenario: Two installations of one name
 
@@ -31,3 +31,15 @@ the rule unchanged.
 
 - **WHEN** the store's sync is not connected
 - **THEN** the events are answered as last read, with the sync's words
+
+### Requirement: The drive store answers each event as the store holds it
+
+The drive store SHALL answer each event by its name and its fields as the store
+holds them, so the core hands it to the rule unchanged. It SHALL leave out no event
+whose name this timber doesn't know, and SHALL say of it whether its schema lets a
+reader pass over it (`each-event-is-critical-unless-its-schema-marks-it-skippable`).
+
+#### Scenario: An event of a later timber
+
+- **WHEN** the store holds an event whose name this timber doesn't know
+- **THEN** the answer holds it at its place in the order, and says whether it may be passed over

@@ -73,9 +73,13 @@ The rules that bind the design:
    start. The checks of a move judge the chain's head alone, and an older version
    put live on purpose would need a second path through them. `ApplyFinished` names
    the index that the run put there, so the rule reads the right version.
-5. **The core hands the rule the events as the pinned set gives them.** The seam's
-   answer holds the generated types of `timber-verify`, which `timber-starts` takes
-   too, so nothing is translated between them.
+5. **The core hands the rule each event as the store holds it.** The seam's answer
+   holds an event's name, its fields as JSON and whether a reader may pass over it,
+   and `timber-starts` reads them by `Event::read`. The core names the branch. No
+   seam holds a generated type, so a new pin of the published set changes neither
+   the seams nor the core. An event that the crate doesn't know stops the apply just
+   before it, and one that may be passed over is one warning
+   (`each-event-is-critical-unless-its-schema-marks-it-skippable`).
 6. **The time at which a begin was taken** is no field of an event. On a drive with
    no cloud the host gives the rule the begin's `at`, since it is the store's one
    writer. On a drive with the cloud it gives none, and a lapse is only what the
@@ -83,15 +87,40 @@ The rules that bind the design:
 7. **The table `starts` holds the five events as rows.** Which start is the newest
    that counts depends on policies and moves too, which a materializer doesn't see,
    so `timber status` asks the rule.
-8. **A converged run is one record.** `Record::Report` and `Record::Refusal` carry
-   the end of their run, so the drive store commits both in one push.
+8. **A run's end carries what ends with it.** The seam has two methods of its own:
+   one records any of the five events and answers whether the store holds it or it
+   waits for the cloud, the other answers the events. An end's record carries its
+   report or its refusal, so the drive store commits both in one push. A commit that
+   fails is not tried again: the answer says that the end isn't recorded, and the
+   start lapses.
+   - Not taken: five more cases of `Record`. That one answers nothing of the cloud's
+     taking, which each of these must.
 9. **The hour is kept by the command**, since the core reads no clock. The adapter's
    programs run in one process group, which the command ends. The clock is
    `CLOCK_BOOTTIME` on Linux and `CLOCK_MONOTONIC` on macOS, each of which counts
-   sleep.
+   sleep. At a terminal that group is the one in front, so the person's keys reach
+   the program, and the terminal goes back to timber at its end.
 10. **A wait of 30 seconds for the cloud.** The store's sync is a socket that is open
     already, so a healthy one answers in under a second. A start that the cloud
-    takes later lapses at its wait's end, and nobody acts on it.
+    takes later lapses at its wait's end, and nobody acts on it. The host waits as
+    long for the first read of the events, so it never asks the rule over an old
+    copy.
+11. **The question reads no key and asks no target.** It takes what runs from the
+    store's newest report, and says that the version is the first where there is
+    none. A move that the run itself meets asks once more, and a no there ends the
+    run `refused`, since the run has begun.
+12. **An ask is judged before it is written.** `--again` hands the rule the ask in
+    memory and records it only where a start follows, after the person's yes. So an
+    ask that starts nothing leaves no event.
+13. **A given start can name the component.** Where the command names none, `--start`
+    takes it from the start. A start of another installation is refused with no
+    begin. An error of the policy that the run meets after its begin is its end.
+14. **A channel of a pattern is the cloud's to start.** Its installations are made
+    for each branch, and a host's policy names none of them, so `timber apply` on a
+    host says so and starts nothing.
+15. **An installation that runs its version signs nothing.** The apply attaches the
+    report that the store holds and tells a target that keeps the version's moves.
+    A target that can't be read is the answer, and it is no run.
 
 ## Risks / Trade-offs
 
@@ -101,9 +130,9 @@ The rules that bind the design:
   channel starts an apply.
 - [The action hands no start] → A job without one applies nothing and says why, so
   the action's release comes before timber's.
-- [The change `timber-has-the-kinds-publish-and-apply` says that an apply with no
-  file gives no `start`] → `start` is the same member with the same id in both.
-  Task 1.2 changes that one sentence, once it stands in the specs.
+- [A file of `--params` whose `start` is no UUID version 7 was given back as it
+  stood] → It is unreadable, since no store holds such a start. The kind's launch
+  gives the id that the cloud wrote.
 - [A host that can't reach the cloud can't deploy] → It follows from the rule. The
   answer gives the sync's words, so the person sees what to mend.
 
