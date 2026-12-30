@@ -2100,7 +2100,9 @@ that publishes from the store sets three things:
 3. A sluice later than 0.150.1, whose landing commits name the results.
 
 Where one of them is missing, the publish is refused and says so in one
-line, and `timber sync` answers that the entry is absent, so the task builds
+line. Once it is set, the next landing that changes the component is
+published: one that leaves the component as it is asks for the earlier
+landing's files again, and is refused too. `timber sync` answers that the entry is absent, so the task builds
 again. A landing with no result at all, under a policy that lists no signer
 of results, is built where it is published and needs none of the three.
 
@@ -2174,7 +2176,9 @@ git merge -s ours v1.3.0
 ```
 
 The merge has to land as a merge commit, since a squash holds no history.
-`main`'s next version then comes after `v1.3.0`.
+`main`'s next version then comes after `v1.3.0`. Where `main` lands with no
+merge queue, timber then reads `v1.3.0` as a version that landed on `main`, and
+nothing that it prints says that a bolt made it. Say so in the merge's message.
 
 ### The run job's push
 
@@ -2263,6 +2267,19 @@ not:
 
 It reads no bindings file, opens no key, credential or store, reaches no
 network and runs no program, so it runs in any checkout.
+
+**The default branch.** timber makes versions of the remote's default branch
+and of bolts alone. Where your clone knows another default branch than `main`,
+the check warns, and its exit stays the same:
+
+```console
+$ timber check
+.config/timber.toml reads, and nothing in it is refused
+warning: Timber makes no version of main here. develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch. That is what this clone last read of origin: git remote set-head origin --auto reads it again.
+```
+
+It reads git's own copy, `refs/remotes/origin/HEAD`. A clone without that ref,
+as many CI jobs make, says nothing.
 
 **Keys that timber does not know.** A key that timber does not know, in
 any table of the file, is refused by its table and its name, with the
@@ -2392,6 +2409,10 @@ $ timber check
   a table such as `[channels."alpha/*"]`, or take the table out: timber
   makes versions of the default branch and of bolts, so nothing would move
   the channel of any other branch.
+- **Main's prereleases sort after a bolt's version.** Where a channel
+  pattern takes bolts, `prerelease` in `[version]` is a word that sorts after
+  `bolt`, such as the given `pre`, `rc` or `next`. With `alpha` or `beta`, npm
+  and Cargo take `1.4.0-bolt.my-feature.1` for newer than `1.4.0-alpha.1`.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A

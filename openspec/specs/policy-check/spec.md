@@ -10,13 +10,12 @@ checkout breaks.
 
 ### Requirement: timber check reads the checkout alone
 
-`timber check` SHALL read `.config/timber.toml`, each root's file that it
-names, `.config/sluice.toml`, moon's own files where a rule rests on them, and
-workflows of `.github/workflows/`, from
-the working tree that holds the folder it runs in. What it reads
-SHALL govern no act (`the-policy-is-read-from-a-landed-revision`). It
-SHALL read no bindings file, open no key, credential or store, reach no
-network and run no program
+`timber check` SHALL read, from the working tree that holds its folder,
+`.config/timber.toml`, each root's file that it names, `.config/sluice.toml`,
+moon's own files where a rule rests on them, and workflows, and from git's copy
+of the remote the default branch. It SHALL govern no act
+(`the-policy-is-read-from-a-landed-revision`), read no bindings file, open no
+key, credential or store, reach no network and run no program
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
 
 #### Scenario: A host that binds nothing
@@ -184,6 +183,34 @@ its adapter.
 
 - **WHEN** it runs with `--json` over a policy with two parts refused
 - **THEN** it prints one JSON document whose two refusals each hold an `error` of the `kind` `unreadable`, with the entry's words
+
+### Requirement: timber check warns where the remote's default branch is another than main
+
+Where git's copy of the remote, `origin` or else the one remote, names another
+default branch than `main`, and the repository holds `main`, `timber check`
+SHALL warn that timber makes no version of `main`, naming that branch, what to
+change and how to read the remote again. The warning SHALL refuse nothing and
+change no exit. With no remote or no such answer it SHALL say nothing.
+
+#### Scenario: A team that releases from main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `develop`, the repository holds `main`, and nothing in the policy is refused
+- **THEN** it exits 0, and a line begins `warning: ` and names `develop`, `main` and `git remote set-head origin --auto`
+
+#### Scenario: As JSON
+
+- **WHEN** it runs there with `--json`
+- **THEN** the document's `warnings` holds the same words, and its `refusals` is empty
+
+#### Scenario: Nothing known of the remote
+
+- **WHEN** the repository has no remote, or no `refs/remotes/origin/HEAD`
+- **THEN** no line and no `warnings` says anything of it
+
+#### Scenario: A repository with no main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `trunk`, and the repository holds no `main`
+- **THEN** no line warns
 
 ### Requirement: The task that runs timber check is the repository's own
 
@@ -416,6 +443,29 @@ SHALL name the policy file, the pattern's table and `branches`.
 
 - **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
 - **THEN** nothing of it is refused
+
+### Requirement: Main's prereleases sort after a bolt's version
+
+Where a channel pattern takes bolts, `timber check` SHALL refuse a `prerelease`
+of `[version]` that does not sort after `bolt` by semantic version precedence,
+since npm and Cargo would take a bolt's version for newer than main's of the
+same number. The refusal SHALL name `[version]`, the word and one that works
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and `[channels."alpha/*"]` names `branches = "bolt/*"`
+- **THEN** it refuses, naming `[version]`, `alpha` and `prerelease = "pre"`
+
+#### Scenario: No channel that takes bolts
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and no channel pattern names bolts
+- **THEN** nothing is refused for it
+
+#### Scenario: A word that sorts after
+
+- **WHEN** `[version]` names `prerelease = "rc"`, and a channel pattern takes bolts
+- **THEN** nothing is refused for it
 
 ### Requirement: The acceptance asks each output its own task's verdict
 

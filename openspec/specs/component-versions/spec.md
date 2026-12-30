@@ -151,6 +151,11 @@ shorter name
 - **WHEN** a publish of a bolt whose name is 125 characters runs, and its store is a registry, whose tag holds 128 characters
 - **THEN** it is refused naming the version, its length, 128 and the bolt, and no history holds a tag of the version
 
+#### Scenario: A version that fills a registry's tag
+
+- **WHEN** a version of the component `web` is 128 characters, and the store is a registry, which holds it as a tag of `web`'s own repository
+- **THEN** the store can hold it, since the component's name is no part of the tag
+
 ### Requirement: The default branch's next version is free whatever a bolt published
 
 A version of the default branch SHALL be derived with no bolt's tag read, one
@@ -187,10 +192,11 @@ bolt, and for the default branch none of any
 
 ### Requirement: A bolt's version sorts before the default branch's of its number
 
-Every reader that orders versions SHALL order a bolt's version before each
-version of the default branch of the same number, whatever word the policy
-gives the default branch's prereleases, and otherwise by semantic version
-precedence
+Where timber itself picks the newest version, it SHALL order a bolt's version
+before each of the default branch's of the same number, whatever word the
+policy gives the default branch's prereleases, and otherwise by semantic
+version precedence. npm, Cargo and the layouts for them go by that precedence
+alone, so `timber check` refuses a word that it puts before `bolt`
 (`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
 
 #### Scenario: Prereleases named alpha

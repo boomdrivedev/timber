@@ -1289,6 +1289,29 @@ impl History {
             .map_err(absent)
     }
 
+    /// The remote of the repository at `at`, `origin` or else its one remote,
+    /// with the default branch that git's own copy of that remote names, where
+    /// it is another than `branch` and the repository holds `branch` too. Read
+    /// by the git library, with no request; none where there is no such remote,
+    /// where the copy names no default branch, and where any of it cannot be
+    /// read.
+    pub fn default_beside(at: &Path, branch: &Branch) -> Option<(String, Branch)> {
+        let git = Repository::open(at).ok()?;
+        let listed = git.remotes().ok()?;
+        let remotes: Vec<&str> = listed.iter().flatten().flatten().collect();
+        let remote = match remotes.as_slice() {
+            named if named.contains(&"origin") => "origin",
+            [one] => one,
+            _ => return None,
+        };
+        let copy = format!("refs/remotes/{remote}/");
+        let head = git.find_reference(&format!("{copy}HEAD")).ok()?;
+        let default = Branch::new(head.symbolic_target().ok()??.strip_prefix(&copy)?);
+        let holds = |space: &str| git.find_reference(&format!("{space}{branch}")).is_ok();
+        let beside = default != *branch && (holds(&copy) || holds("refs/heads/"));
+        beside.then(|| (remote.to_string(), default))
+    }
+
     /// The root of the working tree that holds the folder `at`, absolute,
     /// found by the git library with no history opened; absent where the
     /// repository there is bare, and unreadable naming `at` with git's

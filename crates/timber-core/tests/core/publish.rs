@@ -1156,7 +1156,9 @@ fn refused_for_studios_entry(
     refusal
 }
 
-/// The store holds the entry only under the digest that the pass names.
+/// The store holds the entry only under the digest that the pass names. No
+/// pass that counts names one, so the store is asked for none, and the refusal
+/// says nothing of the store.
 #[test]
 fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
     let (world, studio) = (World::new(), Computer::new());
@@ -1170,13 +1172,17 @@ fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
         "a result recorded under the name studio does not count: the policy at {} lists no key \
          that made it. It was made with {}: compare it on that computer first. \
          To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
-         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it. \
-         {ASKED}",
+         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
         world.head,
         studio.fingerprint(),
         studio.ssh()
     );
     assert_eq!(refusal.said, Some(expected));
+    let asked = cache_names_resolved(&world, 0);
+    assert!(
+        !asked.iter().any(|name| name.contains(build.as_str())),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -1213,6 +1219,7 @@ fn bytes_under_a_builds_own_name_that_no_pass_names_are_never_published() {
         "push = \"timber push {folder}\" under [cache] in .config/sluice.toml",
         "kinds = [\"verdict\"] and checks = [\"lib-pack:make\"]",
         "a sluice later than 0.150.1",
+        "the next landing that changes lib is published",
     ] {
         assert!(said.contains(words), "{said}");
     }

@@ -15,8 +15,10 @@
 //! it reads every workflow there, and holds the others to the rules on
 //! their steps, which bind only a repository that asks for them. Where the
 //! policy asks the verdict of a check that is no output's task, it reads
-//! moon's own files, which say whether that check makes files ([`tasks`]). It
-//! reads nothing else: no bindings file, no key, no credential, no store and no network,
+//! moon's own files, which say whether that check makes files ([`tasks`]). Of
+//! git's own copy of the remote it reads which branch is the default one, and
+//! warns where that is not the one that the policy releases from
+//! ([`warnings`]). It reads nothing else: no bindings file, no key, no credential, no store and no network,
 //! and it runs no program. An installation that reads a key where the
 //! policy holds no `[secrets]` is refused, whatever runs it; but the
 //! address that `timber init` kept is on GitHub or on the machine that
@@ -53,7 +55,7 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
+use timber_core::{answer_json, default_decides, reading, History, ReadInstallation, Targets};
 use timber_seams::{
     Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
     Source, TargetProfile, Tools, Why, WorkflowPolicy,
@@ -64,8 +66,8 @@ use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{not_given, Broken, Parts, Requires};
 
-/// The branch whose workflow `timber.yml` is, the one that `timber init
-/// actions` takes where it is given none.
+/// The branch that a policy releases from: the one whose workflow `timber.yml`
+/// is, and that `timber init actions` takes where it is given none.
 const MAIN: &str = "main";
 
 #[derive(Debug, Args)]
@@ -185,15 +187,39 @@ type Checked = Result<Vec<CheckedInstallation>, Vec<Refusal>>;
 /// otherwise the exit of the worst of its refusals.
 pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
     let checked = check(at, args.strict_workflows);
+    let warnings = warnings(at);
     let _ = if args.json {
-        render::document(out, &document(&checked))
+        let mut value = document(&checked);
+        render::with_warnings(&mut value, &warnings);
+        render::document(out, &value)
     } else {
-        text(out, &checked)
+        text(out, &checked).and_then(|()| render::warning_lines(out, &warnings))
     };
     match &checked {
         Ok(_) => render::OK,
         Err(refused) => render::worst(refused.iter().map(Refusal::code)),
     }
+}
+
+/// What the checkout that holds `at` is warned of, which refuses nothing: that
+/// the remote's default branch is not [`MAIN`], so a publish of it is refused
+/// after the merge ([`timber_core::version::makes_versions`]). It is no part of
+/// the checkout, and git's copy of the remote can be older than the remote, so
+/// the words say how to read it again. None in a checkout with no policy.
+fn warnings(at: &Path) -> Vec<String> {
+    let main = Branch::new(MAIN);
+    let beside = History::working_tree_of(at)
+        .ok()
+        .filter(|root| root.join(POLICY_FILE).is_file())
+        .and_then(|root| History::default_beside(&root, &main));
+    let warned = beside.map(|(remote, default)| {
+        format!(
+            "Timber makes no version of {main} here. {} That is what this clone last read of \
+             {remote}: git remote set-head {remote} --auto reads it again.",
+            default_decides(&default, &main)
+        )
+    });
+    warned.into_iter().collect()
 }
 
 /// The checkout that holds `at` judged whole: the reading's refusals
@@ -1110,6 +1136,92 @@ jobs:
                 }],
             })
         );
+    }
+
+    // Requirement: timber check warns where the remote's default branch is
+    // another than main
+
+    /// The checkout's `remote`, whose copy names `default` as its default
+    /// branch and holds each of `branches`; nothing answers at its address.
+    fn copied(s: &Scratch, remote: &str, default: Option<&str>, branches: &[&str]) {
+        let repo = git2::Repository::open(s.at()).unwrap();
+        repo.remote(remote, "https://127.0.0.1:1/acme/web").unwrap();
+        let head = git2::Oid::from_str(s.head.as_str()).unwrap();
+        let copy = |name: &str| format!("refs/remotes/{remote}/{name}");
+        for branch in branches {
+            repo.reference(&copy(branch), head, true, "").unwrap();
+        }
+        if let Some(default) = default {
+            repo.reference_symbolic(&copy("HEAD"), &copy(default), true, "")
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_default_branch_that_is_not_main_is_warned_of_and_refuses_nothing() {
+        for remote in ["origin", "upstream"] {
+            let s = Scratch::of("");
+            copied(&s, remote, Some("develop"), &["develop", "main"]);
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            let warning = format!(
+                "Timber makes no version of main here. develop is the remote's default branch, \
+                 so its policy decides. To release from main, make main the remote's default \
+                 branch. That is what this clone last read of {remote}: git remote set-head \
+                 {remote} --auto reads it again."
+            );
+            assert_eq!(
+                printed.lines().last(),
+                Some(format!("warning: {warning}").as_str())
+            );
+            let (code, printed) = check_in(&s.at(), &["check", "--json"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed: Value = serde_json::from_str(&printed).unwrap();
+            assert_eq!(printed["warnings"], json!([warning]));
+            assert_eq!(printed["refusals"], json!([]));
+        }
+    }
+
+    #[test]
+    fn a_default_branch_is_warned_of_beside_a_refusal_whose_exit_stands() {
+        let s = Scratch::of(&live(JENKINS));
+        copied(&s, "origin", Some("develop"), &["develop", "main"]);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert_eq!(printed.lines().count(), 2, "{printed}");
+        assert!(printed.contains("\nwarning: "), "{printed}");
+    }
+
+    #[test]
+    fn a_default_branch_that_is_main_or_not_known_is_not_warned_of() {
+        let silent = |s: &Scratch| {
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            assert!(!printed.contains("warning"), "{printed}");
+            let (_, printed) = check_in(&s.at(), &["check", "--json"]);
+            assert!(!printed.contains("warnings"), "{printed}");
+        };
+        silent(&Scratch::of(""));
+        for (default, branches) in [
+            (Some("main"), &["develop", "main"][..]),
+            (None, &["develop", "main"][..]),
+        ] {
+            let s = Scratch::of("");
+            copied(&s, "origin", default, branches);
+            silent(&s);
+        }
+        // Several remotes and no origin: none of them is the one.
+        let s = Scratch::of("");
+        copied(&s, "one", Some("develop"), &["develop", "main"]);
+        copied(&s, "two", Some("develop"), &["develop", "main"]);
+        silent(&s);
+        // No branch main: nothing is released from it.
+        let s = Scratch::of("");
+        copied(&s, "origin", Some("trunk"), &["trunk"]);
+        let repo = git2::Repository::open(s.at()).unwrap();
+        let mut main = repo.find_branch("main", git2::BranchType::Local).unwrap();
+        main.rename("trunk", true).unwrap();
+        silent(&s);
     }
 
     #[test]
