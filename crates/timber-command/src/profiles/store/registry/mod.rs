@@ -5510,7 +5510,7 @@ mod tests {
     /// The file that those tests put, 10 units long, each unit of a byte of
     /// its own.
     static FILE: LazyLock<Vec<u8>> =
-        LazyLock::new(|| (b'0'..=b'9').flat_map(|unit| [unit; UNIT]).collect());
+        LazyLock::new(|| (b'0'..=b'9').flat_map(|unit| vec![unit; UNIT]).collect());
 
     /// That `stub` holds [`FILE`] as the blob `digest`, saying `of` and none
     /// of its bytes where it does not.
