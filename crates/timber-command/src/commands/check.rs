@@ -916,6 +916,47 @@ jobs:
         assert!(printed.contains("laptop"), "{printed}");
     }
 
+    // Requirement: timber check refuses a preview at a place that every channel
+    // shares
+
+    /// `web`'s `preview`, which follows `follows` with the target `target`,
+    /// where each bolt moves a channel of its own.
+    fn preview(follows: &str, target: &str) -> Scratch {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{target}\n"
+        ))
+    }
+
+    #[test]
+    fn a_preview_of_each_bolt_at_one_place_is_refused_before_it_lands() {
+        const SITE: &str = "cloudflare_workers = { folder = \"site\" }";
+        let (code, printed) = preview("alpha/*", SITE).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        for named in [
+            "web/preview follows alpha/*",
+            "the Worker that the Wrangler configuration in site names",
+            "an adapter whose setting for the place holds {{channel}}",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let (code, printed) = preview("beta", SITE).check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        let (code, printed) = preview("alpha/*", "alchemy = { stage = \"preview\" }").check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in [
+            "the stage preview of the stack web",
+            "write {{channel}} in its stage",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let apart = "alchemy = { stage = \"preview-{{channel}}\" }";
+        let (code, printed) = preview("alpha/*", apart).check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
     // Requirement: timber check passes no policy that would be refused in
     // force
 

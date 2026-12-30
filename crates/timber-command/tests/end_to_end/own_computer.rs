@@ -359,6 +359,70 @@ fn an_apply_by_the_pattern_puts_out_each_open_bolt_and_none_is_no_success() {
     none(apply());
 }
 
+// Requirement: Apply sends no preview to a place that every channel shares
+
+/// `preview` follows `alpha/*` through `cloudflare_workers`, whose Worker the
+/// site's Wrangler configuration names: every bolt's version would go over the
+/// live site, so nothing is run. The same deploy with the channel in the
+/// Worker's name goes out.
+#[test]
+fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let previews = |target: &str| {
+        let text = format!(
+            "{policy}\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.preview]\nchannel = \"alpha/*\"\n{target}\n"
+        );
+        repo.write(POLICY_FILE, &text);
+    };
+    previews("target.cloudflare_workers = { archive = \"site\" }");
+    host.land("feat: the site");
+    host.merged_into("bolt/x", "feat: of the bolt");
+
+    // Every deploy is a run of `bun`, which writes down what it is given.
+    let (programs, ran) = (host.scratch.path().join("bin"), host.scratch.path().join("ran"));
+    fs::create_dir_all(&programs).unwrap();
+    let bun = programs.join("bun");
+    fs::write(&bun, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", ran.display())).unwrap();
+    let marked = Command::new("chmod").arg("+x").arg(&bun).status().unwrap();
+    assert!(marked.success());
+    let path = std::env::var("PATH").unwrap();
+    let apply = |args: &[&str]| {
+        let args = [&["apply", "preview", "--json"], args].concat();
+        let mut command = command(&host.scratch.path(), &repo.path, &args);
+        command.env("PATH", format!("{}:{path}", programs.display()));
+        answered(command)
+    };
+
+    for args in [&["--branch", "bolt/x"][..], &[]] {
+        let (code, json) = apply(args);
+        assert_eq!(code, Some(1), "{json}");
+        for named in ["/preview follows alpha/*", "Worker", "{{channel}}"] {
+            assert!(json.to_string().contains(named), "{named} is not in {json}");
+        }
+        assert!(!ran.exists(), "a deploy ran");
+    }
+
+    previews(&format!(
+        "target.workers = {{ name = \"site-{{{{channel}}}}\", path = \"{}/{{{{channel}}}}\" }}\n\n\
+         [adapters.workers]\n\
+         apply = [[\"bun\", \"x\", \"wrangler\", \"deploy\", \"--name\", \"{{{{name}}}}\"], \
+         [\"sh\", \"deploy.sh\", \"{{{{path}}}}\"]]\n\n\
+         [adapters.workers.settings]\nname = {{}}\npath = {{}}\n\n\
+         [adapters.workers.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{path}}}}\"]]\n\
+         index = \"/index\"\nat = \"/at\"",
+        host.scratch.path().join("previews").display()
+    ));
+    host.land("fix: a Worker for each bolt");
+    let (code, json) = apply(&["--branch", "bolt/x"]);
+    assert_eq!(code, Some(0), "{json}");
+    let ran = fs::read_to_string(&ran).unwrap();
+    assert_eq!(ran, "x wrangler deploy --name site-alpha/x\n");
+}
+
 /// The one channel's answer of `timber follow`, which must be `beta`'s.
 fn beta_of(json: &Value) -> &Value {
     let channels = json["value"]["channels"].as_array().unwrap();
