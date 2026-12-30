@@ -2260,14 +2260,14 @@ pub fn drive_store_alone(
 /// The binding for `command` in the repository at `repository`, from the
 /// bindings file this process's `XDG_CONFIG_HOME` or `HOME` places, the
 /// given layout under its `XDG_DATA_HOME` or `HOME`, and the drive store the
-/// store of the drive the command takes, `drive` its `--drive`
+/// store of the drive the command takes, `drive` the one it names by `by`
 /// ([`command_drive`]), in the state folder its `XDG_STATE_HOME` or `HOME`
 /// places; absent naming both variables where neither is set. Outside a CI
 /// job it says on standard error which drive that is and what gave it, and a
 /// command that records is refused where it would begin the repository's
 /// history again beside the one in `local`
 /// ([`taken::begins_no_second_history`]).
-pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<Binding> {
+pub fn load(repository: &Path, command: For, drive: Option<&str>, by: &str) -> SeamResult<Binding> {
     let home = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from);
@@ -2282,7 +2282,7 @@ pub fn load(repository: &Path, command: For, drive: Option<&str>) -> SeamResult<
     let place = DriveStorePlace::of(&file, home.as_deref())?;
     let taken = command_drive(repository, drive)?;
     if place.job.is_none() {
-        eprintln!("{}", taken.line());
+        eprintln!("{}", taken.line_naming(by));
         if command.adds_to_a_history() && taken.may_split(&place.state) {
             if let Some(repository) = remote_repository(&file, home.as_deref(), repository)? {
                 taken::begins_no_second_history(

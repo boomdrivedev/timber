@@ -206,6 +206,21 @@ impl Command {
         }
     }
 
+    /// What names the drive of [`Command::drive`]: `--drive`, or the file of
+    /// `--params` where the command was given one.
+    fn drive_named_by(&self) -> &'static str {
+        let params = match self {
+            Command::Publish(args) => &args.params,
+            Command::Apply(args) => &args.params,
+            _ => &None,
+        };
+        if params.is_some() {
+            "the file of --params"
+        } else {
+            "--drive"
+        }
+    }
+
     /// The binding the command is made in the repository at `at`, from
     /// the host's bindings file, its drive store the store of the drive it
     /// takes ([`bindings::command_drive`]): none for serve, which
@@ -287,7 +302,7 @@ impl Command {
                 "binding, since ledger reads the trust domain's ledger itself and no repository",
             )),
         };
-        bindings::load(at, command, drive)
+        bindings::load(at, command, drive, self.drive_named_by())
     }
 }
 

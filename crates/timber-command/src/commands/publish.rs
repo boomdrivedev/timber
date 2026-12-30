@@ -1517,7 +1517,8 @@ mod tests {
     }
 
     /// The file's drive is the one whose store is opened, whatever drive the
-    /// environment names.
+    /// environment names and whichever keeps the repository, and the line that
+    /// says which drive it is names the file.
     #[test]
     fn params_name_the_drive_over_the_environments() {
         let host = following(&[]);
@@ -1525,10 +1526,40 @@ mod tests {
         let mut cli = parsed(&["publish", "--params", &file]).unwrap();
         cli.take_params(&host.repo).unwrap();
         assert_eq!(cli.command.drive(), Some("d1"));
-        let opened = crate::profiles::run::under_env(&[("TIMBER_DRIVE", "d2")], || {
-            open::command_drive(cli.command.drive())
-        });
-        assert_eq!(opened.unwrap().as_str(), "d1");
+        let config = host.root().join("config");
+        std::fs::create_dir_all(config.join("flume")).unwrap();
+        let kept = "format = \"weir-host-drives/1\"\ndefault_drive = \"d3\"\n\n\
+                    [[drives]]\nid = \"d1\"\n\n[[drives]]\nid = \"d3\"\n";
+        std::fs::write(config.join("flume/host.toml"), kept).unwrap();
+        let config = config.display().to_string();
+        for variable in ["d2", ""] {
+            let set = [("TIMBER_DRIVE", variable), ("XDG_CONFIG_HOME", &config)];
+            let taken = crate::profiles::run::under_env(&set, || {
+                crate::bindings::command_drive(&host.repo, cli.command.drive())
+            })
+            .unwrap();
+            assert_eq!(taken.id.as_str(), "d1");
+            assert_eq!(
+                taken.line_naming(cli.command.drive_named_by()),
+                "drive d1, which the file of --params names"
+            );
+        }
+        let typed = parsed(&["publish", "--drive", "d1"]).unwrap();
+        assert_eq!(typed.command.drive_named_by(), "--drive");
+    }
+
+    /// A launch's publish that can't know the newest landing says so and
+    /// publishes nothing, as one with its arguments typed.
+    #[test]
+    fn params_of_a_branch_whose_newest_landing_is_not_known_publish_nothing() {
+        let host = following(&[]);
+        let file = params_file(&host, r#"{"drive": "d1", "branch": "main"}"#);
+        let (code, printed) = host.run_reading_no_remote(&["publish", "--params", &file]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for words in ["[landing]", "a newer one at origin", "drive d1"] {
+            assert!(printed.contains(words), "{words} is not in {printed}");
+        }
+        nothing_recorded(&host.fakes.drive_store);
     }
 
     #[test]

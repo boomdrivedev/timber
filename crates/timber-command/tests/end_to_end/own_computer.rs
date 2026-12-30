@@ -293,6 +293,23 @@ fn a_repository_that_a_drive_keeps_is_published_there_and_not_in_local() {
     assert!(!host.holds_a_store_of("local"));
 }
 
+/// The file of a launch stands in the place of `--drive`, so its drive wins
+/// over the one that keeps the repository, and the answer names it.
+#[test]
+fn a_launchs_file_names_its_drive_over_the_one_that_keeps_the_repository() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.keeps_the_repository_in_d1();
+    host.land("feat: the site");
+    let file = host.scratch.path().join("release.json");
+    fs::write(&file, r#"{"drive": "d2", "branch": "main"}"#).unwrap();
+    let (code, json) = host.timber(&["publish", "--params", file.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d2", "{json}");
+    assert!(host.holds_a_store_of("d2"));
+    assert!(!host.holds_a_store_of("d1"));
+}
+
 #[test]
 fn a_history_in_local_is_not_begun_again_in_the_drive_that_keeps_the_repository() {
     let host = Host::new();

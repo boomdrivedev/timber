@@ -23,6 +23,7 @@ use weir_kinds::weir_engine::{Guard, State, Test, Transition};
 use weir_kinds::{read_package_dir, Identity, PackageKind};
 
 use crate::own_computer::{command, Host, LAPTOP, STUDIO};
+use crate::scratch::{build_outputs, moon_workspace, Task, POLICY_FILE};
 use crate::terminal::Terminal;
 
 /// A kind as this version of it is: its identity, its one stage, the words that
@@ -266,6 +267,31 @@ fn staging(folder: &Path) -> String {
     )
 }
 
+/// `policy` with the components `site` and `docs` in place of its one, the
+/// first put live at `live` and the second at `staging`, each in the folder of
+/// its installation's name in `root`.
+fn two_components(policy: &str, root: &Path) -> String {
+    let start = policy.find("[signers.").unwrap();
+    let end = policy.find("[installations.").unwrap();
+    let mut text = String::new();
+    for name in ["site", "docs"] {
+        text += &format!(
+            "[[component]]\nname = \"{name}\"\noutputs = [\"{name}.txt\"]\n\
+             paths = [\"{name}/**\"]\nprefix = \"{name}-v\"\n\
+             projections = {{ \"{name}.txt\" = \"file\" }}\n\n"
+        );
+    }
+    text += &policy[start..end];
+    for (name, installation) in [("site", "live"), ("docs", "staging")] {
+        text += &format!(
+            "[installations.{name}.{installation}]\nchannel = \"beta\"\n\n\
+             [installations.{name}.{installation}.target.folder]\npath = \"{}\"\n\n",
+            root.join(installation).display()
+        );
+    }
+    text + &build_outputs(&[("site.txt", "site:build"), ("docs.txt", "docs:build")])
+}
+
 /// `own_computer`'s computer, on which flume runs places.
 struct Places {
     host: Host,
@@ -285,6 +311,26 @@ impl Places {
         Places {
             host,
             staging: staging_at,
+        }
+    }
+
+    /// The computer with a first landing of two components, `site` and `docs`.
+    fn of_two_components() -> Places {
+        let host = Host::new();
+        host.signs_as(STUDIO);
+        let root = host.scratch.path();
+        let repo = &host.scratch.repo;
+        let tasks = ["site", "docs"].map(|name| {
+            let file = format!("{name}.txt");
+            Task::new(name, "build", &file, true, 0)
+        });
+        moon_workspace(repo, &tasks);
+        let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+        repo.write(POLICY_FILE, &two_components(&policy, &root));
+        host.land("feat: the site and its docs");
+        Places {
+            staging: root.join("staging"),
+            host,
         }
     }
 
@@ -321,11 +367,17 @@ impl Places {
         self.launch(name, &PUBLISH, &params)
     }
 
-    /// `installation` put live by a launch of `timber/apply@1`.
+    /// `installation` of the policy's one component put live by a launch of
+    /// `timber/apply@1`.
     fn applies(&self, name: &str, installation: &str) -> (Option<i32>, String) {
+        self.applies_of(name, COMPONENT, installation)
+    }
+
+    /// `installation` of `component` put live by a launch of `timber/apply@1`.
+    fn applies_of(&self, name: &str, component: &str, installation: &str) -> (Option<i32>, String) {
         let params = json!({
             "drive": DRIVE,
-            "component": COMPONENT,
+            "component": component,
             "installation": installation,
             "start": format!("start-of-{name}"),
         });
@@ -393,8 +445,56 @@ fn kinds_publish_a_landing_into_the_files_drive_and_then_change_nothing() {
     );
 }
 
-// Requirement: The apply kind puts one installation live and asks nobody
+/// A landing that names no remote can't know the newest one: the run ends as
+/// failed, its output holding why.
+#[test]
+fn kinds_publish_nothing_where_the_newest_landing_is_not_known() {
+    let places = Places::new();
+    let file = places.host.scratch.path().join("config/timber/config.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let bound = "branch = { remote = \"origin\" }";
+    assert!(text.contains(bound), "{text}");
+    fs::write(&file, text.replace(bound, "branch = {}")).unwrap();
+    places
+        .host
+        .scratch
+        .repo
+        .git(&["config", "branch.main.remote", "origin"]);
+    let (code, shown) = places.publishes("unknown");
+    assert_eq!(code, Some(1), "{shown}");
+    for words in ["names no remote", "remote = \"origin\""] {
+        assert!(shown.contains(words), "no {words} in {shown}");
+    }
+    assert_eq!(places.versions(), Vec::<String>::new());
+}
+
 // Requirement: A kind names nothing of a computer or a repository
+
+#[test]
+fn kinds_apply_two_components_by_one_package_and_words_that_differ_in_the_path() {
+    let places = Places::of_two_components();
+    let (code, shown) = places.publishes("publish");
+    assert_eq!(code, Some(0), "{shown}");
+    let root = places.host.scratch.path();
+    for (component, installation) in [("site", "live"), ("docs", "staging")] {
+        let place = format!("{component}-{installation}");
+        let (code, shown) = places.applies_of(&place, component, installation);
+        assert_eq!(code, Some(0), "{shown}");
+        let live = root.join(installation);
+        let [file] = entries(&live).try_into().unwrap();
+        let held = fs::read_to_string(live.join(file)).unwrap();
+        assert_eq!(held, format!("{component}:build"));
+    }
+    let [site, docs] = ["site-live", "docs-staging"].map(|place| {
+        let file = root.join(format!("{place}.json"));
+        let mut words = APPLY.filled(&file);
+        assert_eq!(words.pop(), Some(file.display().to_string()));
+        words
+    });
+    assert_eq!(site, docs);
+}
+
+// Requirement: The apply kind puts one installation live and asks nobody
 
 #[test]
 fn kinds_apply_two_installations_and_hand_neither_a_version_twice() {
