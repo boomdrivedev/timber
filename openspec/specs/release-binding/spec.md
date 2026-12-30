@@ -203,7 +203,7 @@ checkout or the bindings file is the cause, it SHALL say what to change there.
 #### Scenario: A landing that reads no remote
 
 - **WHEN** `[landing]` names no remote, git names `origin` for `main`, and `timber publish` runs
-- **THEN** it is refused naming `[landing]` and the `remote` line to write, and nothing is published
+- **THEN** it is refused naming `[landing]` and the `remote` line to write, and nothing is published; and where the repository has no remote at all, that does not refuse it
 
 ### Requirement: A second start undoes no person's move
 

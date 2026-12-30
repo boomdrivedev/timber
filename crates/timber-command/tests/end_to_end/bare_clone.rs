@@ -296,3 +296,22 @@ fn bare_clone_follows_and_promotes_by_the_policy_that_another_clone_landed() {
     assert_eq!(code, Some(1), "{json}");
     assert_eq!(json["error"]["kind"], "refused", "{json}");
 }
+
+// Requirement: A repository with no remote is published for a trial
+
+/// The command lets it through and the drive's store does not: every event
+/// names its repository by the landing's remote, so nothing is made.
+#[test]
+fn repository_with_no_remote_is_stopped_by_the_drives_store_and_makes_nothing() {
+    let host = computer();
+    names_no_remote(&host);
+    let repo = &host.scratch.repo;
+    repo.git(&["remote", "remove", "origin"]);
+    let args = ["publish", "--json"];
+    let (code, json) = answered(command(&host.scratch.path(), &repo.path, &args));
+    assert_eq!(code, Some(3), "{json}");
+    let error = &json["publish"]["error"];
+    assert_eq!(error["source"]["seam"], "drive_store", "{json}");
+    assert!(error.to_string().contains("landing's remote"), "{json}");
+    assert_eq!(repo.git(&["tag", "--list"]).trim(), "");
+}

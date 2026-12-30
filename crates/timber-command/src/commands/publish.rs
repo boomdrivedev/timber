@@ -30,8 +30,9 @@
 //!
 //! A version's tag is claimed at the remote that the landing reads, and at the
 //! one that git names for the branch only where the landing reads none. Where
-//! neither names one, the publish is refused before anything is made
-//! ([`has_a_shared_history`]).
+//! neither names one and the repository has a remote, the publish is refused
+//! before anything is made. A repository with no remote at all is published for
+//! a trial, and the answer says that the tag stays in this clone ([`tag_stays`]).
 //!
 //! `--params` gives the drive and the branch from a file, as a kind's launch
 //! carries them ([`params`]).
@@ -130,19 +131,15 @@ pub fn run(
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     let Some(revision) = &args.revision else {
-        let answer = release_of(args, binding, at);
-        let warnings = render::warnings_of(binding);
+        let (answer, said) = release_of(args, binding, at);
+        let warnings = [said, render::warnings_of(binding)].concat();
         let _ = released(out, args.json, &answer, drive, &warnings);
         return released_exit(&answer);
     };
-    let answer = ask(args, revision, binding, at);
-    let _ = rendered(
-        out,
-        args.json,
-        &answer,
-        drive,
-        &render::warnings_of(binding),
-    );
+    let mut said = Vec::new();
+    let answer = ask(args, revision, binding, at, &mut said);
+    let warnings = [said, render::warnings_of(binding)].concat();
+    let _ = rendered(out, args.json, &answer, drive, &warnings);
     exit(&answer)
 }
 
@@ -235,7 +232,8 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
 /// the one component where it names one, the host's signer and the working tree
 /// that cache entries are rendered into. A checkout with no working tree is
 /// answered before anything is asked, and a publish that a build in AWS makes,
-/// or that has no remote for its tag, is refused before the signer is asked for.
+/// or whose tag has a remote that nothing names, is refused before the signer is
+/// asked for.
 struct Over<'a> {
     binding: &'a Binding,
     history: History,
@@ -243,6 +241,8 @@ struct Over<'a> {
     component: Option<ComponentName>,
     signer: SignerId,
     tree: String,
+    /// Whether the repository has no remote.
+    alone: bool,
 }
 
 impl<'a> Over<'a> {
@@ -260,7 +260,7 @@ impl<'a> Over<'a> {
             )
         })?;
         in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
-        has_a_shared_history(&history, &branch)?;
+        let alone = tag_stays(&history, &branch)?;
         let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = tree.display().to_string();
         Ok(Over {
@@ -270,7 +270,15 @@ impl<'a> Over<'a> {
             component: args.component.as_ref().map(ComponentName::new),
             signer,
             tree,
+            alone,
         })
+    }
+
+    /// The line that says that each version's tag stays in this clone, where
+    /// it does.
+    fn said(&self) -> Vec<String> {
+        let line = "this repository has no remote, so the tag of each version stays in this clone";
+        self.alone.then(|| line.to_string()).into_iter().collect()
     }
 }
 
@@ -305,14 +313,20 @@ impl Caller for Over<'_> {
     }
 }
 
-/// Refused where neither the landing nor git names a remote for `branch`: a
-/// version's tag is claimed in the history that every publisher shares before
-/// anything is packed, and here it would stand in this clone alone, so another
-/// clone would make the same version again
+/// Whether each version's tag stays in this clone, since the repository has no
+/// remote: a version of it may be published for a trial
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+/// Refused where the repository has a remote that neither the landing nor git
+/// names for `branch`: a version's tag is claimed in the history that every
+/// publisher shares before anything is packed, and here it would stand in this
+/// clone alone, so another clone would make the same version again
 /// (the-version-is-derived-and-claimed-before-anything-is-packed).
-fn has_a_shared_history(history: &History, branch: &Branch) -> SeamResult<()> {
+fn tag_stays(history: &History, branch: &Branch) -> SeamResult<bool> {
     if history.remote(branch)?.is_some() {
-        return Ok(());
+        return Ok(false);
+    }
+    if !history.has_a_remote()? {
+        return Ok(true);
     }
     Err(SeamError::refused(
         &Source::new(Seam::Landing, BOUND),
@@ -349,8 +363,12 @@ fn knows_the_newest(binding: &Binding, history: &History, branch: &Branch) -> Se
 }
 
 /// The publish of the branch's newest merged commit, and then the policy's
-/// moves.
-fn release_of(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> Released {
+/// moves, with what it says beside them ([`Over::said`]).
+fn release_of(
+    args: &PublishArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+) -> (Released, Vec<String>) {
     let asked = Over::of(args, binding, at).and_then(|over| {
         knows_the_newest(over.binding, &over.history, &over.branch)?;
         Ok((over, fresh_mark()?))
@@ -358,10 +376,11 @@ fn release_of(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> R
     let (over, fresh_mark) = match asked {
         Ok(asked) => asked,
         Err(not) => {
-            return Released {
+            let refused = Released {
                 publish: Err(not),
                 follow: Vec::new(),
-            }
+            };
+            return (refused, Vec::new());
         }
     };
     let ask = ReleaseAsk {
@@ -374,7 +393,12 @@ fn release_of(args: &PublishArgs, binding: &SeamResult<Binding>, at: &Path) -> R
         store: over.binding.store.clone(),
         tree: over.tree.clone(),
     };
-    release::run(&over.binding.seams, &over.history, &ask, &over)
+    let released = release::run(&over.binding.seams, &over.history, &ask, &over);
+    let said = match &released.publish {
+        Ok(_) => over.said(),
+        Err(_) => Vec::new(),
+    };
+    (released, said)
 }
 
 fn ask(
@@ -382,6 +406,7 @@ fn ask(
     revision: &str,
     binding: &SeamResult<Binding>,
     at: &Path,
+    said: &mut Vec<String>,
 ) -> SeamResult<Publish> {
     let over = Over::of(args, binding, at)?;
     let revision = over.history.resolve(revision)?;
@@ -398,7 +423,9 @@ fn ask(
         tree: over.tree.clone(),
         at: now(),
     };
-    publish(&over.binding.seams, &over.history, &ask)
+    let published = publish(&over.binding.seams, &over.history, &ask)?;
+    said.extend(over.said());
+    Ok(published)
 }
 
 /// Digits of the system's random source, which the mark of a component
@@ -1533,6 +1560,32 @@ mod tests {
         let (code, printed) = host.run(&["publish"]);
         assert_eq!(code, render::OK, "{printed}");
         assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
+    }
+
+    /// A repository with no remote at all has no other clone to tell, so its
+    /// version is made for a trial and the answer says where the tag stays.
+    #[test]
+    fn branch_of_a_repository_with_no_remote_is_published_and_says_that_its_tag_stays() {
+        const LINE: &str =
+            "this repository has no remote, so the tag of each version stays in this clone";
+        for args in [&["publish"][..], &["publish", "HEAD"]] {
+            let host = following(&[]);
+            let own = git2::Repository::open(&host.repo).unwrap();
+            own.remote_delete("origin").unwrap();
+            let (code, printed) = host.run_reading_no_remote(args);
+            assert_eq!(code, render::OK, "{args:?}: {printed}");
+            assert_eq!(printed.matches(LINE).count(), 1, "{args:?}: {printed}");
+            let names = own.tag_names(None).unwrap();
+            assert_eq!(names.len(), 1, "{args:?}");
+            assert!(tags_at_the_shared_history(&host).is_empty());
+
+            let (code, printed) = host.run_reading_no_remote(&[args, &["--json"]].concat());
+            assert_eq!(code, render::OK, "{args:?}: {printed}");
+            assert_eq!(document(&printed)["warnings"], serde_json::json!([LINE]));
+        }
+        let host = following(&[]);
+        let (_, printed) = host.run(&["publish"]);
+        assert!(!printed.contains("stays in this clone"), "{printed}");
     }
 
     /// The landing's remote counts over the one that git names for the branch.

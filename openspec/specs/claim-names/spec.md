@@ -219,7 +219,7 @@ member SHALL be read as naming nothing, never as saying that there is none.
 
 #### Scenario: A trial on a computer
 
-- **WHEN** the core publishes a version of a repository with no remote
+- **WHEN** a version of a repository with no remote is published
 - **THEN** it is published, and its build record's `source` has the commit, no `uri` and the annotation `repository` null
 
 ### Requirement: A fetch says that it has no repository

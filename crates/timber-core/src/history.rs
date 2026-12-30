@@ -595,6 +595,16 @@ impl History {
         }
     }
 
+    /// Whether the repository has any remote. One with none shares its history
+    /// with no other clone that it knows of.
+    pub fn has_a_remote(&self) -> SeamResult<bool> {
+        let remotes = self
+            .git
+            .remotes()
+            .map_err(|e| SeamError::unreadable(&local(), "the repository's remotes", words(&e)))?;
+        Ok(!remotes.is_empty())
+    }
+
     /// The address `remote.<remote>.url` names in the repository's git
     /// configuration, as written, no `insteadOf` applied: the first where it
     /// names several, which is the one that git fetches from, an empty one
