@@ -20,7 +20,103 @@ impl ::std::convert::From<::std::string::String> for Access {
         Self(value)
     }
 }
-///An apply of an installation was started by timber's rule of when, by the cloud or by timber's command line: the index it converges the installation on, its try and when the try's wait ends, its id, the start that it replaces, and the member's ask where it carries one.
+///A run of an installation's apply ended under the start that it names, with timber's answer. An end counts only for the run whose begin counts, and only before that start lapsed. A converged run pushes its report, `v1.Reported`, and its end together, the report first. A refused one pushes its `v1.Refused` too, beside its end. An event whose installation is another than its start's counts for nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ApplyFinished")]
+pub struct ApplyFinished {
+    ///timber's answer, by the tag `type`: `converged`, the installation runs the index; `refused`, its apply was refused; `unreadable`, a source could not be read; or `absent`, a source lacks what the apply needs.
+    pub answer: ApplyFinishedAnswer,
+    ///When the run ended.
+    pub at: ::std::string::String,
+    pub component: Component,
+    pub installation: Installation,
+    pub repository: Repository,
+    ///The run, by its id, as its begin has it.
+    pub run: Run,
+    ///The start that the run ran, by its id: the one start that this end ends.
+    pub start: Start,
+}
+///timber's answer, by the tag `type`: `converged`, the installation runs the index; `refused`, its apply was refused; `unreadable`, a source could not be read; or `absent`, a source lacks what the apply needs.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "type")]
+pub enum ApplyFinishedAnswer {
+    #[serde(rename = "converged")]
+    Converged {
+        ///The digest of the index that the run put there.
+        index: Digest,
+    },
+    #[serde(rename = "refused")]
+    Refused {
+        ///The source that refused.
+        source: Source,
+        ///That source's own words, verbatim.
+        words: ::std::string::String,
+    },
+    #[serde(rename = "unreadable")]
+    Unreadable {
+        ///The source that could not be read.
+        source: Source,
+        ///That source's own words, verbatim.
+        words: ::std::string::String,
+    },
+    #[serde(rename = "absent")]
+    Absent {
+        ///The source that lacks it.
+        source: Source,
+        ///That source's own words, verbatim.
+        words: ::std::string::String,
+    },
+}
+///A run of an installation's apply began, before it changed anything, under the start that it names. By `run` the run finds its own begin in the store's order, and applies only where that one counts. A begin counts where its start counts and is out, and no other run holds a start of the installation, or, where it follows a pattern, of the installation and the start's channel. So of two runs under one start the first counts, and the other changes nothing and writes no end. An event whose installation is another than its start's counts for nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ApplyJobStarted")]
+pub struct ApplyJobStarted {
+    ///When the run began, before it changed anything.
+    pub at: ::std::string::String,
+    pub component: Component,
+    pub installation: Installation,
+    pub repository: Repository,
+    ///The run, by the id that it makes.
+    pub run: Run,
+    ///The start that the run runs, by its id.
+    pub start: Start,
+}
+///A person asked to try an installation's apply again. The store takes an ask that names a member from that member alone. It counts only where its start is the newest that counts of the installation, or, where it follows a pattern, of the installation and the start's channel, and lapsed or ended, whatever its answer was. So a person can also put back a version that somebody changed by hand at its target. A second ask for the same start counts for nothing. It isn't signed: it moves no channel, and timber checks the version's approval again at the run that it leads to. An event whose installation is another than its start's counts for nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ApplyRetryRequested")]
+pub struct ApplyRetryRequested {
+    ///When they asked.
+    pub at: ::std::string::String,
+    pub component: Component,
+    ///The ask's id, which the new start's `asked` names: a UUID version 7, hyphenated and in lower case, which the ask's writer makes before it pushes.
+    pub id: ::std::string::String,
+    pub installation: Installation,
+    ///The member who asked, by their id, or null where they asked at a computer with `timber apply --again`.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub member: ::std::option::Option<::std::string::String>,
+    pub repository: Repository,
+    ///The start to try again, by its id.
+    pub start: Start,
+}
+///An apply of an installation was started by timber's rule of when, by the cloud or by timber's command line: the index it converges the installation on, its try and when the try's wait ends, its id, the start that it replaces, and a person's ask where it carries one.
 #[derive(
     ::livestore_schema::Event,
     ::serde::Deserialize,
@@ -30,7 +126,7 @@ impl ::std::convert::From<::std::string::String> for Access {
 )]
 #[event(name = "v1.ApplyStarted")]
 pub struct ApplyStarted {
-    ///The member's ask to try again that this start carries, by its id, or null where it carries none: a UUID version 7, hyphenated and in lower case.
+    ///A person's ask to try again that this start carries, by its id, or null where it carries none: a UUID version 7, hyphenated and in lower case.
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub asked: ::std::option::Option<::std::string::String>,
     ///When the start was made.
@@ -49,7 +145,7 @@ pub struct ApplyStarted {
     #[serde(deserialize_with = "::std::option::Option::deserialize")]
     pub replaces: ::std::option::Option<::std::string::String>,
     pub repository: Repository,
-    ///The start's try: 1 for a first start and the first after a report of the installation, and one more than the installation's last start otherwise.
+    ///The start's try: 1 for the first start on a move, a new fact or an ask, and one more than the start that it follows where that one lapsed or ended unreadable.
     #[serde(rename = "try")]
     pub try_: i64,
     ///When the try's wait ends.
@@ -62,6 +158,27 @@ pub enum ApplyStartedBy {
     Cloud,
     #[serde(rename = "command-line")]
     CommandLine,
+}
+///A start lapsed: no run began by the end of its wait, or its run had not ended one hour after the store's object took the run's begin. The cloud's object writes it by its own clock, and nobody else on a drive with a cloud. With no cloud, the computer does. It counts only while its start is out. An event whose installation is another than its start's counts for nothing.
+#[derive(
+    ::livestore_schema::Event,
+    ::serde::Deserialize,
+    ::serde::Serialize,
+    Clone,
+    Debug
+)]
+#[event(name = "v1.ApplyTimedOut")]
+pub struct ApplyTimedOut {
+    ///When the start lapsed, by the clock of the one that writes it.
+    pub at: ::std::string::String,
+    pub component: Component,
+    pub installation: Installation,
+    pub repository: Repository,
+    ///The run whose begin counts, by its id, or null where none began. It is a run's id, as `run` is written.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub run: ::std::option::Option<::std::string::String>,
+    ///The start that lapsed, by its id.
+    pub start: Start,
 }
 ///Bytes as base64, as RFC 4648 writes it, with its padding.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -744,6 +861,26 @@ impl ::std::convert::From<::std::string::String> for Revision {
         Self(value)
     }
 }
+///A run of an installation's apply, by its id: a UUID version 7, hyphenated and in lower case, which the run makes before it pushes its begin.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(transparent)]
+pub struct Run(pub ::std::string::String);
+impl ::std::ops::Deref for Run {
+    type Target = ::std::string::String;
+    fn deref(&self) -> &::std::string::String {
+        &self.0
+    }
+}
+impl ::std::convert::From<Run> for ::std::string::String {
+    fn from(value: Run) -> Self {
+        value.0
+    }
+}
+impl ::std::convert::From<::std::string::String> for Run {
+    fn from(value: ::std::string::String) -> Self {
+        Self(value)
+    }
+}
 ///timber on a host carried one signed run of checks into this store, unchanged, so that timber's CI jobs read it here and check its signature with no other store: the repository, the commit that the run ran on, and the run's envelope whole, as its signer wrote it, with the envelope's digest. The run is an in-toto Test Result, and the checks that ran, their outcomes, the system and the signer stand inside the envelope alone, since nobody signed a copy beside it. timber carries a run that passed and one that failed, and the event says neither.
 #[derive(
     ::livestore_schema::Event,
@@ -942,6 +1079,40 @@ impl ::std::convert::From<::std::string::String> for Version {
 impl ::livestore_schema::SchemaType for Access {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for ApplyFinishedAnswer {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("converged")),
+                ("index", <Digest as ::livestore_schema::SchemaType>::schema()),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("refused")),
+                ("source", <Source as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "words",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("unreadable")),
+                ("source", <Source as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "words",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("absent")),
+                ("source", <Source as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "words",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+        ])
     }
 }
 impl ::livestore_schema::SchemaType for ApplyStartedBy {
@@ -1385,6 +1556,11 @@ impl ::livestore_schema::SchemaType for Revision {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
     }
 }
+impl ::livestore_schema::SchemaType for Run {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
 impl ::livestore_schema::SchemaType for Signers {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::vec::Vec<
@@ -1450,12 +1626,28 @@ impl ::livestore_schema::SchemaType for Version {
 pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
     number: 1,
     shared: ::std::option::Option::Some(
-        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What timber's events share: the repository each names, a component, a version, a commit as git names it and one by its full id, a digest, a channel, an installation, a required claim's signers, a soak's time, a team that approves, the longest access that an approver's yes may grant, a signed record's envelope, the source that answered, a signed policy offered by its id, a start by its id, the bytes of a statement as base64, and a member's armored `sshsig`.\",\n  \"$defs\": {\n    \"repository\": {\n      \"description\": \"The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[^/A-Z]+/[^/A-Z]+$\"\n    },\n    \"component\": {\n      \"description\": \"The component a version belongs to: the one its repository declares, or `repository` for a repository's one undeclared component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"A version of a component, as timber derived it from the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"A commit, as git names it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"commit\": {\n      \"description\": \"A commit, by its full id: 40 or 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"digest\": {\n      \"description\": \"A digest, `sha256:` and 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"channel\": {\n      \"description\": \"A channel, by its name under its component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"installation\": {\n      \"description\": \"An installation, by the name its policy declares.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"signers\": {\n      \"description\": \"The signers that may make the claim, by the names the policy gives them; empty where none may.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"minLength\": 1\n      }\n    },\n    \"soak_time\": {\n      \"description\": \"A soak's time, as the policy writes `soak_time`: a whole number from 1 and `s`, `m`, `h`, `d` or `w`, for seconds, minutes, hours, days or weeks, the time its installation runs the version, or a later one, with no failed apply and no move back.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[1-9][0-9]*[smhdw]$\"\n    },\n    \"team\": {\n      \"description\": \"A team of the account, written `@<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^@[^@\\\\s]+$\"\n    },\n    \"access\": {\n      \"description\": \"The longest temporary access that an approver's yes may grant: a whole number from 1 and `s`, `m` or `h`, for seconds, minutes or hours. The policy file's reader refuses more than one hour, and so does the drive.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[1-9][0-9]*[smh]$\"\n    },\n    \"envelope\": {\n      \"description\": \"A signed record's envelope whole, as signed: the base64 of the bytes of a DSSE envelope's JSON, whose SHA-256 is its digest. Each signature in it carries `sig` and timber's `signer`, with `keyid` where a key signed, and with timber's `material` where Sigstore's verification material proves the signature. A key's envelope and a workflow's have this one form.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"source\": {\n      \"description\": \"The seam and the profile bound to it that answered, or the history, the trust domain or the host where no seam did.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"seam\", \"profile\"],\n      \"properties\": {\n        \"seam\": {\n          \"description\": \"The seam, among them `drive_store`, the drive's store of timber's events; or `domain`, the trust domain, `history` or `host`.\",\n          \"type\": \"string\",\n          \"enum\": [\n            \"store\",\n            \"build\",\n            \"landing\",\n            \"signer\",\n            \"policy\",\n            \"projection\",\n            \"target\",\n            \"drive_store\",\n            \"domain\",\n            \"history\",\n            \"host\"\n          ]\n        },\n        \"profile\": {\n          \"description\": \"The profile bound to the seam, in the words its source names it by.\",\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"offer\": {\n      \"description\": \"A signed policy offered, by its id: a UUID version 7, hyphenated and in lower case, which the page or timber's command line makes when it offers the signature.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"start\": {\n      \"description\": \"A start of an installation's apply, by its id: a UUID version 7, hyphenated and in lower case, which the start's writer makes before it pushes.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"base64\": {\n      \"description\": \"Bytes as base64, as RFC 4648 writes it, with its padding.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"sshsig\": {\n      \"description\": \"A member's signature: an armored `sshsig`, as `ssh-keygen -Y sign` writes it, each line of base64 at most 76 characters, at most 4,096 characters in all.\",\n      \"type\": \"string\",\n      \"maxLength\": 4096,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n(?:[A-Za-z0-9+/=]{1,76}\\n)+-----END SSH SIGNATURE-----\\n?$\"\n    }\n  }\n}\n",
+        "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$comment\": \"What timber's events share: the repository each names, a component, a version, a commit as git names it and one by its full id, a digest, a channel, an installation, a required claim's signers, a soak's time, a team that approves, the longest access that an approver's yes may grant, a signed record's envelope, the source that answered, a signed policy offered by its id, a start by its id, a run by its id, the bytes of a statement as base64, and a member's armored `sshsig`.\",\n  \"$defs\": {\n    \"repository\": {\n      \"description\": \"The repository, as timber names it: the owner and the name of its landing's remote, lowercased, `<owner>/<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[^/A-Z]+/[^/A-Z]+$\"\n    },\n    \"component\": {\n      \"description\": \"The component a version belongs to: the one its repository declares, or `repository` for a repository's one undeclared component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"version\": {\n      \"description\": \"A version of a component, as timber derived it from the history.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"revision\": {\n      \"description\": \"A commit, as git names it.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"commit\": {\n      \"description\": \"A commit, by its full id: 40 or 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^([0-9a-f]{40}|[0-9a-f]{64})$\"\n    },\n    \"digest\": {\n      \"description\": \"A digest, `sha256:` and 64 lowercase hexadecimal digits.\",\n      \"type\": \"string\",\n      \"pattern\": \"^sha256:[0-9a-f]{64}$\"\n    },\n    \"channel\": {\n      \"description\": \"A channel, by its name under its component.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"installation\": {\n      \"description\": \"An installation, by the name its policy declares.\",\n      \"type\": \"string\",\n      \"minLength\": 1\n    },\n    \"signers\": {\n      \"description\": \"The signers that may make the claim, by the names the policy gives them; empty where none may.\",\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"minLength\": 1\n      }\n    },\n    \"soak_time\": {\n      \"description\": \"A soak's time, as the policy writes `soak_time`: a whole number from 1 and `s`, `m`, `h`, `d` or `w`, for seconds, minutes, hours, days or weeks, the time its installation runs the version, or a later one, with no failed apply and no move back.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[1-9][0-9]*[smhdw]$\"\n    },\n    \"team\": {\n      \"description\": \"A team of the account, written `@<name>`.\",\n      \"type\": \"string\",\n      \"pattern\": \"^@[^@\\\\s]+$\"\n    },\n    \"access\": {\n      \"description\": \"The longest temporary access that an approver's yes may grant: a whole number from 1 and `s`, `m` or `h`, for seconds, minutes or hours. The policy file's reader refuses more than one hour, and so does the drive.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[1-9][0-9]*[smh]$\"\n    },\n    \"envelope\": {\n      \"description\": \"A signed record's envelope whole, as signed: the base64 of the bytes of a DSSE envelope's JSON, whose SHA-256 is its digest. Each signature in it carries `sig` and timber's `signer`, with `keyid` where a key signed, and with timber's `material` where Sigstore's verification material proves the signature. A key's envelope and a workflow's have this one form.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"source\": {\n      \"description\": \"The seam and the profile bound to it that answered, or the history, the trust domain or the host where no seam did.\",\n      \"type\": \"object\",\n      \"additionalProperties\": false,\n      \"required\": [\"seam\", \"profile\"],\n      \"properties\": {\n        \"seam\": {\n          \"description\": \"The seam, among them `drive_store`, the drive's store of timber's events; or `domain`, the trust domain, `history` or `host`.\",\n          \"type\": \"string\",\n          \"enum\": [\n            \"store\",\n            \"build\",\n            \"landing\",\n            \"signer\",\n            \"policy\",\n            \"projection\",\n            \"target\",\n            \"drive_store\",\n            \"domain\",\n            \"history\",\n            \"host\"\n          ]\n        },\n        \"profile\": {\n          \"description\": \"The profile bound to the seam, in the words its source names it by.\",\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"offer\": {\n      \"description\": \"A signed policy offered, by its id: a UUID version 7, hyphenated and in lower case, which the page or timber's command line makes when it offers the signature.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"start\": {\n      \"description\": \"A start of an installation's apply, by its id: a UUID version 7, hyphenated and in lower case, which the start's writer makes before it pushes.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"run\": {\n      \"description\": \"A run of an installation's apply, by its id: a UUID version 7, hyphenated and in lower case, which the run makes before it pushes its begin.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"base64\": {\n      \"description\": \"Bytes as base64, as RFC 4648 writes it, with its padding.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"pattern\": \"^[A-Za-z0-9+/]*={0,2}$\"\n    },\n    \"sshsig\": {\n      \"description\": \"A member's signature: an armored `sshsig`, as `ssh-keygen -Y sign` writes it, each line of base64 at most 76 characters, at most 4,096 characters in all.\",\n      \"type\": \"string\",\n      \"maxLength\": 4096,\n      \"pattern\": \"^-----BEGIN SSH SIGNATURE-----\\n(?:[A-Za-z0-9+/=]{1,76}\\n)+-----END SSH SIGNATURE-----\\n?$\"\n    }\n  }\n}\n",
     ),
     files: &[
         (
+            "ApplyFinished",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A run's end\",\n  \"description\": \"A run of an installation's apply ended under the start that it names, with timber's answer. An end counts only for the run whose begin counts, and only before that start lapsed. A converged run pushes its report, `v1.Reported`, and its end together, the report first. A refused one pushes its `v1.Refused` too, beside its end. An event whose installation is another than its start's counts for nothing.\",\n  \"x-permission\": \"timber.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"installation\", \"start\", \"run\", \"answer\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n    \"start\": {\n      \"description\": \"The start that the run ran, by its id: the one start that this end ends.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"run\": {\n      \"description\": \"The run, by its id, as its begin has it.\",\n      \"$ref\": \"shared.schema.json#/$defs/run\"\n    },\n    \"answer\": {\n      \"description\": \"timber's answer, by the tag `type`: `converged`, the installation runs the index; `refused`, its apply was refused; `unreadable`, a source could not be read; or `absent`, a source lacks what the apply needs.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"index\"],\n          \"properties\": {\n            \"type\": { \"const\": \"converged\" },\n            \"index\": {\n              \"description\": \"The digest of the index that the run put there.\",\n              \"$ref\": \"shared.schema.json#/$defs/digest\"\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"source\", \"words\"],\n          \"properties\": {\n            \"type\": { \"const\": \"refused\" },\n            \"source\": {\n              \"description\": \"The source that refused.\",\n              \"$ref\": \"shared.schema.json#/$defs/source\"\n            },\n            \"words\": {\n              \"description\": \"That source's own words, verbatim.\",\n              \"type\": \"string\",\n              \"minLength\": 1\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"source\", \"words\"],\n          \"properties\": {\n            \"type\": { \"const\": \"unreadable\" },\n            \"source\": {\n              \"description\": \"The source that could not be read.\",\n              \"$ref\": \"shared.schema.json#/$defs/source\"\n            },\n            \"words\": {\n              \"description\": \"That source's own words, verbatim.\",\n              \"type\": \"string\",\n              \"minLength\": 1\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"source\", \"words\"],\n          \"properties\": {\n            \"type\": { \"const\": \"absent\" },\n            \"source\": {\n              \"description\": \"The source that lacks it.\",\n              \"$ref\": \"shared.schema.json#/$defs/source\"\n            },\n            \"words\": {\n              \"description\": \"That source's own words, verbatim.\",\n              \"type\": \"string\",\n              \"minLength\": 1\n            }\n          }\n        }\n      ]\n    },\n    \"at\": { \"description\": \"When the run ended.\", \"type\": \"string\", \"format\": \"date-time\" }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"run\": \"019b3e2b-5a80-7a53-9d64-7f8091a2b3c4\",\n      \"answer\": {\n        \"type\": \"converged\",\n        \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\"\n      },\n      \"at\": \"2026-12-07T09:51:00Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"run\": \"019b3e2b-5a80-7a53-9d64-7f8091a2b3c4\",\n      \"answer\": {\n        \"type\": \"refused\",\n        \"source\": { \"seam\": \"policy\", \"profile\": \"file\" },\n        \"words\": \"refused: the artifact lacks the claim `acceptance` its policy requires\"\n      },\n      \"at\": \"2026-12-07T09:51:00Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"run\": \"019b3e2a-9c40-7b31-8c42-5d6e7f8091a2\",\n      \"answer\": {\n        \"type\": \"unreadable\",\n        \"source\": { \"seam\": \"target\", \"profile\": \"cloudflare_workers\" },\n        \"words\": \"could not read the installation: the target did not answer\"\n      },\n      \"at\": \"2026-12-07T09:33:00Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"run\": \"019b3e2b-5a80-7a53-9d64-7f8091a2b3c4\",\n      \"answer\": {\n        \"type\": \"absent\",\n        \"source\": { \"seam\": \"policy\", \"profile\": \"file\" },\n        \"words\": \"absent: the policy declares no installation `staging`\"\n      },\n      \"at\": \"2026-12-07T09:51:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "ApplyJobStarted",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A run's begin\",\n  \"description\": \"A run of an installation's apply began, before it changed anything, under the start that it names. By `run` the run finds its own begin in the store's order, and applies only where that one counts. A begin counts where its start counts and is out, and no other run holds a start of the installation, or, where it follows a pattern, of the installation and the start's channel. So of two runs under one start the first counts, and the other changes nothing and writes no end. An event whose installation is another than its start's counts for nothing.\",\n  \"x-permission\": \"timber.report\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"installation\", \"start\", \"run\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n    \"start\": {\n      \"description\": \"The start that the run runs, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"run\": {\n      \"description\": \"The run, by the id that it makes.\",\n      \"$ref\": \"shared.schema.json#/$defs/run\"\n    },\n    \"at\": {\n      \"description\": \"When the run began, before it changed anything.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"run\": \"019b3e2b-5a80-7a53-9d64-7f8091a2b3c4\",\n      \"at\": \"2026-12-07T09:46:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "ApplyRetryRequested",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An ask\",\n  \"description\": \"A person asked to try an installation's apply again. The store takes an ask that names a member from that member alone. It counts only where its start is the newest that counts of the installation, or, where it follows a pattern, of the installation and the start's channel, and lapsed or ended, whatever its answer was. So a person can also put back a version that somebody changed by hand at its target. A second ask for the same start counts for nothing. It isn't signed: it moves no channel, and timber checks the version's approval again at the run that it leads to. An event whose installation is another than its start's counts for nothing.\",\n  \"x-permission\": \"timber.ask\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"installation\", \"start\", \"id\", \"member\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n    \"start\": {\n      \"description\": \"The start to try again, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"id\": {\n      \"description\": \"The ask's id, which the new start's `asked` names: a UUID version 7, hyphenated and in lower case, which the ask's writer makes before it pushes.\",\n      \"type\": \"string\",\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"member\": {\n      \"description\": \"The member who asked, by their id, or null where they asked at a computer with `timber apply --again`.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"at\": { \"description\": \"When they asked.\", \"type\": \"string\", \"format\": \"date-time\" }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"id\": \"019b3e31-0a80-7c44-a155-6e7f8091a2b3\",\n      \"member\": \"mbr-4f1c2d3e-5a6b-4c7d-8e9f-0a1b2c3d4e5f\",\n      \"at\": \"2026-12-07T10:40:00Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e31-0b40-7f77-8488-91a2b3c4d5e6\",\n      \"id\": \"019b3e32-1b90-7d55-b266-7f8091a2b3c4\",\n      \"member\": null,\n      \"at\": \"2026-12-07T11:30:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
             "ApplyStarted",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A start\",\n  \"description\": \"An apply of an installation was started by timber's rule of when, by the cloud or by timber's command line: the index it converges the installation on, its try and when the try's wait ends, its id, the start that it replaces, and the member's ask where it carries one.\",\n  \"x-permission\": \"timber.start\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"id\",\n    \"repository\",\n    \"component\",\n    \"installation\",\n    \"channel\",\n    \"index\",\n    \"try\",\n    \"wait_until\",\n    \"at\",\n    \"by\",\n    \"replaces\",\n    \"asked\"\n  ],\n  \"properties\": {\n    \"id\": {\n      \"description\": \"The start's id, which a later start that replaces it names.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"repository\": {\n      \"$ref\": \"shared.schema.json#/$defs/repository\"\n    },\n    \"component\": {\n      \"$ref\": \"shared.schema.json#/$defs/component\"\n    },\n    \"installation\": {\n      \"$ref\": \"shared.schema.json#/$defs/installation\"\n    },\n    \"channel\": {\n      \"description\": \"The channel whose head the start converges the installation on: the channel the installation follows, or, for a pattern such as `alpha/*`, the channel of the pattern that moved, such as `alpha/<bolt>`, and never the pattern.\",\n      \"$ref\": \"shared.schema.json#/$defs/channel\"\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the start converges the installation on: its channel's head when the start was made.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"try\": {\n      \"description\": \"The start's try: 1 for a first start and the first after a report of the installation, and one more than the installation's last start otherwise.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"wait_until\": {\n      \"description\": \"When the try's wait ends.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"at\": {\n      \"description\": \"When the start was made.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"by\": {\n      \"description\": \"Which of the two that run timber's rule of when made the start: the cloud, or timber's command line.\",\n      \"type\": \"string\",\n      \"enum\": [\"cloud\", \"command-line\"]\n    },\n    \"replaces\": {\n      \"description\": \"The start that this start replaces, by its id, or null where it replaces none. It is a start's id, as `start` is written.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"asked\": {\n      \"description\": \"The member's ask to try again that this start carries, by its id, or null where it carries none: a UUID version 7, hyphenated and in lower case.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"channel\": \"beta\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"try\": 1,\n      \"wait_until\": \"2026-12-07T09:45:00Z\",\n      \"at\": \"2026-12-07T09:30:00Z\",\n      \"by\": \"cloud\",\n      \"replaces\": null,\n      \"asked\": null\n    },\n    {\n      \"id\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"channel\": \"beta\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"try\": 2,\n      \"wait_until\": \"2026-12-07T10:15:00Z\",\n      \"at\": \"2026-12-07T09:45:00Z\",\n      \"by\": \"command-line\",\n      \"replaces\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"asked\": null\n    },\n    {\n      \"id\": \"019b3e31-0b00-7e66-b377-8091a2b3c4d5\",\n      \"repository\": \"acme/site\",\n      \"component\": \"site\",\n      \"installation\": \"preview\",\n      \"channel\": \"alpha/flume-reads-its-store\",\n      \"index\": \"sha256:7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e\",\n      \"try\": 1,\n      \"wait_until\": \"2026-12-16T09:45:00Z\",\n      \"at\": \"2026-12-16T09:30:00Z\",\n      \"by\": \"cloud\",\n      \"replaces\": null,\n      \"asked\": \"019b3e31-0a80-7c44-a155-6e7f8091a2b3\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A start\",\n  \"description\": \"An apply of an installation was started by timber's rule of when, by the cloud or by timber's command line: the index it converges the installation on, its try and when the try's wait ends, its id, the start that it replaces, and a person's ask where it carries one.\",\n  \"x-permission\": \"timber.start\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"id\",\n    \"repository\",\n    \"component\",\n    \"installation\",\n    \"channel\",\n    \"index\",\n    \"try\",\n    \"wait_until\",\n    \"at\",\n    \"by\",\n    \"replaces\",\n    \"asked\"\n  ],\n  \"properties\": {\n    \"id\": {\n      \"description\": \"The start's id, which a later start that replaces it names.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"repository\": {\n      \"$ref\": \"shared.schema.json#/$defs/repository\"\n    },\n    \"component\": {\n      \"$ref\": \"shared.schema.json#/$defs/component\"\n    },\n    \"installation\": {\n      \"$ref\": \"shared.schema.json#/$defs/installation\"\n    },\n    \"channel\": {\n      \"description\": \"The channel whose head the start converges the installation on: the channel the installation follows, or, for a pattern such as `alpha/*`, the channel of the pattern that moved, such as `alpha/<bolt>`, and never the pattern.\",\n      \"$ref\": \"shared.schema.json#/$defs/channel\"\n    },\n    \"index\": {\n      \"description\": \"The digest of the index the start converges the installation on: its channel's head when the start was made.\",\n      \"$ref\": \"shared.schema.json#/$defs/digest\"\n    },\n    \"try\": {\n      \"description\": \"The start's try: 1 for the first start on a move, a new fact or an ask, and one more than the start that it follows where that one lapsed or ended unreadable.\",\n      \"type\": \"integer\",\n      \"minimum\": 1,\n      \"maximum\": 9007199254740991\n    },\n    \"wait_until\": {\n      \"description\": \"When the try's wait ends.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"at\": {\n      \"description\": \"When the start was made.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    },\n    \"by\": {\n      \"description\": \"Which of the two that run timber's rule of when made the start: the cloud, or timber's command line.\",\n      \"type\": \"string\",\n      \"enum\": [\"cloud\", \"command-line\"]\n    },\n    \"replaces\": {\n      \"description\": \"The start that this start replaces, by its id, or null where it replaces none. It is a start's id, as `start` is written.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"asked\": {\n      \"description\": \"A person's ask to try again that this start carries, by its id, or null where it carries none: a UUID version 7, hyphenated and in lower case.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    }\n  },\n  \"examples\": [\n    {\n      \"id\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"channel\": \"beta\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"try\": 1,\n      \"wait_until\": \"2026-12-07T09:45:00Z\",\n      \"at\": \"2026-12-07T09:30:00Z\",\n      \"by\": \"cloud\",\n      \"replaces\": null,\n      \"asked\": null\n    },\n    {\n      \"id\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"channel\": \"beta\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"try\": 2,\n      \"wait_until\": \"2026-12-07T10:15:00Z\",\n      \"at\": \"2026-12-07T09:45:00Z\",\n      \"by\": \"command-line\",\n      \"replaces\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"asked\": null\n    },\n    {\n      \"id\": \"019b3e31-0b00-7e66-b377-8091a2b3c4d5\",\n      \"repository\": \"acme/site\",\n      \"component\": \"site\",\n      \"installation\": \"preview\",\n      \"channel\": \"alpha/flume-reads-its-store\",\n      \"index\": \"sha256:7c9e1b3d5f7a9c1e3b5d7f9a1c3e5b7d9f1a3c5e7b9d1f3a5c7e9b1d3f5a7c9e\",\n      \"try\": 1,\n      \"wait_until\": \"2026-12-16T09:45:00Z\",\n      \"at\": \"2026-12-16T09:30:00Z\",\n      \"by\": \"cloud\",\n      \"replaces\": null,\n      \"asked\": null\n    },\n    {\n      \"id\": \"019b3e31-0b40-7f77-8488-91a2b3c4d5e6\",\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"channel\": \"beta\",\n      \"index\": \"sha256:4d967a30111bf29f0eba01c448b375c1629b2fed01cdfcc3aed91f1b57d5dd5e\",\n      \"try\": 1,\n      \"wait_until\": \"2026-12-07T10:55:00Z\",\n      \"at\": \"2026-12-07T10:40:00Z\",\n      \"by\": \"cloud\",\n      \"replaces\": null,\n      \"asked\": \"019b3e31-0a80-7c44-a155-6e7f8091a2b3\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "ApplyTimedOut",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"A lapse\",\n  \"description\": \"A start lapsed: no run began by the end of its wait, or its run had not ended one hour after the store's object took the run's begin. The cloud's object writes it by its own clock, and nobody else on a drive with a cloud. With no cloud, the computer does. It counts only while its start is out. An event whose installation is another than its start's counts for nothing.\",\n  \"x-permission\": \"timber.lapse\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"repository\", \"component\", \"installation\", \"start\", \"run\", \"at\"],\n  \"properties\": {\n    \"repository\": { \"$ref\": \"shared.schema.json#/$defs/repository\" },\n    \"component\": { \"$ref\": \"shared.schema.json#/$defs/component\" },\n    \"installation\": { \"$ref\": \"shared.schema.json#/$defs/installation\" },\n    \"start\": {\n      \"description\": \"The start that lapsed, by its id.\",\n      \"$ref\": \"shared.schema.json#/$defs/start\"\n    },\n    \"run\": {\n      \"description\": \"The run whose begin counts, by its id, or null where none began. It is a run's id, as `run` is written.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$\"\n    },\n    \"at\": {\n      \"description\": \"When the start lapsed, by the clock of the one that writes it.\",\n      \"type\": \"string\",\n      \"format\": \"date-time\"\n    }\n  },\n  \"examples\": [\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2a-5c00-7d10-8a21-3b4c5d6e7f80\",\n      \"run\": null,\n      \"at\": \"2026-12-07T09:45:00Z\"\n    },\n    {\n      \"repository\": \"acme/app\",\n      \"component\": \"srv\",\n      \"installation\": \"staging\",\n      \"start\": \"019b3e2b-1e40-7f22-9b33-4c5d6e7f8091\",\n      \"run\": \"019b3e2b-5a80-7a53-9d64-7f8091a2b3c4\",\n      \"at\": \"2026-12-07T10:46:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "ChannelClosed",
