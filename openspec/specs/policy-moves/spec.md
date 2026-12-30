@@ -52,7 +52,7 @@ the move again.
 #### Scenario: A remote that does not answer
 
 - **WHEN** the landing's remote does not answer, and `timber follow` runs, with a version or with none
-- **THEN** it goes on by the newest policy that the clone read, and its warnings hold the remote's words and `The policy is from <commit>, read <time>. A newer one may have merged.`
+- **THEN** it goes on by the newest policy that the clone read, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
 
 ### Requirement: The channels that follow each publish come from the policy seam
 

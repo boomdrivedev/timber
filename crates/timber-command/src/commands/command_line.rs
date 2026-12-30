@@ -1707,7 +1707,9 @@ pub(super) fn as_last_read(revision: &Revision) -> [String; 2] {
     let at = crate::render::utc(timber_fakes::NOW);
     [
         UNREACHABLE.trim_end().replace('\n', " "),
-        format!("The policy is from {revision}, read {at}. A newer one may have merged."),
+        format!(
+            "The policy and its roots are from {revision}, read {at}. A newer one may have merged."
+        ),
     ]
 }
 

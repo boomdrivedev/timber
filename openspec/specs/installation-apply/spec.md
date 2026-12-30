@@ -47,8 +47,8 @@ anything.
 
 Where the remote does not answer, an apply before a person at a terminal SHALL
 read the policy at the newest landing last read. The question SHALL also show
-the remote's words, and the line `The policy is from <commit>, read <time>. A
-newer one may have merged.` A yes typed there SHALL put the version live, and
+the remote's words, and the line `The policy and its roots are from <commit>,
+read <time>. A newer one may have merged.` A yes typed there SHALL put the version live, and
 the answer SHALL say the same, in JSON as `as_of`.
 
 #### Scenario: A yes with the remote away

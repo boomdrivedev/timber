@@ -1844,7 +1844,7 @@ mod tests {
         let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
         assert_eq!((code, answered), (render::OK, 1), "{printed}");
         let (shown, after) = printed.split_once(QUESTION).expect("the question");
-        let policy = format!("The policy is from {}, read ", s.head);
+        let policy = format!("The policy and its roots are from {}, read ", s.head);
         for part in [shown, after] {
             assert!(part.contains("ssh: no route to host\n"), "{printed}");
             assert!(part.contains(&policy), "{printed}");

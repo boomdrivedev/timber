@@ -243,7 +243,8 @@ pub struct AsOf {
 
 impl AsOf {
     /// The two lines that say so, `read` the time as the reader is shown one:
-    /// the remote's words, on their one line, and where the policy is from.
+    /// the remote's words, on their one line, and where the policy and the
+    /// roots that the repository was published under are from.
     pub fn lines(&self, read: &str) -> [String; 2] {
         let said: Vec<String> = self
             .said
@@ -257,7 +258,7 @@ impl AsOf {
             false => said.join(" "),
         };
         let policy = format!(
-            "The policy is from {}, read {read}. A newer one may have merged.",
+            "The policy and its roots are from {}, read {read}. A newer one may have merged.",
             self.revision
         );
         [said, policy]

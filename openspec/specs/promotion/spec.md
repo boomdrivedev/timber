@@ -62,7 +62,7 @@ each apply judges the move again.
 #### Scenario: A remote that does not answer
 
 - **WHEN** the landing's remote does not answer, and `timber promote` asks a move or records a signed one
-- **THEN** it goes on, and its warnings hold the remote's words and `The policy is from <commit>, read <time>. A newer one may have merged.`
+- **THEN** it goes on, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
 
 ### Requirement: The promotion claim records the move
 

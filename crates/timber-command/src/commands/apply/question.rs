@@ -240,7 +240,7 @@ mod tests {
         built by   studio, not sealed, 27 December 10:41 PM
         timber.toml unchanged since v0.4.0
         ssh: no route to host fatal: \u{1b}[2Kno repository
-        The policy is from 4e1f0a2c, read 27 December 10:41 PM. A newer one may have merged.
+        The policy and its roots are from 4e1f0a2c, read 27 December 10:41 PM. A newer one may have merged.
         ");
     }
 

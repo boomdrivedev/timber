@@ -244,7 +244,7 @@ fn bare_clone_whose_remote_does_not_answer_applies_by_a_typed_yes_alone() {
 
     let mut terminal = apply(&[]);
     terminal.waits_for("live? [y/N]");
-    let policy = format!("The policy is from {landed}, read ");
+    let policy = format!("The policy and its roots are from {landed}, read ");
     let asked = terminal.shown();
     assert!(asked.contains(&policy), "{asked}");
     assert!(asked.contains("does not appear to be a git"), "{asked}");
@@ -285,7 +285,7 @@ fn bare_clone_follows_and_promotes_by_the_policy_that_another_clone_landed() {
     let (code, json) = first.timber(&["follow", &version]);
     assert_eq!(code, Some(1), "{json}");
     assert_eq!(json["value"]["policy_at"], landed.as_str(), "{json}");
-    let policy = format!("The policy is from {landed}, read ");
+    let policy = format!("The policy and its roots are from {landed}, read ");
     let said = json["warnings"][1].as_str().unwrap();
     assert!(said.starts_with(&policy), "{json}");
     fs::rename(&away, remote).unwrap();
