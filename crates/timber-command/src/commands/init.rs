@@ -46,6 +46,12 @@ impl InitArgs {
         self.command.is_none() && self.domain.names_a_key()
     }
 
+    /// Whether the command asks hidden questions, which the setup alone
+    /// does, and only of a person at the terminal.
+    pub fn asks_hidden(&self) -> bool {
+        self.command.is_none() && !self.makes_domain() && self.setup.asks()
+    }
+
     /// The drive the setup names on GitHub; the workflow's write and the
     /// trust domain take none.
     pub fn drive(&self) -> Option<&str> {
@@ -61,5 +67,32 @@ pub fn run(args: &InitArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut 
         Some(InitCommand::Actions(args)) => actions::run(args, binding, at, out),
         None if args.makes_domain() => domain::run(&args.domain, args.setup.json, out),
         None => setup::run(&args.setup, binding, at, out),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use crate::profiles::run::stand_in::at_terminal;
+    use crate::{Cli, Command};
+
+    fn asks_hidden(args: &[&str]) -> bool {
+        let cli = Cli::try_parse_from([&["timber", "init"], args].concat()).unwrap();
+        let Command::Init(init) = cli.command else {
+            panic!("{args:?} is not init");
+        };
+        init.asks_hidden()
+    }
+
+    #[test]
+    fn the_setup_alone_asks_hidden_questions_and_only_at_a_terminal() {
+        assert!(!asks_hidden(&[]));
+        at_terminal(|| {
+            assert!(asks_hidden(&[]));
+            assert!(!asks_hidden(&["--json"]));
+            assert!(!asks_hidden(&["--key", "id_ed25519_sk"]));
+            assert!(!asks_hidden(&["actions"]));
+        });
     }
 }
