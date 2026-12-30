@@ -20,10 +20,23 @@ arguments typed (`a-launch-carries-parameters-that-flume-never-reads`).
 - **WHEN** `timber apply --params p.json` runs, and the file names the drive `d1`, the component `site`, the installation `live` and a start
 - **THEN** it puts live what `timber apply live --component site --drive d1` would
 
+### Requirement: A params file's drive is a named drive
+
+The file's `drive` SHALL count as one that `--drive` names, before `TIMBER_DRIVE`
+and the drive that keeps the repository
+(`timber-takes-the-named-drive-else-its-repositorys-else-the-default`). The line on
+standard error that says which drive the command takes SHALL say that the file of
+`--params` names it.
+
 #### Scenario: Another drive in the environment
 
 - **WHEN** the file names the drive `d1`, and `TIMBER_DRIVE` names another
 - **THEN** the command reads and records in the store `timber_d1`, and its answer's `drive` is `d1`
+
+#### Scenario: Another drive that keeps the repository
+
+- **WHEN** the drive `d1` keeps the repository, and the file of `timber publish --params p.json --json` names the drive `d2`
+- **THEN** the command records in the store `timber_d2` alone, its answer's `drive` is `d2`, and standard error says that the file of `--params` names `d2`
 
 ### Requirement: An apply gives back the start that its file names
 

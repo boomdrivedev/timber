@@ -45,6 +45,11 @@ the newest merged commit of the branch, and then makes the policy's moves, as
 - **WHEN** the same words run again at the same landing
 - **THEN** the run exits 0, and no version is made and no channel is moved
 
+#### Scenario: A newest landing that can't be known
+
+- **WHEN** the same words run on a computer whose `[landing]` names no remote, and git names `origin` for `main`
+- **THEN** the run exits 1 with the line to write in its output, and no version is made and no channel is moved
+
 ### Requirement: The apply kind puts one installation live and asks nobody
 
 The stage of `timber/apply@1` SHALL run `timber apply --yes --params
