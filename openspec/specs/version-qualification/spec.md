@@ -86,8 +86,14 @@ absent, naming both. Nothing SHALL then be asked for.
 `timber qualify --due --for <channel>` SHALL take the version whose checks
 `timber status` shows for the channel: the newest that the channel it
 promotes from ever moved to, or that the component published where it
-promotes from none. It SHALL be absent, naming the channel promoted from
+promotes from none, no bolt's version standing for one of the default
+branch's. It SHALL be absent, naming the channel promoted from
 or the component, where there is none.
+
+#### Scenario: A bolt published since
+
+- **WHEN** `live` promotes from no channel, `main` published 2.4.0-alpha.1, and `bolt/x` then published 2.5.0-bolt.x.1
+- **THEN** `timber qualify --due --for live` reads the checks of 2.4.0-alpha.1
 
 #### Scenario: The newest on beta
 

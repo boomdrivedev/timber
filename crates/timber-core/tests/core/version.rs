@@ -336,6 +336,28 @@ fn a_release_merged_into_a_bolt_moves_the_number_that_it_comes_before() {
     assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.4.0-bolt.x.1");
 }
 
+/// Each bolt's version comes before every version of `main` of its number,
+/// whatever word the version rule gives `main`'s prereleases, and after the
+/// number below.
+#[test]
+fn a_bolts_version_sorts_before_each_of_mains_of_the_same_number() {
+    let sorted = [
+        "1.3.9",
+        "1.4.0-bolt.x.2",
+        "1.4.0-bolt.x.10",
+        "1.4.0-0.1",
+        "1.4.0-alpha.1",
+        "1.4.0-pre.1",
+        "1.4.0",
+        "1.4.1-bolt.a.1",
+    ];
+    let parsed = sorted.map(|text| Version::parse(text).unwrap());
+    for pair in parsed.windows(2) {
+        let order = timber_core::check::by_precedence(&pair[0], &pair[1]);
+        assert_eq!(order, std::cmp::Ordering::Less, "{pair:?}");
+    }
+}
+
 /// Whatever a bolt published, `main` takes the next number: where the bolt's
 /// merge holds the same files, and where the merge is the bolt's own commit.
 #[test]

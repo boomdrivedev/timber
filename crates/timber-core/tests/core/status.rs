@@ -2103,6 +2103,30 @@ fn a_channels_checks_bound_to_none_are_of_the_newest_version_published() {
     assert_eq!(stables_checks(&asked(&world, &ask(&world))).0, "0.10.0");
 }
 
+/// A bolt published a higher number than `main` has, and one beside `main`'s
+/// own prerelease of a number, under a policy whose prereleases are named
+/// `alpha`. `stable`, bound to none and then bound to `beta`, which a person
+/// moved to the bolt's version, shows `main`'s newest each time.
+#[test]
+fn a_channels_checks_are_never_of_a_bolts_version() {
+    let world = World::new();
+    requires_checks(&world, &stable(), None, &[world::TOOLS]);
+    recorded(&world, "1.4.0-bolt.x.1", &world.start);
+    match checks_of(&asked(&world, &ask(&world)), "stable") {
+        Some(Err(SeamError::Absent(a))) => assert!(a.what.contains("lib"), "{}", a.what),
+        other => panic!("a bolt's version alone answered {other:?}"),
+    }
+    recorded(&world, "1.4.0-alpha.2", &world.head);
+    recorded(&world, "1.5.0-bolt.x.1", &world.start);
+    let newest = || stables_checks(&asked(&world, &ask(&world))).0;
+    assert_eq!(newest(), "1.4.0-alpha.2");
+
+    declare(&world, &beta(), None);
+    requires_checks(&world, &stable(), Some("beta"), &[world::TOOLS]);
+    promoted(&world, &beta(), &["1.4.0-alpha.2", "1.5.0-bolt.x.1"]);
+    assert_eq!(newest(), "1.4.0-alpha.2");
+}
+
 #[test]
 fn a_channels_checks_are_absent_naming_the_channel_followed_where_it_holds_none() {
     let world = World::new();

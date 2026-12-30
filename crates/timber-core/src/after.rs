@@ -83,7 +83,7 @@ use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
     acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, Governed,
-    History, Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
+    History, Landed, Promoted, Refusing, ReportClaim, Reported, Reports, VersionsOf, BOUND,
 };
 
 /// An installation's newest report: the digest of the claim's envelope
@@ -699,7 +699,9 @@ fn on_requirements(
     // 2: the versions its bound channel's chain moved to, newer than its
     // head, each once by its newest promotion to it, newest first; and each
     // of them where the head does not count, since such a head says nothing
-    // of where the channel is.
+    // of where the channel is. One of another branch, which a person moved the
+    // bound channel to, the policy takes no further
+    // (each-bolt-moves-an-alpha-channel-of-its-own).
     let Some(bound) = listed.bound_channel() else {
         return Ok(None);
     };
@@ -711,12 +713,14 @@ fn on_requirements(
         }
         None => None,
     };
+    let of = VersionsOf::branch(seams.landing.as_ref(), f.at_head.branch())?;
     let mut candidates: Vec<(Digest, Moved)> = Vec::new();
     for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
         let newer = counted.is_none_or(|at| {
             check::by_version(&promotion.to.version, &at.version) == std::cmp::Ordering::Greater
         });
         if newer
+            && of.names(&promotion.to.version)
             && !candidates
                 .iter()
                 .any(|(_, c)| c.index == promotion.to.index)

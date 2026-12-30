@@ -150,6 +150,19 @@ bolt, and for the default branch none of any
 - **WHEN** `bolt/x` is cut at the commit that the tag 1.2.3 names, and a version is derived for it there
 - **THEN** it gets none, unchanged since 1.2.3
 
+### Requirement: A bolt's version sorts before the default branch's of its number
+
+Every reader that orders versions SHALL order a bolt's version before each
+version of the default branch of the same number, whatever word the policy
+gives the default branch's prereleases, and otherwise by semantic version
+precedence
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** the policy names prereleases `alpha`, and 1.4.0-alpha.1 and 1.4.0-bolt.x.3 are published
+- **THEN** 1.4.0-alpha.1 is the newer
+
 ### Requirement: Tags are ordered by the version rules, never by time
 
 The component's last release tag SHALL be the highest by semantic

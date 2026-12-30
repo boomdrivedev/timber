@@ -20,6 +20,7 @@ use timber_seams::{
     SeamResult, Source, Version as Named, VersionRule, Why,
 };
 
+use crate::check::{by_precedence, of_a_bolt, BOLT};
 use crate::{Commit, History, Landed, Tag, LOCAL};
 
 /// Whether a version is a release or a prerelease of the next one.
@@ -28,9 +29,6 @@ pub enum Kind {
     Release,
     Prerelease,
 }
-
-/// The first part of a bolt's prerelease, `bolt.<bolt>.<count>`.
-const BOLT: &str = "bolt";
 
 /// Whose versions are read and named: the default branch's, or those of one
 /// bolt, any other branch, each by its name as a version spells it
@@ -55,7 +53,7 @@ impl VersionsOf {
 
     /// The bolt `branch`: its name after `bolt/`, or its whole name where it
     /// does not begin so, each character that a version cannot hold as a `-`.
-    fn bolt(branch: &Branch) -> VersionsOf {
+    pub(crate) fn bolt(branch: &Branch) -> VersionsOf {
         let name = branch.as_str();
         let name = name.strip_prefix("bolt/").unwrap_or(name);
         let held = |c: char| match c.is_ascii_alphanumeric() || c == '.' {
@@ -81,6 +79,13 @@ impl VersionsOf {
             Some((bolt, _)) => VersionsOf::Bolt(bolt.into()),
             None => VersionsOf::Default,
         }
+    }
+
+    /// Whether `version` is one of these. One that is no semantic version is
+    /// taken for the default branch's.
+    pub(crate) fn names(&self, version: &Named) -> bool {
+        let of = Version::parse(version.as_str()).map(|version| VersionsOf::version(&version));
+        of.unwrap_or(VersionsOf::Default) == *self
     }
 
     /// Whether `tag` names a version of these.
@@ -117,13 +122,6 @@ impl VersionsOf {
             (None, main) => main,
         })
     }
-}
-
-/// The bolt that `version` is of and its count, where it is a bolt's.
-fn of_a_bolt(version: &Version) -> Option<(&str, u64)> {
-    let rest = version.pre.as_str().strip_prefix(BOLT)?.strip_prefix('.')?;
-    let (bolt, count) = rest.rsplit_once('.')?;
-    Some((bolt, count.parse().ok()?))
 }
 
 /// A component's version at a landed revision.
@@ -189,10 +187,10 @@ fn rule_failed(component: &Component, said: String) -> SeamError {
     )
 }
 
-/// The highest of `tags` by semantic version precedence, never by time,
+/// The highest of `tags` by precedence ([`by_precedence`]), never by time,
 /// spelling or the order git lists them.
 pub(crate) fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
-    tags.max_by(|a, b| a.version.cmp_precedence(&b.version))
+    tags.max_by(|a, b| by_precedence(&a.version, &b.version))
 }
 
 /// The version of `component` at the landed revision under `rule`, from
