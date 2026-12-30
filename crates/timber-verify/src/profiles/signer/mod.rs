@@ -11,12 +11,29 @@ pub mod person;
 pub mod public_key;
 pub mod workflow;
 
-use timber_seams::Signer;
+use timber_seams::{NamedSigner, Signer};
 
 use host_key::HostKey;
 use kms::Kms;
 use person::Persons;
 use workflow::{Root, Workflow};
+
+/// When the listing of `named` ends, in seconds since the epoch, as the policy
+/// writes it: an SSH key's `valid-before` or the end of a key in a file. None
+/// where it writes none.
+pub(crate) fn ends(named: &NamedSigner) -> Option<i64> {
+    public_key::ends(named).or_else(|| host_key::ends(named))
+}
+
+/// Whether `one` and `other` list one key, whatever stands around it; never
+/// for a listing whose text holds no key.
+pub(crate) fn same_key(one: &NamedSigner, other: &NamedSigner) -> bool {
+    let key = |named: &NamedSigner| {
+        let listing = &named.verified_by;
+        public_key::bytes_of(listing).or_else(|| host_key::bytes_of(listing))
+    };
+    key(one).is_some_and(|held| key(other) == Some(held))
+}
 
 /// The signers a check binds that reaches no service, in the order the
 /// binary binds them for status

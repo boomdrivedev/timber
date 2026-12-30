@@ -15,7 +15,7 @@ kinds = ["provenance", "promotion"]
 # The release machine's key before this one.
 [signers.acme-versions-before]
 public_key = "acme-versions-before.pem"
-ends = "20261201Z"
+ends = "20261225Z"
 kinds = ["provenance", "promotion"]
 
 [signers.acme-checks]

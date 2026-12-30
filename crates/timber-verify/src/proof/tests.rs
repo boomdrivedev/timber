@@ -104,7 +104,7 @@ impl Case {
             branch: &Branch::new("main"),
             taken: self.from.as_ref().map_or(Taken::First, Taken::Move),
         };
-        told_by(proof, &anchors, &signers)
+        told_by(proof, &anchors, signers)
     }
 
     fn checked(&self, version: &Published) -> SeamResult<Checked> {
@@ -614,6 +614,24 @@ fn files_that_are_no_plain_file_are_refused_by_name_and_notes_are_told() {
     let (files, notes) = files_beside("notes").unwrap();
     let digest = Digest::of(b"what the index names beside the file");
     assert_eq!((files.len(), notes), (1, Some(digest)));
+}
+
+/// A name that stands for two files tells the bytes of neither.
+#[test]
+fn files_of_one_name_are_refused_naming_it() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let held = index::read(&proof.indexes[&two.to.index].0).unwrap();
+    let mut other = two.manifest.clone();
+    other.push(b' ');
+    let digest = Digest::of(&other);
+    proof.manifests.insert(digest.clone(), Bytes(other));
+    let mut artifacts = held.artifacts().to_vec();
+    let meta = artifacts[0].meta.clone();
+    artifacts.push(timber_seams::Artifact { digest, meta });
+    let index = IndexMeta::new(held.component().clone(), held.version().clone(), artifacts);
+    let not = said(files(&proof, &index.unwrap()));
+    assert!(not.contains("two files shop"), "{not}");
 }
 
 #[test]
@@ -1163,6 +1181,119 @@ fn landed_by_the_word_of_a_key_that_ended_where_the_move_counted_its_record() {
     assert!(refusal(of_kind(&checked, ClaimKind::Provenance)[0]).contains("has ended"));
 }
 
+/// What counted at the last move is what it names by a signer whose listing had
+/// not ended by then: from the end's own second on, the key's record counts for
+/// nothing and its word is none, though the move names the record.
+#[test]
+fn landed_by_no_word_of_a_key_that_had_ended_before_the_move() {
+    // The end is 2026-12-22T00:00:00Z.
+    const END: u64 = 1_797_897_600;
+    let new =
+        format!("[signers.new]\npublic_key = \"new.pem\"\nkinds = [\"promotion\"]\n{VOUCHES}\n");
+    let ends = format!("{VOUCHES}\nends = \"20261222Z\"");
+    let policy = format!("{}\n{new}", by_a_file(&ends));
+    let policy = policy.replace("signers = [\"main\"]", "signers = [\"main\", \"new\"]");
+    let (mut case, one) = vouched(policy, 7);
+    case.beside.insert("new.pem".into(), pem(8));
+    for (at, counts) in [(END - 1, true), (END, false), (END + 1, false)] {
+        let mut promotion = case.world.promotion("beta", &one, None);
+        promotion.policy.claims = vec![case.world.records.claims[0].digest()];
+        promotion.at = at;
+        case.world.records.moves.clear();
+        case.world.moves(&promotion, &one.revision, "main");
+        let by_new = with_p256(&case.world.records.moves[0], 8);
+        case.world.records.moves[0] = by_new;
+        let checked = case.checked(&one).unwrap();
+        assert_eq!(checked.holds, counts, "{at}: {checked:?}");
+        if !counts {
+            refusal(&checked.last.answer);
+            let why = refusal(of_kind(&checked, ClaimKind::Provenance)[0]);
+            assert!(why.contains("before that move"), "{why}");
+        }
+    }
+}
+
+/// The word is told where it carried this landing, though a run signed a
+/// record of the same bytes too, at another commit; and where a run's record
+/// is of this landing, no build key's word is.
+#[test]
+fn landed_by_the_record_of_this_landing_and_no_other() {
+    let old = "[signers.ci]\nworkflow = \
+               \"https://github.com/acme/shop/.github/workflows/old.yml@refs/heads/main\"\n\
+               kinds = [\"provenance\", \"promotion\"]\n";
+    let policy = format!("{}\n{old}", by_a_file(VOUCHES));
+    for (revision, landing, by) in [
+        (
+            crate::followed::world::revision(9),
+            LandingBy::Key,
+            vec!["main"],
+        ),
+        (crate::followed::world::revision(1), LandingBy::Run, vec![]),
+    ] {
+        let (mut case, one) = vouched(policy.clone(), 7);
+        let ci = SignerId::new("ci");
+        case.world.signer.in_run(&ci, Some(&Branch::new("main")));
+        let of_the_same_bytes = Published {
+            revision,
+            ..one.clone()
+        };
+        let record = case
+            .world
+            .provenance(&of_the_same_bytes, "ci", Some("forge"));
+        case.world.records.claims.insert(0, record);
+        // A run signed the move, so that only the build's word is told.
+        case.world.records.moves.clear();
+        let promotion = case.world.promotion("beta", &one, None);
+        case.world.moves(&promotion, &one.revision, "ci");
+        let checked = case.checked(&one).unwrap();
+        assert!(checked.holds, "{checked:?}");
+        let records = of_kind(&checked, ClaimKind::Provenance);
+        assert_eq!(records, [&Answer::Counts, &Answer::Counts]);
+        assert_eq!(checked.last.landing, Some(landing));
+        let by: Vec<SignerId> = by.into_iter().map(SignerId::new).collect();
+        assert_eq!(checked.last.vouched_by, by);
+    }
+}
+
+/// One key under two names is one key for a version and for its checks, in a
+/// file, as SSH writes it, and in one of each.
+#[test]
+fn landed_by_a_key_that_another_signer_lists_is_unreadable_naming_both() {
+    let host = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl";
+    let point = p256::ecdsa::VerifyingKey::from(&p256(7)).to_encoded_point(false);
+    let point = ssh_key::public::EcdsaPublicKey::from_sec1_bytes(point.as_bytes()).unwrap();
+    let as_ssh = ssh_key::PublicKey::from(ssh_key::public::KeyData::Ecdsa(point));
+    let as_ssh = format!("ssh = \"{}\"", as_ssh.to_openssh().unwrap());
+    let in_a_file = "public_key = \"main.pem\"".to_string();
+    let host = format!("ssh = \"{host}\"");
+    let host_that_ends = host.replace("= \"", "= 'valid-before=\"20270301Z\" ") + "'";
+    let host_that_ends = host_that_ends.replace("\"'", "'");
+    let lists = |one: &str, other: &str| {
+        let policy = format!(
+            "{POLICY}\n[signers.versions]\n{one}\nkinds = [\"provenance\"]\n{VOUCHES}\n\
+             [signers.checks]\n{other}\nkinds = [\"verdict\"]\nchecks = [\"cli:test\"]\n"
+        );
+        let (mut case, one) = vouched(policy, 7);
+        case.beside.insert("other.pem".into(), pem(8));
+        case.checked(&one)
+    };
+    for (one, other) in [
+        (&in_a_file, &in_a_file),
+        (&in_a_file, &as_ssh),
+        (&host, &host),
+        (&host, &host_that_ends),
+    ] {
+        let not = lists(one, other).unwrap_err();
+        assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+        let words = not.to_string();
+        for part in ["[signers.versions]", "[signers.checks] lists the same key"] {
+            assert!(words.contains(part), "{words}");
+        }
+    }
+    lists(&in_a_file, "public_key = \"other.pem\"").unwrap();
+    lists(&in_a_file, &host).unwrap();
+}
+
 /// Each way in which the reader's file can't be read, by its words.
 #[test]
 fn landed_by_a_word_that_the_policy_cannot_give_is_unreadable() {
@@ -1250,6 +1381,166 @@ fn twice_given_members_refuse_the_proof_by_name() {
         let said = said(case.checks(&proof));
         assert!(said.contains("it gives `later` twice"), "{said}");
     }
+}
+
+/// A number that one reader stops at and another passes over hides nothing
+/// that is given twice after it.
+#[test]
+fn twice_given_members_beside_a_number_that_does_not_read_are_refused() {
+    let (case, [_, two], _) = Case::moved();
+    let mut proof = case.proof(&two);
+    let index = proof.indexes.get_mut(&two.to.index).unwrap();
+    let text = String::from_utf8(index.0.clone()).unwrap();
+    let text = text.replacen('{', "{\"later\":1e999,\"schemaVersion\":2,", 1);
+    index.0 = text.into_bytes();
+    let said = said(case.checks(&proof));
+    assert!(said.contains("in two ways"), "{said}");
+}
+
+// A record has one signature.
+
+/// With a second signature a record counts for nothing, whichever stands
+/// first: a move, a build record, and the result that one carries.
+#[test]
+fn signatures_two_on_one_envelope_count_for_nothing() {
+    let two = |envelope: &Envelope| {
+        envelope.changed(|held| held.signatures.push(held.signatures[0].clone()))
+    };
+    let mut case = Case::new();
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let whole = case.proof(&one);
+    let mut moved = whole.clone();
+    moved.moves[0] = two(&moved.moves[0]);
+    assert!(case.checks(&moved).is_err());
+
+    let mut built = whole.clone();
+    built.claims[0] = two(&built.claims[0]);
+    let checked = case.checks(&built).unwrap();
+    refusal(&checked.last.answer);
+    assert_eq!(checked.unknown.len(), 1);
+
+    let claim = Claim::from_envelope(&whole.claims[0]).unwrap();
+    let mut record = Provenance::of(&claim).unwrap();
+    record.carried[0].envelope = two(&record.carried[0].envelope);
+    let claim = record.claim(claim.subject, claim.revision, claim.build.unwrap());
+    let mut carried = whole;
+    carried.claims[0] = case.world.signed(&claim, "main");
+    let checked = case.checks(&carried).unwrap();
+    refusal(&checked.last.answer);
+    let why = refusal(of_kind(&checked, ClaimKind::Verdict)[0]);
+    assert!(why.contains("2 signatures"), "{why}");
+}
+
+/// An envelope of another payload type is passed over and named among the
+/// claims, whatever it holds, and refused among the moves.
+#[test]
+fn envelopes_of_another_payload_type_are_passed_over_among_the_claims_alone() {
+    let (case, [_, two], _) = Case::moved();
+    let of_text = |envelope: &Envelope, payload: &[u8]| {
+        envelope.changed(|held| {
+            held.payload_type = "text/plain".into();
+            held.payload = payload.to_vec();
+        })
+    };
+    let mut claims = case.proof(&two);
+    for payload in [&b"a note"[..], br#"{"to":1,"to":2}"#] {
+        claims.claims.push(of_text(&claims.claims[0], payload));
+    }
+    let checked = case.checks(&claims).unwrap();
+    assert!(checked.holds);
+    assert_eq!(checked.unknown.len(), 2);
+
+    let mut moves = case.proof(&two);
+    let payload = moves.moves[1].payload.clone();
+    moves.moves[1] = of_text(&moves.moves[1], &payload);
+    assert!(case.checks(&moves).is_err());
+}
+
+/// Whoever may move the channel may sign its build records too, whatever
+/// kinds it lists, and a file needs one of such a signer's.
+#[test]
+fn builds_are_signed_by_who_may_move_the_channel() {
+    let (mut case, [_, two], _) = Case::moved();
+    let asked = "  { kind = \"provenance\", signers = [\"main\"] },\n";
+    let kinds = "kinds = [\"provenance\", \"promotion\"]";
+    assert!(POLICY.contains(asked) && POLICY.contains(kinds));
+    case.policy = POLICY
+        .replace(kinds, "kinds = [\"promotion\"]")
+        .replace(asked, "");
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(*of_kind(&checked, ClaimKind::Provenance)[0], Answer::Counts);
+    assert!(checked.holds, "{checked:?}");
+
+    // One who may sign builds alone.
+    let (mut case, one) = Case::bare();
+    case.policy = format!(
+        "{}\n[signers.builder]\nworkflow = \
+         \"https://github.com/acme/shop/.github/workflows/build.yml@refs/heads/main\"\n\
+         kinds = [\"provenance\"]\n",
+        POLICY.replace("signers = [\"main\"]", "signers = [\"builder\"]")
+    );
+    let record = case.world.provenance(&one, "builder", Some("forge"));
+    case.world.records.claims.push(record);
+    let checked = case.checked(&one).unwrap();
+    assert_eq!(*of_kind(&checked, ClaimKind::Provenance)[0], Answer::Counts);
+    refusal(&checked.last.answer);
+}
+
+/// Another tool's record, by who may move the channel, can be a file's only
+/// one: it is held to the index's commit, and to no repository. It carries no
+/// result of a check, so a reader who asks for one refuses.
+#[test]
+fn builds_of_another_tool_are_held_to_the_commit() {
+    let theirs = |commit: &Revision, asks: bool| {
+        let (mut case, one) = Case::bare();
+        let check = "  { kind = \"verdict\", check = \"cli:test\", signers = [\"forge\"] },\n";
+        assert!(POLICY.contains(check));
+        if !asks {
+            case.policy = POLICY.replace(check, "");
+        }
+        let claim = Claim {
+            subject: one.artifact.clone(),
+            kind: ClaimKind::Provenance,
+            revision: commit.clone(),
+            build: None,
+            body: serde_json::json!({
+                "buildDefinition": {
+                    "buildType": "https://ci.example/build/v1",
+                    "resolvedDependencies": [{
+                        "name": "source",
+                        "uri": format!("git+{SITE}@refs/heads/main"),
+                        "digest": { "gitCommit": commit },
+                    }],
+                },
+                "runDetails": { "builder": { "id": "https://ci.example/builder" } },
+            }),
+        };
+        let signed = case.world.signed(&claim, "main");
+        case.world.records.claims.push(signed);
+        case.checked(&one).unwrap()
+    };
+    let [its, other] = [1, 9].map(crate::followed::world::revision);
+    assert!(theirs(&its, false).holds);
+    refusal(&theirs(&other, false).last.answer);
+    refusal(&theirs(&its, true).last.answer);
+}
+
+/// Words beside a signed pass that say another thing leave it counting for
+/// nothing, though they prove nothing themselves.
+#[test]
+fn claims_with_a_pass_under_words_of_a_failure_are_refused() {
+    let mut case = Case::new();
+    let one = case.world.accepted("1.0.0", 1);
+    case.world.moved("beta", &one, None);
+    let claim = Claim::from_envelope(&case.world.records.claims[0]).unwrap();
+    let mut record = Provenance::of(&claim).unwrap();
+    record.carried[0].outcome = Outcome::Fail;
+    let claim = record.claim(claim.subject, claim.revision, claim.build.unwrap());
+    case.world.records.claims[0] = case.world.signed(&claim, "main");
+    let checked = case.checked(&one).unwrap();
+    refusal(of_kind(&checked, ClaimKind::Verdict)[0]);
+    refusal(&checked.last.answer);
 }
 
 // A test names its repository, or that it has none.

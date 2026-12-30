@@ -16,7 +16,7 @@ vouches_for_landing = true
 # The release machine's key before this one.
 [signers.acme-versions-before]
 public_key = "acme-versions-before.pem"
-ends = "20261201Z"
+ends = "20261225Z"
 kinds = ["provenance", "promotion"]
 vouches_for_landing = true
 

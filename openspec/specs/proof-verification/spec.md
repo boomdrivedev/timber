@@ -93,6 +93,16 @@ each by its digest.
 - **WHEN** the proof holds a manifest that the index does not name
 - **THEN** the check is refused naming that manifest
 
+### Requirement: No two files of a proof have one name
+
+The check SHALL refuse a proof whose index names two files by one name, naming it,
+since the name then tells the bytes of neither.
+
+#### Scenario: Two files of one name
+
+- **WHEN** the index names two files `web.tar.gz`, each with a manifest of its own
+- **THEN** the check is refused naming `web.tar.gz`
+
 ### Requirement: What is no plain file is refused by its name
 
 The check SHALL refuse a proof whose index names an artifact that is no plain
@@ -261,8 +271,8 @@ Where a signer of the reader's policy names `vouches_for_landing = true`, a move
 or a build record that it signed SHALL count as one of a commit merged into the
 governed branch. Every other check SHALL be made as without it. Where the policy
 doesn't name it, the landing SHALL be not checked. A key past its end SHALL vouch
-for nothing, but for a build record that the last move, by a signer whose listing
-stands, names (`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
+for nothing but a build record that counted at the last move
+(`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
 
 #### Scenario: A key's word
 
@@ -284,29 +294,57 @@ stands, names (`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
 - **WHEN** `acme-versions-before`, whose key has ended, signed the build record, and `acme-versions` signed the last move, which names that record, and the reader takes the word of both
 - **THEN** the last move counts, by the word of both
 
+#### Scenario: A key that had ended before the move
+
+- **WHEN** `acme-versions-before` ended on 1 December, and the last move, of 22 December, names its build record
+- **THEN** the record and the last move are refused
+
 #### Scenario: A build that no move counted
 
 - **WHEN** the last move does not name that record
 - **THEN** the record and the last move are refused
+
+### Requirement: The answer names the record that carried the landing
+
+`landing` SHALL be `key`, and `vouched_by` SHALL name the signer, where a key's
+word showed the landing of the last move or of a file's build record. A record that
+doesn't show this landing, such as a run's at another commit, SHALL NOT change it.
+
+#### Scenario: A run's record of the same bytes
+
+- **WHEN** `acme-versions` signed the build record at the index's commit, and a run on `main` signed one of the same file at another commit
+- **THEN** `landing` is `key`, and `vouched_by` names `acme-versions`
 
 ### Requirement: Only a key for versions alone vouches
 
 The policy file SHALL be unreadable where a signer names `vouches_for_landing`
 and is listed by neither `public_key` nor `ssh`, or its `kinds` hold another than
 `provenance` and `promotion`, since one key is not trusted for a version and for
-its checks.
+its checks. It SHALL be unreadable too where another signer lists the same key, as a
+file or as SSH writes it, naming both tables.
 
 #### Scenario: One key for both
 
 - **WHEN** a signer that vouches has the kinds `provenance` and `verdict`
 - **THEN** the policy file is unreadable, naming the table and why
 
+#### Scenario: One key under two names
+
+- **WHEN** `[signers.acme-versions]` vouches, and `[signers.acme-checks]`, for results, names the same key
+- **THEN** the policy file is unreadable, naming both tables
+
 ### Requirement: No member stands twice
 
 The check SHALL refuse a proof where one object gives one member twice, naming the
 member: in the file or in an envelope, which then can't be read, or in an index, a
-manifest or a payload, that of a carried result among them. Two readers would read
-two records of it.
+manifest or a payload, that of a carried result among them. It SHALL refuse one of
+these that is not read whole for another reason. Two readers would read two records
+of it.
+
+#### Scenario: A number that is too large
+
+- **WHEN** an index holds the number `1e999` in a member that nobody knows, and gives another member twice
+- **THEN** the proof is refused
 
 #### Scenario: Two versions in one signed move
 
@@ -320,8 +358,9 @@ two records of it.
 
 ### Requirement: A result by a listing that has ended is refused
 
-The check SHALL refuse a claim by a signer whose listing has ended, unless the last
-move, by a signer whose listing stands, names it among the claims that it counted
+The check SHALL refuse a claim by a signer whose listing has ended, unless it counted
+at the last move: that move, by a signer whose listing stands, names it, and the
+listing ended after the time that the move gives itself
 (`a-lapsed-signers-signature-is-made-and-expired@80543c133002`).
 
 #### Scenario: A result by an old key
@@ -331,8 +370,23 @@ move, by a signer whose listing stands, names it among the claims that it counte
 
 #### Scenario: A result that counted before its key ended
 
-- **WHEN** the last move, by `host`, whose key stands, names that result
+- **WHEN** `old-queue` ended on 25 December, and the last move, of 22 December, by `host`, whose key stands, names that result
 - **THEN** the result counts
+
+#### Scenario: A result whose key ended before the move
+
+- **WHEN** the line of `older-queue` ended on 1 December, and that move names its result
+- **THEN** the result and the last move are refused
+
+### Requirement: A record in a proof has one signature
+
+The check SHALL count no move, claim or carried result whose envelope has another
+number of signatures than one.
+
+#### Scenario: Two signatures
+
+- **WHEN** the result that a build record carries has the merge queue's signature twice
+- **THEN** the result and the last move are refused
 
 ### Requirement: A test with no address never counts in a proof
 

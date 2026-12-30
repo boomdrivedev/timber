@@ -14,7 +14,7 @@ use p256::pkcs8::DecodePublicKey as _;
 use serde_json::{json, Value};
 use sigstore_types::DsseEnvelope;
 use ssh_key::{HashAlg, PublicKey, SshSig};
-use timber_seams::once::twice;
+use timber_seams::once::two_ways;
 use timber_seams::proof::Bytes;
 use timber_seams::{
     Audience, ChannelId, ChannelName, Claim, ComponentName, Digest, Envelope, Proof, Revision,
@@ -199,19 +199,28 @@ struct Listed {
     /// The checks whose results it may sign, and whether it may sign a test.
     checks: &'static [&'static str],
     tests: bool,
-    ended: bool,
+    /// When its time was over, in the form of a move's `at`; none where it
+    /// is not over yet.
+    ended: Option<&'static str>,
 }
 
+const BEFORE_THE_MOVE: &str = "2026-12-01T00:00:00Z";
+const AFTER_THE_MOVE: &str = "2026-12-25T00:00:00Z";
+
 impl Listed {
+    /// Whether its key signed `envelope`, which has that one signature alone.
     fn made(&self, envelope: &Envelope) -> bool {
+        let Some(signature) = envelope.sole() else {
+            return false;
+        };
         match &self.key {
             Public::Ssh(key, namespace) => {
-                let sig = SshSig::from_pem(&envelope.sole().unwrap().sig);
+                let sig = SshSig::from_pem(&signature.sig);
                 let signed = pae(&envelope.payload_type, &envelope.payload);
                 sig.is_ok_and(|sig| key.verify(namespace, &signed, &sig).is_ok())
             }
             Public::P256(key) => {
-                let sig = Signature::from_der(&envelope.sole().unwrap().sig);
+                let sig = Signature::from_der(&signature.sig);
                 let signed = pae(&envelope.payload_type, &envelope.payload);
                 sig.is_ok_and(|sig| key.verify(&signed, &sig).is_ok())
             }
@@ -223,10 +232,13 @@ impl Listed {
 /// sign.
 fn listed(file: &str) -> Vec<Listed> {
     const TEST: &[&str] = &["shop:test"];
-    let ssh = |signer: &str, namespace: &'static str, ended: bool| {
+    let ssh = |signer: &str, namespace: &'static str, ended: Option<&'static str>| {
         let line = match ended {
-            true => format!("{namespace}\",valid-before=\"20261201Z"),
-            false => namespace.to_string(),
+            Some(ended) => {
+                let day = ended.replace('-', "").replace("T00:00:00", "");
+                format!("{namespace}\",valid-before=\"{day}")
+            }
+            None => namespace.to_string(),
         };
         Listed {
             key: Public::Ssh(allowed(signer, &line), namespace),
@@ -239,13 +251,13 @@ fn listed(file: &str) -> Vec<Listed> {
     };
     let queue = Listed {
         checks: TEST,
-        ..ssh("queue", RESULT_NAMESPACE, false)
+        ..ssh("queue", RESULT_NAMESPACE, None)
     };
     let service = |name: &str| {
         let pem = String::from_utf8(kept(&format!("cases/{name}.pem"))).unwrap();
         Listed {
             key: Public::P256(VerifyingKey::from_public_key_pem(&pem).unwrap()),
-            ..ssh("host", NAMESPACE, false)
+            ..ssh("host", NAMESPACE, None)
         }
     };
     if file.starts_with("key-service") {
@@ -257,7 +269,7 @@ fn listed(file: &str) -> Vec<Listed> {
         let versions_before = Listed {
             builds: true,
             moves: true,
-            ended: true,
+            ended: Some(AFTER_THE_MOVE),
             ..service("acme-versions-before")
         };
         let checks = Listed {
@@ -270,7 +282,7 @@ fn listed(file: &str) -> Vec<Listed> {
         builds: true,
         moves: true,
         tests: file == "asks-for-a-test.toml",
-        ..ssh("host", NAMESPACE, false)
+        ..ssh("host", NAMESPACE, None)
     };
     let mover = |signer, ended| Listed {
         moves: true,
@@ -278,18 +290,21 @@ fn listed(file: &str) -> Vec<Listed> {
     };
     let builder = Listed {
         builds: true,
-        ..ssh("builder", NAMESPACE, false)
+        ..ssh("builder", NAMESPACE, None)
     };
-    let old_queue = Listed {
+    let former_queue = |signer, ended| Listed {
         checks: TEST,
-        ..ssh("old-queue", RESULT_NAMESPACE, true)
+        ..ssh(signer, RESULT_NAMESPACE, Some(ended))
     };
     let linter = Listed {
         checks: &["shop:lint"],
-        ..ssh("linter", RESULT_NAMESPACE, false)
+        ..ssh("linter", RESULT_NAMESPACE, None)
     };
-    let others = [mover("ada", false), mover("former", true), builder];
-    let results = [queue, old_queue, linter];
+    let former = mover("former", Some(BEFORE_THE_MOVE));
+    let others = [mover("ada", None), former, builder];
+    let old_queue = former_queue("old-queue", AFTER_THE_MOVE);
+    let older_queue = former_queue("older-queue", BEFORE_THE_MOVE);
+    let results = [queue, old_queue, older_queue, linter];
     [host].into_iter().chain(others).chain(results).collect()
 }
 
@@ -314,7 +329,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     let file: Value = serde_json::from_slice(written).unwrap();
     let mut texts = vec![written.to_vec()];
     texts.extend(["claims", "moves"].iter().flat_map(|of| entries(&file, of)));
-    if texts.iter().any(|text| twice(text).is_some()) {
+    if texts.iter().any(|text| two_ways(text).is_some()) {
         return vec!["a member that stands twice".into()];
     }
     let proof: Proof = serde_json::from_slice(written).unwrap();
@@ -322,7 +337,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     let is_statement = |envelope: &&Envelope| envelope.payload_type == IN_TOTO;
     let claims: Vec<&Envelope> = proof.claims.iter().filter(is_statement).collect();
     for envelope in claims.iter().copied().chain(&proof.moves) {
-        let once = twice(&envelope.payload).is_none();
+        let once = two_ways(&envelope.payload).is_none();
         faults.unless(once, "a member that stands twice");
     }
 
@@ -338,7 +353,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         faults.unless(key.is_none_or(|key| key.moves), "what a key may sign");
     }
     let key = made_by(proof.moves.last().unwrap());
-    faults.unless(key.is_none_or(|key| !key.ended), "a key's time");
+    faults.unless(key.is_none_or(|key| key.ended.is_none()), "a key's time");
 
     // The index, and the manifests that it names.
     let (held, bytes) = proof.indexes.first_key_value().unwrap();
@@ -347,6 +362,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     let index: Value = serde_json::from_slice(&bytes.0).unwrap();
     let commit = &index["annotations"]["org.opencontainers.image.revision"];
     let mut subjects: Vec<String> = Vec::new();
+    let mut files = std::collections::BTreeSet::new();
     if whole {
         for named in index["manifests"].as_array().unwrap() {
             let digest = named["digest"].as_str().unwrap();
@@ -358,6 +374,9 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
             );
             let ecosystem = &named["annotations"]["dev.timber.ecosystem"];
             faults.unless(ecosystem == "file" || ecosystem == "notes", "file");
+            let name = &named["annotations"]["dev.timber.name"];
+            let once = files.insert((ecosystem.to_string(), name.to_string()));
+            faults.unless(once, "two files of one name");
             subjects.push(digest.trim_start_matches("sha256:").to_string());
         }
         faults.unless(subjects.len() == proof.manifests.len(), "manifest");
@@ -392,10 +411,13 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
     let from = case["from"].as_str();
     faults.unless(from.is_none_or(holds), "the move last taken");
 
-    // A move that a key which stands signed says what counted then.
-    let counted = |record: &Envelope| {
+    // A move that a key which stands signed says what counted then: what it
+    // names, by a key whose time was not over by the time of that move.
+    let stands = |key: &Listed, record: &Envelope| {
         let mut claims = last["policy"]["claims"].as_array().unwrap().iter();
-        claims.any(|claim| claim == record.digest().as_str())
+        let counted = claims.any(|claim| claim == record.digest().as_str());
+        let at = last["at"].as_str().unwrap();
+        key.ended.is_none_or(|ended| counted && ended > at)
     };
 
     // Each file's build record, and the result that it carries.
@@ -418,8 +440,8 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         let key = made_by(envelope);
         faults.unless(key.is_some(), "key");
         faults.unless(key.is_none_or(|key| key.builds), "what a key may sign");
-        let stands = key.is_none_or(|key| !key.ended || counted(envelope));
-        faults.unless(stands, "a build's key's time");
+        let stood = key.is_none_or(|key| stands(key, envelope));
+        faults.unless(stood, "a build's key's time");
         let definition = &record["predicate"]["buildDefinition"];
         let of = &definition["externalParameters"]["component"];
         faults.unless(*of == reader["component"], "component");
@@ -433,14 +455,14 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
         let carried = &record["predicate"]["runDetails"]["byproducts"];
         let carried = carried.as_array().map_or(&[][..], Vec::as_slice);
         faults.unless(!carried.is_empty(), "test");
-        for result in carried {
-            let result = STANDARD.decode(result["content"].as_str().unwrap());
+        for beside in carried {
+            let result = STANDARD.decode(beside["content"].as_str().unwrap());
             let result = Envelope::read(&result.unwrap()).unwrap();
             let mut of_results = keys.iter();
             let key = of_results.find(|key| key.checks.contains(&"shop:test") && key.made(&result));
             faults.unless(key.is_some(), "a result's key");
-            let stands = key.is_none_or(|key| !key.ended || counted(&result));
-            faults.unless(stands, "a result's key's time");
+            let stood = key.is_none_or(|key| stands(key, &result));
+            faults.unless(stood, "a result's key's time");
             let result = statement(&result);
             let mut ran = result["subject"].as_array().unwrap().iter();
             let ran = ran.find(|check| check["name"] == "shop:test@x86_64-linux");
@@ -458,6 +480,12 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
             let passed = run["passedTests"].as_array().unwrap();
             let passed = passed.iter().any(|check| check == "shop:test@x86_64-linux");
             faults.unless(passed, "test");
+            // The words beside a pass say the same as it does.
+            let words = &beside["annotations"];
+            let said = beside["name"] == "shop:test"
+                && words["build"] == *build
+                && words["result"] == "PASSED";
+            faults.unless(said, "the words beside a result");
         }
 
         // The test of it, where the reader asks for one.
@@ -468,7 +496,7 @@ fn faults(written: &[u8], keys: &[Listed], reader: &Value, case: &Value) -> Vec<
                 about_it(&test)
                     && test["predicateType"] == "https://in-toto.io/attestation/test-result/v0.1"
                     && test["predicate"]["result"] == "PASSED"
-                    && key.is_some_and(|key| key.tests && !key.ended)
+                    && key.is_some_and(|key| key.tests && stands(key, envelope))
             });
             let mut named = tests.map(|envelope| {
                 let test = statement(envelope);
@@ -542,6 +570,10 @@ fn proof_cases_are_wrong_in_one_thing_each() {
         ("a-result-by-another-checks-key", &["a result's key"]),
         ("a-result-by-an-ended-key", &["a result's key's time"]),
         ("a-result-that-counted-before-its-key-ended", &[]),
+        (
+            "a-result-whose-key-ended-before-the-move",
+            &["a result's key's time"],
+        ),
         ("a-build-of-another-commit", &["a build's commit"]),
         ("a-move-of-another-commit", &["the move's commit"]),
         ("another-tools-record", &[]),

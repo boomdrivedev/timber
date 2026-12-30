@@ -89,7 +89,9 @@ const FORMER: Key = Key {
     namespace: NAMESPACE,
     seed: [4; 32],
 };
+/// Before the first move, and after it.
 const ENDS: &str = "20261201Z";
+const ENDS_AFTER: &str = "20261225Z";
 
 /// A key that the reader trusts for builds alone.
 const BUILDER: Key = Key {
@@ -113,11 +115,17 @@ const LINTER: Key = Key {
     seed: [6; 32],
 };
 
-/// The merge queue's key before this one, whose time is over.
+/// The merge queue's key before this one, whose time was over after the first
+/// move, and the one before that, whose time was over before it.
 const OLD_QUEUE: Key = Key {
     signer: "old-queue",
     namespace: RESULT_NAMESPACE,
     seed: [7; 32],
+};
+const OLDER_QUEUE: Key = Key {
+    signer: "older-queue",
+    namespace: RESULT_NAMESPACE,
+    seed: [8; 32],
 };
 
 /// A P-256 key as AWS KMS holds one: its ARN, which its signatures name, and
@@ -681,6 +689,11 @@ kinds = ["verdict"]
 checks = ["shop:test"]
 
 [signers.old-queue]
+ssh = 'valid-before="{ENDS_AFTER}" {}'
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.older-queue]
 ssh = 'valid-before="{ENDS}" {}'
 kinds = ["verdict"]
 checks = ["shop:test"]
@@ -693,7 +706,7 @@ checks = ["shop:lint"]
 [acceptance]
 require = [
   {{ kind = "provenance", signers = ["host", "ci"] }},
-  {{ kind = "verdict", check = "shop:test", signers = ["queue", "old-queue"] }},{wanted}
+  {{ kind = "verdict", check = "shop:test", signers = ["queue", "old-queue", "older-queue"] }},{wanted}
 ]
 "#,
         HOST.public(),
@@ -702,6 +715,7 @@ require = [
         BUILDER.public(),
         QUEUE.public(),
         OLD_QUEUE.public(),
+        OLDER_QUEUE.public(),
         LINTER.public(),
     )
 }
@@ -730,7 +744,7 @@ kinds = ["provenance", "promotion"]
 # The release machine's key before this one.
 [signers.acme-versions-before]
 public_key = "acme-versions-before.pem"
-ends = "{ENDS}"
+ends = "{ENDS_AFTER}"
 kinds = ["provenance", "promotion"]
 {word}
 [signers.acme-checks]
@@ -844,6 +858,14 @@ fn cases() -> Vec<(String, Vec<u8>)> {
     );
     let counted_by_an_old_queue = by_an_old_queue.clone();
     by_an_old_queue.counted.pop();
+    // One that the last move names, by a key whose time was over by then.
+    let by_an_older_queue = published(
+        0,
+        &Holds {
+            result_by: By::Key(&OLDER_QUEUE),
+            ..right()
+        },
+    );
     // The same of a build record by the release machine's key before this one,
     // where the new one moves the channel back to its version.
     let built_before = published(
@@ -1032,6 +1054,10 @@ fn cases() -> Vec<(String, Vec<u8>)> {
             ),
         ),
         (
+            "a-result-whose-key-ended-before-the-move",
+            proof(&by_an_older_queue, chain(&[(&by_an_older_queue, PUBLISH)])),
+        ),
+        (
             "a-build-of-another-commit",
             one_of(
                 Holds {
@@ -1212,6 +1238,10 @@ fn cases() -> Vec<(String, Vec<u8>)> {
                 "old-queue signed the check's result, and its time in the reader's policy is over",
             ),
             right("a-result-that-counted-before-its-key-ended"),
+            wrong(
+                "a-result-whose-key-ended-before-the-move",
+                "older-queue signed the check's result, and its time was over before the move that names it",
+            ),
             wrong(
                 "a-build-of-another-commit",
                 "the build record names another commit than the index",
@@ -1395,9 +1425,9 @@ pub fn files() -> Vec<(String, Vec<u8>)> {
     let mut allowed = [HOST, QUEUE, ADA, BUILDER, LINTER]
         .map(|key| key.allowed())
         .concat();
-    for former in [FORMER, OLD_QUEUE] {
+    for (former, ends) in [(FORMER, ENDS), (OLD_QUEUE, ENDS_AFTER), (OLDER_QUEUE, ENDS)] {
         let namespaces = format!("namespaces=\"{}\"", former.namespace);
-        let ends = format!("{namespaces},valid-before=\"{ENDS}\"");
+        let ends = format!("{namespaces},valid-before=\"{ends}\"");
         allowed += &former.allowed().replace(&namespaces, &ends);
     }
     let mut files = vec![

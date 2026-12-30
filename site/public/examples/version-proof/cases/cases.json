@@ -292,6 +292,17 @@
       "timber": "not_checked"
     },
     {
+      "case": "a-result-whose-key-ended-before-the-move",
+      "proof": "a-result-whose-key-ended-before-the-move.json",
+      "policy": "policy.toml",
+      "branch": "main",
+      "sigstore": null,
+      "from": null,
+      "move": null,
+      "wrong": "older-queue signed the check's result, and its time was over before the move that names it",
+      "timber": "refused"
+    },
+    {
       "case": "a-build-of-another-commit",
       "proof": "a-build-of-another-commit.json",
       "policy": "policy.toml",

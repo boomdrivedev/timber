@@ -469,7 +469,7 @@ use toml::Spanned;
 use weir_cadence::Schedule;
 use weir_duration::{parse_duration, DurationOptions};
 
-use crate::profiles::signer::public_key;
+use crate::profiles::signer::{self, public_key};
 use crate::trust::Roots;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
@@ -695,6 +695,23 @@ struct Read {
 pub(crate) struct Word {
     pub vouching: Vec<SignerId>,
     pub unasked: Vec<SignerId>,
+}
+
+/// The words why a key whose word is taken for a merge is refused: another of
+/// `written` lists the same one. Whoever holds it could then sign a version
+/// and its checks, under two names.
+fn apart(word: &Word, written: &[NamedSigner]) -> Result<(), String> {
+    for vouches in written.iter().filter(|s| word.vouching.contains(&s.id)) {
+        let mut others = written.iter().filter(|other| other.id != vouches.id);
+        if let Some(other) = others.find(|other| signer::same_key(vouches, other)) {
+            return Err(format!(
+                "[signers.{}] names {VOUCHES}, and [signers.{}] lists the same key: whoever holds \
+                 one key for both could sign a version and its checks; give each a key of its own",
+                vouches.id, other.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// What `[signers]` and `[roots]` hold: the signers in the file's order,
@@ -1092,6 +1109,7 @@ impl Parsed {
         written.sort_by_key(|(at, _)| *at);
         let written: Vec<NamedSigner> = written.into_iter().map(|(_, s)| s).collect();
         reporters_installations(file, &written).map_err(unreadable)?;
+        apart(&word, &written).map_err(unreadable)?;
         Ok(Signed {
             word,
             written,

@@ -18,13 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 use serde_json::Value;
-use timber_seams::once::twice;
+use timber_seams::once::two_ways;
 use timber_seams::{
     utc, ActRefused, Address, Asker, Audience, Branch, Chain, ChannelId, ChannelName, Check, Claim,
     ClaimKind, ComponentName, DeclaredChannel, Digest, EcosystemName, Envelope, HeldReports,
     IndexMeta, InstallationName, Made, NamedSigner, Outcome, Promotion, Proof, Read, Required,
-    RequiredClaim, Revision, SeamError, SeamResult, SignedAs, Signer, SignerId, Source, Unbuilt,
-    Verdicts, Version, Why, FILE, NOTES,
+    RequiredClaim, Revision, Satisfied, SeamError, SeamResult, SignedAs, Signer, SignerId, Source,
+    Unbuilt, Verdicts, Version, Why, FILE, IN_TOTO, NOTES,
 };
 
 use crate::check::{self, Found, Head, Judging, Placing, Reading};
@@ -36,7 +36,7 @@ use crate::landed::{self, policy_at, Landed};
 use crate::names::{self, tell_for, ReadFor, Repository};
 use crate::policy::{Blob, Givens, Parsed, ReadFrom};
 use crate::profiles::signer::kms::{Kms, NO_SERVICE};
-use crate::profiles::signer::{following, public_key::PublicKey, workflow::Root};
+use crate::profiles::signer::{ends, following, public_key::PublicKey, workflow::Root};
 use crate::provenance::Provenance;
 use crate::told::{tell_carried, tell_run, Recorded, Told, Vouching};
 
@@ -271,7 +271,7 @@ pub enum LandingBy {
 pub fn check(proof: &Proof, reader: &Anchors<'_>, root: &Root, at: i64) -> SeamResult<Checked> {
     let mut signers = following(root, at);
     signers.insert(0, Box::new(PublicKey { at }));
-    told_by(proof, reader, &signers)
+    told_by(proof, reader, signers)
 }
 
 /// [`check`], each signature told by `signers`, in order.
@@ -284,8 +284,13 @@ pub fn check(proof: &Proof, reader: &Anchors<'_>, root: &Root, at: i64) -> SeamR
 pub fn told_by(
     proof: &Proof,
     reader: &Anchors<'_>,
-    signers: &[Box<dyn Signer>],
+    signers: Vec<Box<dyn Signer>>,
 ) -> SeamResult<Checked> {
+    let signers: Vec<Box<dyn Signer>> = signers
+        .into_iter()
+        .map(|signer| Box::new(OfOne(signer)) as Box<dyn Signer>)
+        .collect();
+    let signers = &signers;
     let Given { policy, named } = reader.policy;
     let word = policy.word();
     let landed = Landed::recorded(reader.branch, named).by_the_word_of(word.vouching);
@@ -318,12 +323,14 @@ pub fn told_by(
         repository: Own(reader.repository),
     };
     let (mut claims, unknown) = checker.claims(proof)?;
+    let last = &checker.counted_then(last, &claims);
     for told in &mut claims {
         let counted = last.promotion.policy.claims.contains(&told.claim);
         if told.expired && told.answer == Answer::Counts && !counted {
             told.answer = Answer::Refused {
-                why: "the listing of its signer has ended, and the last move does not name it \
-                      among the claims that it counted"
+                why: "the listing of its signer has ended, and it is not among the claims that \
+                      the last move names and that counted then: one whose signer's listing had \
+                      ended before that move did not"
                     .into(),
             };
         }
@@ -331,7 +338,7 @@ pub fn told_by(
     let earlier = checker.earlier(before)?;
     let (mut last_told, not_checked) = checker.judged(last, &claims)?;
     if last_told.answer == Answer::Counts {
-        last_told.vouched_by = checker.vouched_by(&last_told, &claims);
+        last_told.vouched_by = checker.vouched_by(last, &last_told, &claims)?;
         last_told.landing = Some(match last_told.vouched_by.is_empty() {
             true => LandingBy::Run,
             false => LandingBy::Key,
@@ -412,27 +419,85 @@ fn whole(links: &[order::Link<'_>], from: Option<&Digest>) -> SeamResult<()> {
     ))
 }
 
+/// A signer that tells an envelope of exactly one signature alone, a result
+/// that a build record carries among them: of two, one reader would take the
+/// first, and another any that is good.
+struct OfOne(Box<dyn Signer>);
+
+impl Signer for OfOne {
+    fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
+        self.0.sign(claim, identity)
+    }
+
+    fn verify(
+        &self,
+        attestation: &Envelope,
+        signers: &[NamedSigner],
+        signed_as: SignedAs,
+    ) -> SeamResult<Made> {
+        if attestation.sole().is_none() {
+            return Err(SeamError::refused(
+                &source(),
+                Why::NoNamedSigner {
+                    checked: signers.iter().map(|named| named.id.clone()).collect(),
+                },
+                Some(signatures(attestation)),
+            ));
+        }
+        self.0.verify(attestation, signers, signed_as)
+    }
+
+    fn listing_of(&self, attestation: &Envelope, signed_as: SignedAs) -> Option<String> {
+        self.0.listing_of(attestation, signed_as)
+    }
+
+    fn fingerprint_of(&self, listing: &str) -> Option<String> {
+        self.0.fingerprint_of(listing)
+    }
+
+    fn reads(&self, listing: &NamedSigner) -> bool {
+        self.0.reads(listing)
+    }
+
+    fn lists_a_key(&self, listing: &NamedSigner) -> bool {
+        self.0.lists_a_key(listing)
+    }
+}
+
+/// Why `envelope`, which has not one signature, counts for nothing.
+fn signatures(envelope: &Envelope) -> String {
+    let held = envelope.signatures.len();
+    format!("its envelope has {held} signatures, and a signed record has one")
+}
+
 /// Refused where a payload, an index or a manifest of `proof`, or the payload
-/// of a result that a build record carries, gives one member twice: two
-/// readers would read two records of it, both under one good signature. The
-/// proof and its envelopes were held to the same as they were read.
+/// of a result that a build record carries, gives one member twice, or is not
+/// read whole for another reason: two readers would read two records of it,
+/// both under one good signature. The proof and its envelopes were held to the
+/// same as they were read. A payload of another type than a statement's is
+/// asked nothing, since nobody reads it.
 fn read_one_way(proof: &Proof) -> SeamResult<()> {
-    let one_way = |what: &dyn Fn() -> String, bytes: &[u8]| match twice(bytes) {
-        Some(said) => Err(refused(format!("{} is read in two ways: {said}", what()))),
+    let one_way = |what: &dyn Fn() -> String, bytes: &[u8]| match two_ways(bytes) {
+        Some(said) => Err(refused(format!(
+            "two readers may read {} in two ways: {said}",
+            what()
+        ))),
         None => Ok(()),
     };
+    let statement = |envelope: &&Envelope| envelope.payload_type == IN_TOTO;
     for (digest, bytes) in proof.indexes.iter().chain(&proof.manifests) {
         one_way(&|| digest.to_string(), &bytes.0)?;
     }
-    for envelope in proof.claims.iter().chain(&proof.moves) {
+    let records = proof.claims.iter().chain(&proof.moves);
+    for envelope in records.filter(statement) {
         one_way(
             &|| format!("the payload of {}", envelope.digest()),
             &envelope.payload,
         )?;
         let claim = Claim::from_envelope(envelope);
         let record = claim.as_ref().and_then(Provenance::of);
-        for result in record.iter().flat_map(|record| &record.carried) {
-            let result = &result.envelope;
+        let carried = record.iter().flat_map(|record| &record.carried);
+        for result in carried.map(|result| &result.envelope).filter(statement) {
             one_way(
                 &|| format!("the payload of the result {}", result.digest()),
                 &result.payload,
@@ -499,7 +564,8 @@ fn index_of(proof: &Proof, wanted: &Digest) -> SeamResult<IndexMeta> {
 /// Each file that `index` names, by the SHA-256 that its manifest gives, and
 /// the manifest of the version's notes, which timber writes and nobody
 /// installs. Refused naming it where the index names anything else, since only
-/// a plain file is told by the SHA-256 of its own bytes. The
+/// a plain file is told by the SHA-256 of its own bytes, and where it names two
+/// files by one name, since a name then tells neither. The
 /// manifests of `proof` have to be those that the index names, each once and
 /// no other, and each the bytes that its digest names: so a file's own
 /// SHA-256 is as good as the signed record that names the index.
@@ -538,6 +604,11 @@ fn files(proof: &Proof, index: &IndexMeta) -> SeamResult<(Vec<File>, Option<Dige
         }
         let digest = index::file_of(bytes)
             .map_err(|said| SeamError::unreadable(&source(), what(), Some(said)))?;
+        if files.iter().any(|file: &File| file.name == *name) {
+            return Err(refused(format!(
+                "the index names two files {name}, so the name tells neither's bytes"
+            )));
+        }
         files.push(File {
             name: name.clone(),
             digest,
@@ -896,6 +967,9 @@ impl Checker<'_> {
                                   not count, or it is of another build"
                                 .into(),
                         },
+                        None if result.envelope.sole().is_none() => Answer::Refused {
+                            why: signatures(&result.envelope),
+                        },
                         None => match told.is_misnamed() {
                             Some(claim) => misnamed(&claim),
                             None if !Recorded::from(result).is_said() => Answer::Refused {
@@ -947,26 +1021,83 @@ impl Checker<'_> {
         Ok(told)
     }
 
-    /// The signers by whose word alone `last`, which counts, is of a version
-    /// built from a merged commit: the move's own, and each one's of a build
-    /// record of an artifact that no workflow's run signed another for.
-    fn vouched_by(&self, last: &Last, claims: &[ClaimTold]) -> Vec<SignerId> {
-        let vouches = |signer: &&SignerId| self.landed.vouched().contains(*signer);
-        let mut by: BTreeSet<&SignerId> = last.signer.iter().filter(vouches).collect();
+    /// `link`, the last move, naming of the claims that it counted those alone
+    /// that did count then: one whose signer's listing had ended by the time
+    /// that the move names did not, though the move names it
+    /// (a-lapsed-signers-signature-is-made-and-expired).
+    fn counted_then<'l>(&self, link: &order::Link<'l>, claims: &[ClaimTold]) -> order::Link<'l> {
         let listed = self.policy().signers();
+        let at = i64::try_from(link.promotion.at).unwrap_or(i64::MAX);
+        let had_ended = |told: &&ClaimTold| {
+            let by = |named: &&NamedSigner| Some(&named.id) == told.signer.as_ref();
+            let end = listed.iter().find(by).and_then(ends);
+            told.expired && end.is_some_and(|end| end <= at)
+        };
+        let ended: BTreeSet<&Digest> = claims
+            .iter()
+            .filter(had_ended)
+            .map(|told| &told.claim)
+            .collect();
+        let named = &link.promotion.policy;
+        let counted = named.claims.iter().filter(|claim| !ended.contains(claim));
+        order::Link {
+            digest: link.digest.clone(),
+            envelope: link.envelope,
+            promotion: Promotion {
+                policy: Satisfied {
+                    revision: named.revision.clone(),
+                    claims: counted.cloned().collect(),
+                },
+                ..link.promotion.clone()
+            },
+            revision: link.revision.clone(),
+            before: link.before.clone(),
+        }
+    }
+
+    /// The signers by whose word alone `last`, the move `link` that counts, is
+    /// of a version built from a merged commit: the move's own, and for each
+    /// artifact whose landing no run's record shows, the signer of the record
+    /// that shows it. A record shows it where the check of a build record takes
+    /// it alone, so one of another commit's run is none.
+    fn vouched_by(
+        &self,
+        link: &order::Link<'_>,
+        last: &Last,
+        claims: &[ClaimTold],
+    ) -> SeamResult<Vec<SignerId>> {
+        let vouched = self.landed.vouched();
+        let own = last.signer.iter().filter(|signer| vouched.contains(signer));
+        let mut by: BTreeSet<SignerId> = own.cloned().collect();
+        let required = self.required()?;
         for artifact in self.index.artifacts() {
-            let records = claims.iter().filter(|told| {
-                told.on == artifact.digest
-                    && told.kind == ClaimKind::Provenance
-                    && told.answer == Answer::Counts
-            });
-            let signers: Vec<&SignerId> = records.filter_map(|told| told.signer.as_ref()).collect();
-            let by_key = |signer: &&SignerId| check::by_key(self.signers, &listed, signer);
-            if signers.iter().all(by_key) {
-                by.extend(signers.into_iter().filter(vouches));
+            let records = self.claims.get(&artifact.digest);
+            let shown = |vouched: &[SignerId]| {
+                let landing = check::Landing {
+                    branch: self.reader.branch,
+                    revision: &self.revision,
+                    results: None,
+                    vouched,
+                    counted: &link.promotion.policy.claims,
+                };
+                records.into_iter().flatten().find(|record| {
+                    let own = std::slice::from_ref(**record);
+                    let (read_for, promoters) = (self.read_for(), required.promoted_by());
+                    let artifacts = [(&artifact.digest, own)];
+                    check::build_record(self.signers, &read_for, &landing, promoters, &artifacts)
+                        .is_ok()
+                })
+            };
+            if shown(&[]).is_some() {
+                continue;
+            }
+            if let Some(record) = shown(vouched) {
+                let digest = record.digest();
+                let mut told = claims.iter().filter(|told| told.claim == digest);
+                by.extend(told.find_map(|told| told.signer.clone()));
             }
         }
-        by.into_iter().cloned().collect()
+        Ok(by.into_iter().collect())
     }
 
     /// Which signer of the policy made `link`, whatever it may sign; none

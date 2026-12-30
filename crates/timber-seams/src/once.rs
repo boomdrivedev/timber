@@ -77,11 +77,11 @@ impl<'de> Deserialize<'de> for Once {
     }
 }
 
-/// Why `bytes`, which are JSON, are read in two ways: the member that an
-/// object of them gives twice. None where each gives each once, and for bytes
-/// that are no JSON, which no reader reads.
-pub fn twice(bytes: &[u8]) -> Option<String> {
-    serde_json::from_slice::<Value>(bytes).ok()?;
+/// Why two readers may read `bytes` in two ways: the member that an object of
+/// them gives twice, or what else keeps them from being read whole, such as a
+/// number that is too large, since a reader that passes over the member with it
+/// goes on to the others. None where each object gives each member once.
+pub fn two_ways(bytes: &[u8]) -> Option<String> {
     let read = serde_json::from_slice::<Once>(bytes);
     read.err().map(|e| e.to_string())
 }
@@ -98,7 +98,7 @@ mod tests {
         let Once(read) = serde_json::from_str(text).unwrap();
         let plain = json!({ "a": [1, -2, 1.5, true, null, "x"], "b": { "a": {} } });
         assert_eq!(read, plain);
-        assert_eq!(twice(text.as_bytes()), None);
+        assert_eq!(two_ways(text.as_bytes()), None);
     }
 
     /// At any depth, and where the two are written in two ways.
@@ -109,9 +109,17 @@ mod tests {
             r#"[{"a":{"to":1,"b":2,"to":3}}]"#,
             r#"{"to":1,"\u0074o":2}"#,
         ] {
-            let said = twice(text.as_bytes()).unwrap();
+            let said = two_ways(text.as_bytes()).unwrap();
             assert!(said.contains("it gives `to` twice"), "{said}");
         }
-        assert_eq!(twice(b"no JSON"), None);
+    }
+
+    /// A reader of one member alone passes over a number that no other reads,
+    /// and what is given twice after it.
+    #[test]
+    fn a_text_that_is_not_read_whole_is_refused_whatever_keeps_it() {
+        let text = br#"{"later":1e999,"to":1,"to":2}"#;
+        assert!(two_ways(text).unwrap().contains("out of range"));
+        assert!(two_ways(b"no JSON").is_some());
     }
 }

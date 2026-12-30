@@ -34,7 +34,12 @@ kinds = ["verdict"]
 checks = ["shop:test"]
 
 [signers.old-queue]
-ssh = 'valid-before="20261201Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs'
+ssh = 'valid-before="20261225Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs'
+kinds = ["verdict"]
+checks = ["shop:test"]
+
+[signers.older-queue]
+ssh = 'valid-before="20261201Z" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBOY9ixtGkV8UbpqS189vS9p/KkyFiGNyJl+QWvRfZPK'
 kinds = ["verdict"]
 checks = ["shop:test"]
 
@@ -46,6 +51,6 @@ checks = ["shop:lint"]
 [acceptance]
 require = [
   { kind = "provenance", signers = ["host", "ci"] },
-  { kind = "verdict", check = "shop:test", signers = ["queue", "old-queue"] },
+  { kind = "verdict", check = "shop:test", signers = ["queue", "old-queue", "older-queue"] },
   { kind = "test", signers = ["host"] },
 ]

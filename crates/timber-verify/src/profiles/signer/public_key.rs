@@ -54,6 +54,18 @@ fn listed(listing: &str) -> Option<(VerifyingKey, Option<i64>)> {
     Some((VerifyingKey::from_public_key_der(&der).ok()?, ends))
 }
 
+/// When the listing `named` ends; none where it has no end or is of no key in
+/// a file.
+pub(super) fn ends(named: &NamedSigner) -> Option<i64> {
+    listed(&named.verified_by)?.1
+}
+
+/// The point of the key that `listing` lists.
+pub(super) fn bytes_of(listing: &str) -> Option<Vec<u8>> {
+    let (key, _) = listed(listing)?;
+    Some(key.to_encoded_point(false).as_bytes().to_vec())
+}
+
 /// The profile telling a listing's end against `at`, in seconds since the
 /// epoch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
