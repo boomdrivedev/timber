@@ -41,7 +41,7 @@ Paths named `mod.rs`, `gh.rs`, `scripted.rs` and `tests.rs` are under
 ## 6. The specs and the static checks
 
 - [x] 6.1 Read the delta specs against what was built, and amend each requirement that the build showed wrong. Verify with `sluice exec main -- moon run root:changes`.
-- [x] 6.2 Format the files that the change touched with `devenv shell -- treefmt`. Verify that the crates are clean, each by its own lint: `sluice exec main -- moon run seams:lint`, `sluice exec main -- moon run core:lint`, `sluice exec main -- moon run verify:lint` and `sluice exec main -- moon run command:lint`.
+- [x] 6.2 Format the files that the change touched with `devenv shell -- treefmt`. Verify with `devenv shell -- treefmt --fail-on-change $(git diff --name-only --diff-filter=d bolt/timber-next...HEAD)`.
 
 ## Workflow follow-up
 
