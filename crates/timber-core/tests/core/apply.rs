@@ -776,7 +776,7 @@ fn the_verified_version_names_the_components_tag() {
     world
         .fakes
         .policy
-        .declares_at(&revision, cache_on(web, Some("fake")));
+        .declares_at(&revision, cache_on(web.clone(), Some("fake")));
     let target = world.fakes.target(&fake());
 
     let answer = applied_over(
@@ -796,6 +796,17 @@ fn the_verified_version_names_the_components_tag() {
     let handed = verified(&apply.given["version"]);
     let proof = handed.proof().expect("a proof was gathered");
     assert!(proof.unwrap().indexes.contains_key(&index));
+    // The one move that this test made, to that version.
+    let moves = world.fakes.drive_store.chain(&web).unwrap().claims;
+    let [made] = &moves[..] else {
+        panic!("not one move: {moves:?}")
+    };
+    let made = Claim::from_envelope(made).and_then(|claim| timber_seams::Promotion::of(&claim));
+    let to = timber_seams::Moved {
+        version: Version::new("1.2.0"),
+        index: index.clone(),
+    };
+    assert_eq!(made.map(|promotion| promotion.to), Some(to));
     let expected = Verified::new(
         index,
         Version::new("1.2.0"),
@@ -804,7 +815,9 @@ fn the_verified_version_names_the_components_tag() {
     );
     assert_eq!(
         handed.clone(),
-        expected.with_proof(handed.proof().unwrap().cloned()),
+        expected
+            .with_proof(handed.proof().unwrap().cloned())
+            .with_moves(moves),
         "the target was handed another version or tag"
     );
     assert_eq!(apply.given["version"]["tag"], json!("web-v1.2.0"));

@@ -31,12 +31,12 @@ use timber_fakes::{
     Call, DriveStoreOp, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp,
 };
 use timber_seams::{
-    AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given, Head,
-    Installation, InstallationId, InstallationName, IntegrationName, IssueKey, NamedSigner,
-    NotesFrom, OutputSetting, Required, RequiredClaim, Revision, Running, Seam, SeamError,
-    SeamResult, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold, Verified, Version,
-    Why,
+    AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, Claim,
+    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given,
+    Head, Installation, InstallationId, InstallationName, IntegrationName, IssueKey, Moved,
+    NamedSigner, NotesFrom, OutputSetting, Promotion, Required, RequiredClaim, Revision, Running,
+    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold,
+    Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -926,7 +926,8 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
     handed_the_head(world, &asked(&target)[2], &second);
 }
 
-/// `apply` was handed 0.2.0 at `second`, with a proof of that index.
+/// `apply` was handed 0.2.0 at `second`, with a proof of that index and the
+/// one move that [`applying`] made, `stable`'s to that version.
 fn handed_the_head(world: &FakeWorld, apply: &Call<TargetOp>, second: &Digest) {
     let handed: Verified =
         serde_json::from_value(apply.given["version"].clone()).expect("a verified version");
@@ -935,9 +936,26 @@ fn handed_the_head(world: &FakeWorld, apply: &Call<TargetOp>, second: &Digest) {
     let indexes: Vec<&Digest> = proof.indexes.keys().collect();
     assert_eq!(indexes, [second], "the proof is of another index");
     let (version, store) = (Version::new("0.2.0"), world.store());
+    let chain = world.fakes.drive_store.chain(&channel(STABLE));
+    let moves = ok(chain, "stable's chain").claims;
+    let [made] = &moves[..] else {
+        panic!("stable holds other than one move: {moves:?}")
+    };
+    let made = Claim::from_envelope(made).and_then(|claim| Promotion::of(&claim));
+    let to = Moved {
+        version: version.clone(),
+        index: second.clone(),
+    };
+    assert_eq!(
+        made.map(|promotion| promotion.to),
+        Some(to),
+        "stable's one move is to another version"
+    );
     assert_eq!(
         handed,
-        Verified::new(second.clone(), version, "v0.2.0", store).with_proof(Ok(proof)),
+        Verified::new(second.clone(), version, "v0.2.0", store)
+            .with_proof(Ok(proof))
+            .with_moves(moves),
         "the target was handed another version than the head's"
     );
 }
