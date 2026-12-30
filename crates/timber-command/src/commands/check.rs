@@ -921,6 +921,40 @@ jobs:
         assert!(printed.contains("laptop"), "{printed}");
     }
 
+    // Requirement: timber check prints what a preview's settings fill to
+
+    #[test]
+    fn each_setting_that_names_the_channel_is_shown_filled_for_a_bolt_that_stands() {
+        let policy = "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+                      [channels.web.\"alpha-x\"]\npolicy = \"manual\"\n\n";
+        let (code, printed) = Scratch::of(policy).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("[channels.web.alpha-x]"), "{printed}");
+
+        let s = preview(
+            "alpha/*",
+            "alchemy = { stage = \"p-{{channel_slug}}\", stack = \"web\" }",
+        );
+        let shown = |s: &Scratch| {
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            let filled = printed.lines().filter(|line| line.contains(" for "));
+            filled.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&s), [""; 0], "no bolt stands");
+        let repo = git2::Repository::open(s.dir.path()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        for branch in ["docs", "bolt/reads/the-store", "bolt/z"] {
+            repo.branch(branch, &head, false).unwrap();
+        }
+        assert_eq!(
+            shown(&s),
+            ["    stage is p-alpha-reads-the-store-e068a938 for bolt/reads/the-store"]
+        );
+        let (_, document) = check_in(&s.at(), &["check", "--json"]);
+        assert!(!document.contains("bolt/reads"), "{document}");
+    }
+
     // Requirement: timber check refuses a gate on a channel pattern
 
     /// No channel is in force by the pattern, so nothing else of the check asks
