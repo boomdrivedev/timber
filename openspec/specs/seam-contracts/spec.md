@@ -1323,8 +1323,8 @@ SHALL be unreadable with the store's words.
 ### Requirement: A policy is held once where the newest declares the same
 
 The drive store SHALL write a policy only where the repository's newest
-policy it holds declares other installations or channels, holding none
-counting as a policy that declares neither; otherwise it SHALL answer it
+policy it holds declares other installations or channels or another start of
+a publish, holding none counting as a policy that declares none of them; otherwise it SHALL answer it
 held and write nothing. It SHALL compare only while it reads its store
 from the source, and write the policy whatever it holds otherwise
 (`timbers-records-are-events-of-its-store-for-each-drive`).
@@ -1341,8 +1341,13 @@ from the source, and write the policy whatever it holds otherwise
 
 #### Scenario: A first policy that declares nothing
 
-- **WHEN** the drive store holds no policy and a policy declaring no installation and no channel is recorded
+- **WHEN** the drive store holds no policy and a policy declaring no installation, no channel and no start of a publish is recorded
 - **THEN** it answers held, and the policies are absent
+
+#### Scenario: A start of a publish named by a later landing
+
+- **WHEN** a policy with no `[publish]` is recorded for revision `4f2a9c1`, and the same policy whose `[publish]` names `{ schedule = "launchd" }` for revision `7b0e3d9`
+- **THEN** the drive store answers two policies, the second naming the schedule `launchd`
 
 #### Scenario: A policy recorded as last read
 

@@ -450,7 +450,7 @@ policy.
 
 The store's tables SHALL keep a row of `policies` for each `Declared`
 event, by its sequence, naming the repository, the branch, the
-revision, the installations, the channels and the changes that wait as
+revision, the installations, the channels, what starts a publish and the changes that wait as
 the event holds them, and the moment, so the repository's newest policy event is its row of the
 greatest sequence.
 
@@ -571,6 +571,40 @@ and no target's settings.
 
 - **WHEN** a policy whose `site` follows `beta` and gives no address is recorded
 - **THEN** its `v1.Declared` event names `site` following `beta` and holds no `address` for it
+
+### Requirement: A Declared event says what starts the publish
+
+A `Declared` event SHALL hold what the policy's `[publish]` names as
+`publish`, whose `runs` is the file's own, one of `ci`, `kind` and
+`schedule` (`a-publish-names-what-runs-it-as-an-apply-does`). Where the
+policy names nothing it SHALL hold no `publish`. timber SHALL start nothing
+by it.
+
+#### Scenario: Each form of runs
+
+- **WHEN** policies are recorded whose `[publish]` names in turn `{ ci = "github-actions" }`, `{ kind = "timber/publish" }` and `{ schedule = "launchd" }`
+- **THEN** each `v1.Declared` event holds `publish` with that one key and name in `runs`, and the drive store answers each as recorded
+
+#### Scenario: A policy that names nothing
+
+- **WHEN** a policy with no `[publish]` is recorded
+- **THEN** its `v1.Declared` event holds no `publish`
+
+#### Scenario: Two bindings
+
+- **WHEN** the store holds a `v1.Declared` event whose `publish` has `runs` `{ "ci": "github-actions", "schedule": "launchd" }`
+- **THEN** the drive store's policies are unreadable, saying that a publish's runs name not exactly one of `ci`, `kind` and `schedule`
+
+### Requirement: A Declared event with no publish does not say what starts one
+
+The drive store SHALL answer a `Declared` event with no `publish` as one that
+does not say what starts a publish, and never as one that says that nothing
+does, since an older timber wrote none whatever its policy named.
+
+#### Scenario: A record of an older timber
+
+- **WHEN** the newest `v1.Declared` event was written by an older timber, and a landing of the same policy, whose `[publish]` names `{ kind = "timber/publish" }`, is recorded
+- **THEN** the older record is answered with what starts a publish not said, and one more event holds that kind
 
 ### Requirement: A Declared installation's machine stands beside ci alone
 

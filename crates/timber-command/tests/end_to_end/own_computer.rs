@@ -9,29 +9,38 @@
 //! (a-channels-policy-says-which-executors-it-trusts,
 //! a-policys-move-counts-only-for-a-version-that-landed-on-its-branch). Then
 //! a second landing is published by `laptop`, a key that the policy does not
-//! list: it moves nothing, and `production` stays at the first version. The
-//! landing that names a signed result is [the unit tests' of sluice's
-//! landing](timber_command::profiles::landing). The binary runs with its
+//! list: it moves nothing, and `production` stays at the first version. And
+//! a landing whose checks ran on `studio`, whose run pushed to the layout on its
+//! own disk, is published by `laptop`: refused naming its own layout where it has
+//! one of its own, and offered with nothing built where it binds studio's. The
+//! binary runs with its
 //! home, its configuration and its state in the scratch directory. Needs
 //! moon and ssh-keygen, so it is in the tools layer.
 
 use crate::scratch;
+use crate::signed_results::{archive, BUILD, CHECK, SYSTEM, WROTE};
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clap::CommandFactory;
+use scratch::recorder::{Ran, Recorder};
 use scratch::{
-    git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Scratch, Task,
+    git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Repo, Scratch, Task,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
+use timber_command::profiles::store::layout::Layout;
+use timber_seams::{Digest, Held, Store as _};
+
+/// The address of the repository: on a computer, and at no forge.
+const ADDRESS: &str = "studio:sites/shop.git";
 
 /// The computer that the policy lists by its host key.
-const STUDIO: &str = "studio";
+pub const STUDIO: &str = "studio";
 
 /// A computer whose key the policy does not list.
-const LAPTOP: &str = "laptop";
+pub const LAPTOP: &str = "laptop";
 
 /// The start of the name of each variable that a CI service, or a gate that
 /// may be running this test, sets.
@@ -65,19 +74,65 @@ fn keygen(path: &Path, comment: &str) -> String {
     public.trim().to_string()
 }
 
+/// The built binary to run in `checkout` with `args`, on the computer whose
+/// home, configuration and state lie in `root`, with no variable of a CI
+/// service.
+pub fn command(root: &Path, checkout: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(crate::program::timber());
+    for (name, _) in std::env::vars_os() {
+        let text = name.to_string_lossy();
+        if text == "CI" || JOBS.iter().any(|start| text.starts_with(start)) {
+            command.env_remove(&name);
+        }
+    }
+    // git as the scratch repositories are made: none of the host's
+    // configuration, a fixed author.
+    for (name, value) in git_command().get_envs() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    command
+        .args(args)
+        .current_dir(checkout)
+        .env("HOME", root.join("home"))
+        .env("XDG_CONFIG_HOME", root.join("config"))
+        .env("XDG_STATE_HOME", root.join("state"));
+    command
+}
+
+/// What `command` exited with and the one JSON document that it printed.
+fn answered(command: Command) -> (Option<i32>, Value) {
+    let (code, json, _) = said(command);
+    (code, json)
+}
+
+/// [`answered`], and what `command` said on standard error.
+fn said(mut command: Command) -> (Option<i32>, Value, String) {
+    let out = command.output().expect("the binary runs");
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!(
+            "{command:?} printed no JSON document ({e}): {}{said}",
+            String::from_utf8_lossy(&out.stdout)
+        )
+    });
+    (out.status.code(), json, said)
+}
+
 /// The computer and its scratch repository, landed on a plain branch.
-struct Host {
-    scratch: Scratch,
-    folder: PathBuf,
+pub struct Host {
+    pub scratch: Scratch,
+    pub folder: PathBuf,
 }
 
 impl Host {
-    fn new() -> Host {
+    pub fn new() -> Host {
         let scratch = Scratch::new();
         let repo = &scratch.repo;
         // A bare repository on a computer, reached by SSH, and no forge.
-        let address = "studio:sites/shop.git";
-        reached_by_ssh(&repo.path, &scratch.remote, address, "studio");
+        reached_by_ssh(&repo.path, &scratch.remote, ADDRESS, "studio");
         repo.git(&["config", "branch.main.remote", "origin"]);
         repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
@@ -109,7 +164,7 @@ impl Host {
     }
 
     /// The host's bindings file names `signer` and its key.
-    fn signs_as(&self, signer: &str) {
+    pub fn signs_as(&self, signer: &str) {
         let file = self.scratch.path().join("config/timber/config.toml");
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let key = self.scratch.path().join(signer);
@@ -124,7 +179,7 @@ impl Host {
 
     /// Everything written committed with `message` and pushed: landed on the
     /// plain branch; the commit.
-    fn land(&self, message: &str) -> String {
+    pub fn land(&self, message: &str) -> String {
         let revision = self.scratch.repo.commit(message);
         self.scratch.repo.push();
         revision
@@ -140,40 +195,12 @@ impl Host {
 
     /// [`Host::timber`], and what the binary said on standard error.
     fn timber_said(&self, args: &[&str]) -> (Option<i32>, Value, String) {
-        let mut command = Command::new(crate::program::timber());
-        for (name, _) in std::env::vars_os() {
-            let text = name.to_string_lossy();
-            if text == "CI" || JOBS.iter().any(|start| text.starts_with(start)) {
-                command.env_remove(&name);
-            }
-        }
-        // git as the scratch repositories are made: none of the host's
-        // configuration, a fixed author.
-        for (name, value) in git_command().get_envs() {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
-        let root = self.scratch.path();
-        let out = command
-            .args(args)
-            .arg("--json")
-            .current_dir(&self.scratch.repo.path)
-            .env("HOME", root.join("home"))
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .env("XDG_STATE_HOME", root.join("state"))
-            .output()
-            .expect("the binary runs");
-        let json = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
-            panic!(
-                "timber {args:?} printed no JSON document ({e}): {}{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            )
-        });
-        let said = String::from_utf8_lossy(&out.stderr).into_owned();
-        (out.status.code(), json, said)
+        let args = [args, &["--json"]].concat();
+        said(command(
+            &self.scratch.path(),
+            &self.scratch.repo.path,
+            &args,
+        ))
     }
 
     /// The computer's own `host.toml`, whose drive `d1` keeps the scratch
@@ -203,7 +230,7 @@ impl Host {
     }
 
     /// The index that the folder's state names.
-    fn runs(&self) -> String {
+    pub fn runs(&self) -> String {
         let state = fs::read_to_string(self.folder.with_extension("state")).unwrap();
         state.lines().next().unwrap().to_string()
     }
@@ -279,6 +306,23 @@ fn a_repository_that_a_drive_keeps_is_published_there_and_not_in_local() {
     assert!(!host.holds_a_store_of("local"));
 }
 
+/// The file of a launch stands in the place of `--drive`, so its drive wins
+/// over the one that keeps the repository, and the answer names it.
+#[test]
+fn a_launchs_file_names_its_drive_over_the_one_that_keeps_the_repository() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.keeps_the_repository_in_d1();
+    host.land("feat: the site");
+    let file = host.scratch.path().join("release.json");
+    fs::write(&file, r#"{"drive": "d2", "branch": "main"}"#).unwrap();
+    let (code, json) = host.timber(&["publish", "--params", file.to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["drive"], "d2", "{json}");
+    assert!(host.holds_a_store_of("d2"));
+    assert!(!host.holds_a_store_of("d1"));
+}
+
 #[test]
 fn a_history_in_local_is_not_begun_again_in_the_drive_that_keeps_the_repository() {
     let host = Host::new();
@@ -306,6 +350,143 @@ fn a_history_in_local_is_not_begun_again_in_the_drive_that_keeps_the_repository(
         json["value"]["components"][0]["value"]["version"], "0.2.0",
         "{json}"
     );
+}
+
+// Requirement: A publish refused for what its store lacks names the store
+
+/// The folder of the layout on the disk of the computer at `root`.
+fn layout_of(root: &Path) -> PathBuf {
+    root.join("home/.local/share/timber/layout")
+}
+
+/// `text` as the bindings file of the computer at `root`, `layout` its store.
+fn bind(root: &Path, layout: &Path, text: &str) {
+    let file = root.join("config/timber/config.toml");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let store = format!("[store]\nlayout = {:?}\n", layout.display().to_string());
+    fs::write(file, store + text).unwrap();
+}
+
+/// A landing whose one check ran on `studio`, and a clone of it on `laptop`.
+struct TwoComputers {
+    scratch: Scratch,
+    studio: PathBuf,
+    laptop: PathBuf,
+    clone: Repo,
+    landed: String,
+}
+
+impl TwoComputers {
+    /// The run's file and its signed result pushed to the layout on studio's
+    /// own disk, and a landing that names the result.
+    fn new() -> TwoComputers {
+        let scratch = Scratch::new();
+        let repo = &scratch.repo;
+        reached_by_ssh(&repo.path, &scratch.remote, ADDRESS, "studio");
+        let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
+        let extra = format!(
+            "\n[projections]\nsite = \"file\"\n\n\
+             [signers.{STUDIO}]\nssh = \"{}\"\nkinds = [\"verdict\"]\nchecks = [\"{CHECK}\"]\n",
+            recorder.public_key(STUDIO)
+        );
+        policy_file(repo, &[("site", CHECK)], &extra);
+        repo.commit("feat: the site");
+        repo.push();
+
+        let made = archive();
+        let ran = Ran::made(CHECK, BUILD, &Digest::of(&made));
+        let run = recorder.sign(STUDIO, "c0ffee", SYSTEM, &[ran]);
+        let folder = scratch.path().join("run");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join(format!("{BUILD}.tar.gz")), &made).unwrap();
+        fs::write(folder.join("signed-result.json"), &run).unwrap();
+        let studio = scratch.path().join("computers/studio");
+        bind(&studio, &layout_of(&studio), "");
+        let args = ["push", folder.to_str().unwrap(), "--json"];
+        let (code, pushed) = answered(command(&studio, &repo.path, &args));
+        assert_eq!(code, Some(0), "{pushed}");
+        let landed = recorder.land_with(&[&format!("{CHECK}@{SYSTEM} {}", Digest::of(&run))]);
+
+        let clone = scratch.clone_as("laptops-clone");
+        reached_by_ssh(&clone.path, &scratch.remote, ADDRESS, "studio");
+        TwoComputers {
+            studio,
+            laptop: scratch.path().join("computers/laptop"),
+            clone,
+            landed,
+            scratch,
+        }
+    }
+
+    /// The landing published by laptop, bound to the store `layout`, with no
+    /// moon to build with: its exit, and the answer of the one component.
+    fn published_by_laptop(&self, layout: &Path) -> (Option<i32>, Value) {
+        let key = self.scratch.path().join(LAPTOP);
+        keygen(&key, "host@laptop");
+        let text = format!(
+            "\n[landing]\nsluice = {{ remote = \"origin\" }}\n\n\
+             [signing]\nsigner = \"{LAPTOP}\"\nkey = {:?}\n",
+            key.display().to_string()
+        );
+        bind(&self.laptop, layout, &text);
+        let args = ["publish", &self.landed, "--json"];
+        let mut command = command(&self.laptop, &self.clone.path, &args);
+        command.env("PATH", self.scratch.path_of("git-and-sh", &["git", "sh"]));
+        let (code, json) = answered(command);
+        (code, json["value"]["components"][0].clone())
+    }
+}
+
+/// The names of what `dir` holds.
+fn names(dir: &Path) -> Vec<String> {
+    let entries = fs::read_dir(dir).unwrap();
+    entries
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect()
+}
+
+#[test]
+fn another_computer_with_a_layout_of_its_own_is_refused_naming_it_and_offers_nothing() {
+    let computers = TwoComputers::new();
+    let own = layout_of(&computers.laptop);
+    let (code, component) = computers.published_by_laptop(&own);
+    assert_eq!(code, Some(1), "{component}");
+    assert_eq!(component["error"]["kind"], "refused", "{component}");
+    let words = component["error"].to_string();
+    let asked = format!("timber asked the store layout {}", own.display());
+    for named in [asked.as_str(), "pushed to another store", CHECK] {
+        assert!(words.contains(named), "no {named} in {words}");
+    }
+    let index = fs::read(own.join("index.json")).unwrap();
+    let index: Value = serde_json::from_slice(&index).unwrap();
+    assert_eq!(index["manifests"], json!([]), "something was offered");
+}
+
+#[test]
+fn another_computer_of_the_same_store_offers_the_version_and_builds_nothing() {
+    let computers = TwoComputers::new();
+    let shared = layout_of(&computers.studio);
+    let (code, component) = computers.published_by_laptop(&shared);
+    assert_eq!(code, Some(0), "{component}");
+    assert_eq!(component["value"]["published"], "version", "{component}");
+    let artifact = &component["value"]["artifacts"][0];
+    assert_eq!(artifact["output"], "site", "{component}");
+    let bytes = Digest::parse(artifact["bytes"].as_str().unwrap()).unwrap();
+    let held = Layout::open(&shared).unwrap().read(&bytes);
+    assert_eq!(held, Ok(Held::Bytes(WROTE.to_vec())));
+
+    // moon's cache holds the archive that studio pushed, rendered for the
+    // restore, and nothing of a run of moon, here and in the checkout.
+    let clone = &computers.clone.path;
+    let builds = clone.join(".git/timber/builds").join(&computers.landed);
+    for at in [clone, &builds] {
+        let cache = at.join(".moon/cache");
+        assert_eq!(names(&cache), ["outputs"], "{}", cache.display());
+    }
+    let outputs = clone.join(".moon/cache/outputs");
+    let pushed = format!("{BUILD}.tar.gz");
+    assert_eq!(names(&outputs), [pushed.as_str()]);
+    assert_eq!(fs::read(outputs.join(pushed)).unwrap(), archive());
 }
 
 /// Each command that takes both `--drive` and `--json`, as the command line

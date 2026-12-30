@@ -1157,14 +1157,16 @@ fn declared_policy() -> impl Strategy<Value = DeclaredPolicy> {
         revision(),
         prop::collection::vec(installation, 0..3),
         prop::collection::vec(channel, 0..3),
+        of(started_by()),
         prop::collection::vec(waiting_change(), 0..3),
     )
         .prop_map(
-            |(branch, revision, installations, channels, waits)| DeclaredPolicy {
+            |(branch, revision, installations, channels, publish, waits)| DeclaredPolicy {
                 branch,
                 revision,
                 installations,
                 channels,
+                publish,
                 waits,
             },
         )

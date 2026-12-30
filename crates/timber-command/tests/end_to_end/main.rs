@@ -28,6 +28,7 @@ mod npm;
 mod ports;
 mod registry;
 mod scratch;
+mod terminal;
 #[path = "../upstream/mod.rs"]
 mod upstream;
 
@@ -49,6 +50,7 @@ mod init_actions;
 mod init_setup;
 mod integrations;
 mod keys;
+mod kinds;
 mod landing_branch;
 mod landing_sluice;
 mod laptop;

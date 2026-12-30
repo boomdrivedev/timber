@@ -109,6 +109,11 @@ fn archive(checkout: &Path, build: &BuildId) -> SeamResult<PathBuf> {
     Ok(checkout.join(OUTPUTS).join(format!("{hash}.tar.gz")))
 }
 
+/// Whether `checkout`'s outputs directory holds an archive of `build`.
+pub(super) fn held(checkout: &Path, build: &BuildId) -> SeamResult<bool> {
+    Ok(archive(checkout, build)?.is_file())
+}
+
 /// The archive at `at`, opened; `None` where there is none.
 fn open(at: &Path) -> SeamResult<Option<File>> {
     match File::open(at) {

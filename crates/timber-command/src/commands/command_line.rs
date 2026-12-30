@@ -165,12 +165,19 @@ impl Host {
         self.run_bound(binding, args)
     }
 
-    fn run_bound(&self, binding: Binding, args: &[&str]) -> (i32, String) {
-        let cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
+    /// `args` over `binding`, in the drive that they or their file of
+    /// `--params` name; a file that can't be read stands in its place.
+    fn run_bound(&self, mut binding: Binding, args: &[&str]) -> (i32, String) {
+        use crate::profiles::drive_store::drive::open;
+        let mut cli = Cli::try_parse_from(std::iter::once("timber").chain(args.iter().copied()))
             .expect("the arguments parse");
         let _git = crate::profiles::landing::checkout::git();
+        let binding = cli.take_params(&self.repo).map(|()| {
+            binding.drive = open::drive(cli.command.drive(), None).expect("a drive's name");
+            binding
+        });
         let mut out = Vec::new();
-        let code = run(&cli, &Ok(binding), &self.repo, &mut out);
+        let code = run(&cli, &binding, &self.repo, &mut out);
         (code, String::from_utf8(out).unwrap())
     }
 

@@ -55,8 +55,8 @@ use timber_seams::{
     InstallationAddress, InstallationId, InstallationName, LineValues, NotesFrom, Placed,
     PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
-    SignerId, SoakTime, Source, StoreSync, Suite, SyncFailure, Team, Version, VersionNotes,
-    VersionOutput, WaitingChange, WaitingLine, Why,
+    SignerId, SoakTime, Source, StartedBy, StoreSync, Suite, SyncFailure, Team, Version,
+    VersionNotes, VersionOutput, WaitingChange, WaitingLine, Why,
 };
 use timber_seams::{Taken, Took, REPOSITORY_COMPONENT};
 use timber_verify::export::{self, chain_of, Document, TreeHash};
@@ -1220,7 +1220,9 @@ fn text_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<&'r str, Str
 /// from and the installations its followers see, each left out where there
 /// is none, and its gate in the gate's words, its `policy`, its `require` and its
 /// `approvers`, the teams its policy names, the two lists empty where
-/// there are none, and each change that waits
+/// there are none, what starts the repository's publish, left out where the
+/// policy names nothing (a-publish-names-what-runs-it-as-an-apply-does),
+/// and each change that waits
 /// (a-stores-gate-records-use-the-gates-words,
 /// every-gate-names-its-approvers-as-members).
 fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> Result<v1::Declared, String> {
@@ -1271,6 +1273,7 @@ fn declared(bound: v1::Repository, policy: &DeclaredPolicy) -> Result<v1::Declar
             })
             .collect::<Result<_, String>>()?,
         channels,
+        publish: policy.publish.as_ref().map(publish_written),
         waits: policy
             .waits
             .iter()
@@ -1498,6 +1501,38 @@ fn runs_written(
     Ok(Some(runs))
 }
 
+/// What starts a publish as the event writes it, the policy file's
+/// `[publish]`: its `runs`, a table with one key for the binding.
+fn publish_written(started_by: &StartedBy) -> v1::DeclaredPublish {
+    let mut runs = v1::DeclaredPublishRuns {
+        ci: None,
+        kind: None,
+        schedule: None,
+    };
+    match started_by {
+        StartedBy::Ci(name) => runs.ci = Some(name.clone()),
+        StartedBy::Kind(name) => runs.kind = Some(name.clone()),
+        StartedBy::Schedule(name) => runs.schedule = Some(name.clone()),
+    }
+    v1::DeclaredPublish { runs }
+}
+
+/// What starts a publish, read back from the event's `publish`, or why it
+/// names no one binding.
+fn publish_read(written: &v1::DeclaredPublish) -> Result<StartedBy, String> {
+    let v1::DeclaredPublishRuns { ci, kind, schedule } = &written.runs;
+    match (ci, kind, schedule) {
+        (Some(name), None, None) => Ok(StartedBy::Ci(name.clone())),
+        (None, Some(name), None) => Ok(StartedBy::Kind(name.clone())),
+        (None, None, Some(name)) => Ok(StartedBy::Schedule(name.clone())),
+        _ => Err(PUBLISH_OF_NOT_ONE.into()),
+    }
+}
+
+/// Why a `publish` that names no binding or two is not read, a rule that the
+/// store's schema cannot say.
+const PUBLISH_OF_NOT_ONE: &str = "a publish's runs name not exactly one of ci, kind and schedule";
+
 /// Why a change that waits is neither written nor read, each a rule that the
 /// store's schema cannot say.
 const CHANGE_OF_NOT_ONE: &str =
@@ -1635,11 +1670,18 @@ fn json_column<T: serde::de::DeserializeOwned>(
 
 /// The policy a row of `policies` holds: each installation with what runs
 /// it, its address and its rules for an agent's act, each channel with
-/// its gate, and each change that waits, a part that the event leaves out read as none.
+/// its gate, what starts the repository's publish, and each change that
+/// waits, a part that the event leaves out read as none. For what starts a
+/// publish none is not said, since an older timber's event has no `publish`
+/// whatever its policy names.
 fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
     let installations: Vec<v1::DeclaredInstallationsItem> = json_column(row, "installations")?;
     let channels: Vec<v1::DeclaredChannelsItem> = json_column(row, "channels")?;
     let waits: Vec<v1::DeclaredWaitsItem> = json_column(row, "waits")?;
+    let publish: Option<v1::DeclaredPublish> = match row.get("publish") {
+        None | Some(Value::Null) => None,
+        Some(_) => json_column(row, "publish")?,
+    };
     Ok(DeclaredPolicy {
         branch: Branch::new(text_of(row, "branch")?),
         revision: Revision::new(text_of(row, "revision")?),
@@ -1687,6 +1729,7 @@ fn policy_of(row: &Map<String, Value>) -> Result<DeclaredPolicy, String> {
                 })
             })
             .collect::<Result<_, String>>()?,
+        publish: publish.as_ref().map(publish_read).transpose()?,
         waits: waits.iter().map(change_read).collect::<Result<_, _>>()?,
     })
 }
@@ -1994,6 +2037,7 @@ mod tests {
                 require: vec![],
                 approvers: vec![],
             }],
+            publish: None,
             waits: vec![],
         }
     }
@@ -2841,6 +2885,85 @@ mod tests {
         ] {
             let written = serde_json::from_value(runs).unwrap();
             assert_eq!(runs_read(&written).unwrap_err(), MACHINE_ALONE);
+        }
+    }
+
+    /// What starts a publish is the policy file's own `[publish]`, a `runs` of
+    /// its one key, and a policy that names nothing writes no `publish`. A
+    /// landing that changes it alone is a policy of its own
+    /// (a-publish-names-what-runs-it-as-an-apply-does).
+    #[test]
+    fn what_starts_a_publish_is_written_in_the_files_keys_and_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let forms = [
+                ("4f2a9c1", None, None),
+                (
+                    "7b0e3d9",
+                    Some(StartedBy::Ci("github-actions".into())),
+                    Some(serde_json::json!({ "runs": { "ci": "github-actions" } })),
+                ),
+                (
+                    "9c8d7e6",
+                    Some(StartedBy::Kind("timber/publish".into())),
+                    Some(serde_json::json!({ "runs": { "kind": "timber/publish" } })),
+                ),
+                (
+                    "a1b2c3d",
+                    Some(StartedBy::Schedule("launchd".into())),
+                    Some(serde_json::json!({ "runs": { "schedule": "launchd" } })),
+                ),
+                ("b2c3d4e", None, None),
+            ];
+            let mut made = vec![];
+            for (revision, publish, form) in forms {
+                let policy = DeclaredPolicy {
+                    publish,
+                    ..policy(revision, "srv", None)
+                };
+                let event = declared(v1::Repository("acme/app".into()), &policy).unwrap();
+                let event = serde_json::to_value(event).unwrap();
+                assert_eq!(event.get("publish").cloned(), form, "{event}");
+                made.push(policy);
+            }
+            recorded(&kit, &store, &made).await;
+            assert_eq!(held(&kit, &store), Ok(made));
+        });
+    }
+
+    /// An event that an older timber wrote holds no `publish`: it reads as
+    /// not said, and the landing that names one is recorded after it, though
+    /// it declares the same otherwise.
+    #[test]
+    fn an_older_record_does_not_say_what_starts_a_publish() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let older = policy("4f2a9c1", "srv", None);
+            let event = declared(v1::Repository("acme/app".into()), &older).unwrap();
+            let args = serde_json::to_value(event).unwrap();
+            assert!(args.get("publish").is_none(), "{args}");
+            let input = Event::read("v1.Declared", args).unwrap().input().unwrap();
+            store.commit(vec![input]).await.unwrap();
+            assert_eq!(rows(&store)[0]["publish"], Value::Null);
+            assert_eq!(held(&kit, &store).unwrap()[0].publish, None);
+
+            let named = DeclaredPolicy {
+                publish: Some(StartedBy::Kind("timber/publish".into())),
+                ..policy("7b0e3d9", "srv", None)
+            };
+            recorded(&kit, &store, std::slice::from_ref(&named)).await;
+            assert_eq!(held(&kit, &store), Ok(vec![older, named]));
+        });
+    }
+
+    #[test]
+    fn a_publish_of_no_binding_or_two_is_not_read() {
+        for runs in [
+            serde_json::json!({}),
+            serde_json::json!({ "ci": "github-actions", "schedule": "launchd" }),
+        ] {
+            let written = serde_json::from_value(serde_json::json!({ "runs": runs })).unwrap();
+            assert_eq!(publish_read(&written).unwrap_err(), PUBLISH_OF_NOT_ONE);
         }
     }
 

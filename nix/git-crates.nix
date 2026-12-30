@@ -88,11 +88,19 @@
     rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
     hash = "sha256-ZhnhXSucxnU6L1DQoOMiBrwWtnQ90PfZY8oThYVvFXU=";
   };
+  "weir-engine-0.0.0" = {
+    rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
+    hash = "sha256-ZhnhXSucxnU6L1DQoOMiBrwWtnQ90PfZY8oThYVvFXU=";
+  };
   "weir-git-tree-0.0.0" = {
     rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
     hash = "sha256-ZhnhXSucxnU6L1DQoOMiBrwWtnQ90PfZY8oThYVvFXU=";
   };
   "weir-instance-0.0.0" = {
+    rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
+    hash = "sha256-ZhnhXSucxnU6L1DQoOMiBrwWtnQ90PfZY8oThYVvFXU=";
+  };
+  "weir-kinds-0.0.0" = {
     rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3";
     hash = "sha256-ZhnhXSucxnU6L1DQoOMiBrwWtnQ90PfZY8oThYVvFXU=";
   };

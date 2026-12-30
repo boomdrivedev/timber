@@ -1,0 +1,38 @@
+# timber/apply: the version that a channel names put live on one installation. It
+# runs one command, with no agent. flume fills in {{params}} with the path of the
+# file that the launch carries, one JSON object with the keys `drive`,
+# `component`, `installation` and `start`. flume runs a command in a terminal, so
+# `--yes` says that timber asks nothing there.
+#
+# The run ends in `done` where timber exits 0, and in `failed` at any other end:
+# another exit, or a run that stopped with none. A failed run holds nothing, so
+# another try is another launch.
+#
+# It needs a flume that holds its commit cac6bfcb9, later than v0.73.0, which ends
+# a place that lands nothing by itself, and a timber on the computer's PATH that
+# takes `--params`.
+#
+# Its bytes stay as they are, since a lock fixes a kind by its hash: a change is a
+# new version beside it (nothing-from-outside-runs-unlocked).
+
+[kinds.apply]
+title = "A deploy"
+version = 1
+lands = false
+
+[kinds.apply.regions.main]
+initial = "apply"
+
+[kinds.apply.regions.main.states.apply]
+machine = "command"
+params = { command = ["timber", "apply", "--yes", "--params", "{{params}}"] }
+transitions = [
+  { when = { ev = "stage.exit", is = 0 }, to = "done" },
+  { when = { final = "failed" }, to = "failed" },
+]
+
+[kinds.apply.regions.main.states.done]
+final = true
+
+[kinds.apply.regions.main.states.failed]
+final = true

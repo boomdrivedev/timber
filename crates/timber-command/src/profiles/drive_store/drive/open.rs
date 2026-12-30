@@ -600,6 +600,7 @@ pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::text("revision"))
         .column(Column::json("installations"))
         .column(Column::json("channels"))
+        .column(Column::json("publish").nullable())
         .column(Column::json("waits"))
         .column(Column::text("at"))
 });
@@ -665,6 +666,7 @@ pub fn schema() -> SchemaBuilder {
                     ("revision", json!(e.revision.0)),
                     ("installations", json!(e.installations)),
                     ("channels", json!(e.channels)),
+                    ("publish", json!(e.publish)),
                     ("waits", json!(e.waits)),
                     ("at", json!(e.at)),
                 ],
@@ -1188,6 +1190,7 @@ pub(super) mod tests {
                     "v1.SignedPolicyOffered",
                     example_of("SignedPolicyOffered", 0),
                 ),
+                ("v1.Declared", example_of("Declared", 4)),
             ];
             let inputs = events
                 .iter()
@@ -1199,7 +1202,7 @@ pub(super) mod tests {
                 ("promotions", 2),
                 ("reports", 1),
                 ("refusals", 2),
-                ("policies", 2),
+                ("policies", 3),
                 ("signed_policies", 1),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
@@ -1246,9 +1249,15 @@ pub(super) mod tests {
                 declared["installations"]
             );
             assert_eq!(json_of(&policies[0]["channels"]), declared["channels"]);
+            assert!(declared.get("publish").is_none(), "{declared}");
+            assert_eq!(policies[0]["publish"], Value::Null);
             let gated = written(1);
             assert_eq!(policies[1]["seq"], 9);
             assert_eq!(json_of(&policies[1]["channels"]), gated["channels"]);
+            let started = written(4);
+            assert_eq!(policies[2]["seq"], 15);
+            assert!(started["publish"]["runs"].is_object(), "{started}");
+            assert_eq!(json_of(&policies[2]["publish"]), started["publish"]);
             let refusals = rows(&store, "refusals");
             for (n, seq) in [(0, 5), (1, 6)] {
                 assert_eq!(refusals[n]["seq"], seq);
