@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "boomdrive": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798625553,
+        "narHash": "sha256-z+GMbVkqAqPjJsdxx3qrJeZQEnhPN+pOT4EQ3k8NV2M=",
+        "owner": "boomdrivedev",
+        "repo": "boomdrive",
+        "rev": "a7a71341e9fd111e46bd37d0d86bc07398d6d4e2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "boomdrivedev",
+        "repo": "boomdrive",
+        "rev": "a7a71341e9fd111e46bd37d0d86bc07398d6d4e2",
+        "type": "github"
+      }
+    },
     "dash0-cli": {
       "inputs": {
         "flake-utils": "flake-utils",
@@ -109,6 +126,7 @@
     },
     "root": {
       "inputs": {
+        "boomdrive": "boomdrive",
         "dash0-cli": "dash0-cli",
         "devenv": "devenv",
         "nixpkgs": "nixpkgs_2",

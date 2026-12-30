@@ -77,10 +77,12 @@ require = [
   "#check-static",
   "#check-fast",
   "#check-tools",
-  "cli:dist-x86_64-linux",
-  "cli:dist-aarch64-linux",
-  "cli:dist-aarch64-darwin",
-  "site:release",
+  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
+  # runs. Then they come back here, all together.
+  # "cli:dist-x86_64-linux",
+  # "cli:dist-aarch64-linux",
+  # "cli:dist-aarch64-darwin",
+  # "site:release",
 ]
 systems = ["macos-arm64"]
 parallel = 2
