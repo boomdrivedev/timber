@@ -12,6 +12,8 @@ Read at `cbb09177e6`, against `bolt/timber-next`.
   tests run on this computer. It gives no result for the branch.
 - `sluice exec main -- moon run core:lint command:lint root:format root:changes`:
   exit 0. A crate's lint is its type check too.
+- After the archive, `sluice exec main -- moon run root:specs root:format cli:lint`: exit 0,
+  so each spec that the archive wrote is valid under `--strict`.
 - Before it was ended, the first run had passed `verify:lint`, `seams:lint`,
   `fakes:lint`, `conformance:lint`, `nix:typecheck`, `root:format`,
   `root:lint-biome` and `root:commits`.
