@@ -490,6 +490,40 @@ says it before each bolt does
 - **WHEN** `[channels."alpha/*"]` names `prereleases = false`
 - **THEN** it refuses, naming the table and `prereleases = false`
 
+### Requirement: timber check refuses a channel whose slug a pattern's can be
+
+`timber check` SHALL refuse a declared channel, and a pattern, where a branch of
+another pattern of its component can have the same `{{channel_slug}}`, naming
+both, that slug and the pattern: one would go out over the other at a place that
+the slug names (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A channel with a dash
+
+- **WHEN** the policy declares `[channels."alpha-x"]` and `[channels."alpha/*"]`
+- **THEN** it refuses, naming `[channels.alpha-x]`, `alpha/x` and `[channels."alpha/*"]`
+
+#### Scenario: The pattern's own channel by hand
+
+- **WHEN** the policy declares `[channels."alpha/x"]` and `[channels."alpha/*"]`
+- **THEN** nothing is refused for it
+
+### Requirement: timber check prints what a preview's settings fill to
+
+Where nothing is refused, and git holds a branch that a pattern names, `timber
+check` SHALL print beneath each installation that follows the pattern each of
+its settings that names the channel, filled for that branch, and the branch. It
+SHALL ask no remote, and the JSON document SHALL hold none of it.
+
+#### Scenario: A bolt that stands
+
+- **WHEN** `preview` follows `alpha/*` with `stage = "p-{{channel_slug}}"`, and `bolt/x` stands
+- **THEN** it prints `stage is p-alpha-x for bolt/x`
+
+#### Scenario: No bolt
+
+- **WHEN** no branch that the pattern names stands
+- **THEN** it prints the installation and its adapter alone
+
 ### Requirement: Main's prereleases sort after a bolt's version
 
 Where a channel pattern takes bolts, `timber check` SHALL refuse a `prerelease`

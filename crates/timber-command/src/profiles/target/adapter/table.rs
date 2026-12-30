@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
+use timber_seams::{ChannelName, CredentialName, Installation, SeamError, SeamResult, Source};
 use timber_verify::policy::HOST_VARIABLES as HOSTS;
 /// The prefix of the variables timber sets for an apply's runs.
 pub use timber_verify::policy::TIMBER_VARIABLES as TIMBER;
@@ -59,6 +59,13 @@ pub fn names_the_channel<'a>(installation: &'a Installation, key: &str) -> Optio
         .iter()
         .any(|name| written.contains(name))
         .then_some(written)
+}
+
+/// `text`, a setting as it is written, with the channel `name` in place of each
+/// form of it.
+pub fn with_the_channel(text: &str, name: &ChannelName) -> String {
+    text.replace(&braced(CHANNEL), name.as_str())
+        .replace(&braced(CHANNEL_SLUG), &name.slug())
 }
 
 /// The words every refusal of the table ends with: what the adapter
@@ -160,9 +167,7 @@ impl Table {
                 // A setting may name the channel, by which one table gives
                 // each branch's preview an address of its own.
                 (Kind::String, Value::String(text)) => {
-                    let name = &installation.channel.name;
-                    let text = text.replace(&braced(CHANNEL), name.as_str());
-                    Typed::String(text.replace(&braced(CHANNEL_SLUG), &name.slug()))
+                    Typed::String(with_the_channel(text, &installation.channel.name))
                 }
                 (Kind::String, _) => {
                     return Err(setting(

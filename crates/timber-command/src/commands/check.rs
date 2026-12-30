@@ -59,11 +59,13 @@ use timber_core::{
     answer_json, default_decides, reading, History, ReadFor, ReadInstallation, Targets,
 };
 use timber_seams::{
-    Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
-    Source, TargetProfile, Tools, Why, WorkflowPolicy,
+    Branch, ChannelId, ChannelPattern, ComponentName, DeclaredInstallation, InstallationName,
+    Required, RequiredClaim, Seam, SeamError, SeamResult, Source, TargetProfile, Tools, Why,
+    WorkflowPolicy,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
+use crate::profiles::target::adapter::table::with_the_channel;
 use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{not_given, Broken, Parts, Requires};
@@ -95,16 +97,55 @@ pub struct CheckedInstallation {
     pub component: Option<ComponentName>,
     pub installation: InstallationName,
     pub adapter: Option<TargetProfile>,
+    /// Each of its settings that names the channel, filled for a bolt that
+    /// stands, for a person to read: none of an installation that follows no
+    /// pattern, and none where no bolt stands.
+    #[serde(skip)]
+    pub filled: Vec<String>,
 }
 
 impl CheckedInstallation {
-    fn of(read: ReadInstallation<'_>) -> CheckedInstallation {
+    fn of(
+        read: ReadInstallation<'_>,
+        patterns: &[ChannelPattern],
+        branches: &[Branch],
+    ) -> CheckedInstallation {
         CheckedInstallation {
+            filled: filled(&read.declared, patterns, branches),
             component: read.declared.channel.component,
             installation: read.declared.name,
             adapter: read.declared.target.map(|table| table.profile),
         }
     }
+}
+
+/// Each setting of `declared` that names the channel, as an apply fills it for
+/// the first of `branches` that the pattern it follows gives a channel.
+fn filled(
+    declared: &DeclaredInstallation,
+    patterns: &[ChannelPattern],
+    branches: &[Branch],
+) -> Vec<String> {
+    let follows = patterns.iter().find(|p| p.followed() == declared.channel);
+    let stands = follows.and_then(|pattern| {
+        let own = |branch: &Branch| Some((branch.clone(), pattern.own_of(branch).ok()??));
+        branches.iter().find_map(own)
+    });
+    let settings = declared
+        .target
+        .as_ref()
+        .and_then(|t| t.settings.as_object());
+    let (Some((branch, channel)), Some(settings)) = (stands, settings) else {
+        return Vec::new();
+    };
+    settings
+        .iter()
+        .filter_map(|(key, value)| {
+            let written = value.as_str()?;
+            let filled = with_the_channel(written, &channel.name);
+            (filled != written).then(|| format!("{key} is {filled} for {branch}"))
+        })
+        .collect()
 }
 
 /// One refusal of the check: a part of `file` that is not an answer, the
@@ -256,10 +297,11 @@ fn check(at: &Path, strict: bool) -> Checked {
         let of = ReadFor::Check(patterns);
         match reading(policy.stated.clone(), targets, of, &WORDS) {
             Ok(read) => {
+                let branches = History::branches_of(&root);
                 installations = read
                     .installations
                     .into_iter()
-                    .map(CheckedInstallation::of)
+                    .map(|read| CheckedInstallation::of(read, patterns, &branches))
                     .collect();
             }
             Err(nots) => nots
@@ -326,7 +368,12 @@ fn rules(
         Err(SeamError::Absent(_)) => Some(&[]),
         Err(_) => None,
     });
+    let channels: Vec<ChannelId> = policy
+        .iter()
+        .flat_map(|policy| policy.channels.iter().map(|(channel, _)| channel.clone()))
+        .collect();
     refused.broken(release::broken(Parts {
+        channels: &channels,
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
         kept: policy.and_then(|p| p.kept.clone().ok()),
@@ -440,7 +487,7 @@ fn words(file: &str, not: &SeamError) -> String {
 }
 
 /// Each refusal, the file and why; or, of a checkout with none, each
-/// installation with its adapter.
+/// installation with its adapter and what its settings fill to.
 fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
     match checked {
         Err(refused) => {
@@ -463,6 +510,9 @@ fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
                 match &checked.adapter {
                     Some(adapter) => writeln!(out, "  {named}: {adapter}")?,
                     None => writeln!(out, "  {named}: no target, and nothing applies it")?,
+                }
+                for filled in &checked.filled {
+                    writeln!(out, "    {filled}")?;
                 }
             }
         }

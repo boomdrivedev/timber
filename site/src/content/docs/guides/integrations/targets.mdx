@@ -1715,6 +1715,26 @@ suits a path. For a tool that takes no `/` in a name, such as a stage or a
 Worker, write `{{channel_slug}}`: `alpha-x`. Each run sees the two as
 `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`.
 
+##### Keys of the previews alone
+
+A bolt's deploy runs what the bolt wrote: an Alchemy program, a Wrangler
+configuration or a script, with the keys that the preview's `credentials` name.
+Whoever can merge into a bolt can use those keys, and a program can name a place
+that no setting says, such as a Worker of a fixed name, which timber doesn't see.
+So give the previews keys that reach the previews alone, and never those of what
+is live: an account of their own, or a token that covers no other Worker or
+stage.
+
+```toml
+[installations.site.preview]
+channel = "alpha/*"
+target.alchemy = { stage = "preview-{{channel_slug}}", credentials = { CLOUDFLARE_API_TOKEN = "CF_PREVIEWS" } }
+
+[installations.site.live]
+channel = "stable"
+target.alchemy = { stage = "live", credentials = { CLOUDFLARE_API_TOKEN = "CF_LIVE" } }
+```
+
 ##### The channel without a slash
 
 `{{channel_slug}}` is the channel in small letters, digits and dashes, its first
@@ -1723,6 +1743,10 @@ more to change, is longer than 40 characters or ends as such a hash does, the
 slug is cut to make room and ends in a dash and the first 8 hex digits of the
 name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
 `alpha-reads-its-store-of-every-daa94992`.
+
+`timber check` prints what each setting fills to for one bolt that stands, such as
+`stage is preview-alpha-x for bolt/x`. It refuses two channels of one slug, such as
+`alpha-x` declared beside `alpha/*`, where `bolt/x` would have the same.
 
 A preview never goes out over another bolt's, nor over another installation of
 the policy. timber works out the place that the settings of each installation fill

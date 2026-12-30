@@ -636,6 +636,18 @@ impl ChannelPattern {
         self.channel(&self.name.replace('*', "x"))
     }
 
+    /// The channel that the pattern would make of some branch with the slug of
+    /// `channel`, which is another; none where no branch gives one. A slug that
+    /// lost something ends in a hash of its own name, so the two can meet only
+    /// where neither did ([`ChannelName::slug`]).
+    pub fn of_one_slug_with(&self, channel: &ChannelId) -> Option<ChannelId> {
+        let slug = channel.name.slug();
+        let name = slug.strip_prefix(self.stem()?)?.strip_prefix('-')?;
+        let made = self.channel(&format!("{}/{name}", self.stem()?));
+        let meets = channel.component == self.component && made.name.slug() == slug;
+        (meets && made != *channel).then_some(made)
+    }
+
     /// How a channel that the pattern makes moves: by each publish of its
     /// branch, whose versions are prereleases, and by no other channel.
     pub fn made(channel: ChannelId) -> DeclaredChannel {
