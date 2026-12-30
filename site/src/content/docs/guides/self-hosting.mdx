@@ -2176,7 +2176,9 @@ git merge -s ours v1.3.0
 ```
 
 The merge has to land as a merge commit, since a squash holds no history.
-`main`'s next version then comes after `v1.3.0`.
+`main`'s next version then comes after `v1.3.0`. Where `main` lands with no
+merge queue, timber then reads `v1.3.0` as a version that landed on `main`, and
+nothing that it prints says that a bolt made it. Say so in the merge's message.
 
 ### The run job's push
 
