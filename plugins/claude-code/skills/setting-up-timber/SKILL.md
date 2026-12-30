@@ -190,6 +190,21 @@ runs = { schedule = "launchd" }
   no revision. It publishes the newest merged commit and then makes the
   policy's moves, and a second start does no harm. `timber publish <revision>`
   moves nothing.
+- `{ kind = "timber/publish" }`, and `{ kind = "timber/apply" }` in an
+  installation's `runs`, name the two kinds that timber's Boomdrive plugin gives
+  flume. A computer of the drive runs them: `timber publish --params <file>` and
+  `timber apply --yes --params <file>`, where the file holds the launch's
+  parameters. On that computer:
+  - `~/.config/flume/sources/timber.toml` names the source, by
+    `kinds_dir = "<timber's tree>/plugins/boomdrive/flume/kinds"`.
+  - `timber/publish` needs the store that the checks push to in the computer's
+    bindings. A layout on another computer's disk does not serve.
+  - `timber/apply` needs the installation's tools on the `PATH`, and a person who
+    has run `timber init` there, which keeps what opens the place of keys.
+  - A person locks the kinds, by
+    `flume kinds lock --host timber/publish@1 timber/apply@1`. The lock lets the
+    computer run them, so give the person the command and never run it yourself
+    (`nothing-from-outside-runs-unlocked`).
 - `codebuild`, in `[publish]` or in an installation's `runs`, needs
   `[ci.codebuild]` with `project`, the release project's name, and `region`.
   No timber starts that build yet: `timber publish` and `timber apply` refuse

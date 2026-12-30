@@ -62,7 +62,7 @@ runs = { ci = "github-actions" }    # or { kind = "timber/apply" } or { schedule
 | `runs` | what runs the apply |
 |---|---|
 | `{ ci = "github-actions" }` | the repository's CI: the cloud starts the job that timber's setup writes |
-| `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply |
+| `{ kind = "timber/apply" }` | a kind: the cloud offers a launch of the kind, and any host of the drive that can take it runs the apply, as [below](#a-kind-that-applies) |
 | `{ schedule = "dagu" }` | a scheduler, such as Dagu, cron or a systemd timer, which runs `timber apply` on its own clock; nothing starts it |
 | `{ preview = "sluice" }` | a preview: the program named runs the version on a host that a member picks, and the cloud starts no apply |
 
@@ -113,6 +113,48 @@ its report as the host that ran it. Each run closes the difference
 between the version the channel's head names and the one the
 installation last reported, and a run that finds none does nothing.
 timber itself starts no CI job, offers no launch and runs no scheduler.
+
+### A kind that applies
+
+timber's Boomdrive plugin gives flume the kind `timber/apply`. It runs one
+command, with no agent, on the file of its launch's parameters, whose keys are
+`drive`, `component`, `installation` and `start`:
+
+```sh
+timber apply --yes --params <file>
+```
+
+One kind serves every installation, since each launch names its own. flume runs the
+command in a terminal, so `--yes` keeps it from asking. It prints the same lines,
+and the run's output shows what the apply changed. [What starts a
+publish](/guides/self-hosting/#what-starts-a-publish) gives the file's form.
+
+**You choose the computers.** A computer takes the kind only once a person has
+locked it there. Before you lock it:
+
+1. Install on that computer the tools of each installation that it is to apply. The
+   command gets the computer's own `PATH` and no shell of the repository, and an
+   apply that lacks a program names it.
+2. Run `timber init` there. The apply then gets its credentials as a job does: the
+   same names, from the same [place](/guides/self-hosting/#each-installations-place).
+   Where nobody ran it, an apply that needs a credential is refused, naming
+   `timber init`, and changes nothing.
+3. List the computer's key in the policy as a signer of `report`, where a channel or
+   another installation counts its reports.
+
+`plugins/boomdrive/README.md` in timber's tree gives the source file, the lock and a
+launch.
+
+**Who launches it.** The cloud offers the launch, or a person or a schedule of
+yours launches the kind.
+
+**What a failed run leaves.** The run ends as `failed` at any exit but 0, and its
+output says why. It holds nothing and does not try again. Another try is another
+launch, and one that finds the version live already hands the target nothing.
+
+[A small website from your own
+computer](/guides/self-hosting/#a-small-website-from-your-own-computer) shows the
+policy whole.
 
 ## An installation's address
 

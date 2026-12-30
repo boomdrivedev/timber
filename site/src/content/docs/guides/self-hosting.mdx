@@ -1773,7 +1773,7 @@ runs = { schedule = "launchd" }
 | `runs` | What starts the publish | Today |
 |---|---|---|
 | `{ ci = "github-actions" }` | the timber workflow, at each merge | starts by itself |
-| `{ kind = "timber/publish" }` | a Boomdrive kind of that name | waits for a person: no kind of that name is made yet |
+| `{ kind = "timber/publish" }` | [a kind](#a-kind-that-publishes) that a computer of the drive runs through flume | runs at each launch of it, on a computer where a person locked it |
 | `{ schedule = "launchd" }` | your own scheduler, named as you like | starts when your scheduler's clock says so |
 | `{ ci = "codebuild" }` | a build in your own AWS account | not started: no timber starts one yet |
 
@@ -1802,6 +1802,33 @@ makes no version and signs nothing for one, and it makes the moves that
 failed the time before. A channel that a person moved back from a version
 stays where they put it. Where the branch can be read only as last fetched,
 or the policy can't be read, it publishes nothing and says why.
+
+**A launch's parameters.** What launches a command for a drive may hand it its
+arguments in a file, one JSON object, in place of the command line:
+
+```sh
+timber publish --params release.json
+timber apply --yes --params live.json
+```
+
+| Command | Keys of its file |
+|---|---|
+| `timber publish` | `drive`, `branch` |
+| `timber apply` | `drive`, `component`, `installation`, `start` |
+
+```json
+{"drive": "d1", "component": "site", "installation": "live", "start": "019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90"}
+```
+
+Each key is required, each value is a string that is not empty, and any other key
+is refused by its name. A file that is missing or has another form stops the
+command before it opens a store: it exits 3 and names the file, each wrong key and
+the keys that it takes. `--params` stands in the place of the arguments that the
+file holds, so one of them beside it is refused. `--json` is taken beside it, and
+`--yes` for an apply: without `--yes`, an apply at a terminal still asks.
+
+`start` is the id of what started the apply. timber gives it back in its answer
+and does not check it.
 
 **A build in AWS.** `codebuild` needs the release project's name and its
 region, once for the repository:
@@ -1832,6 +1859,80 @@ timber init actions --force
 
 `timber check` refuses a `timber.yml` that differs from what the policy gives,
 and a checkout with none where `[publish]` names `github-actions`.
+
+#### A kind that publishes
+
+timber's Boomdrive plugin gives flume two
+kinds, `timber/publish` and `timber/apply`. Each runs one command, with no agent:
+`timber publish --params <file>`, and `timber apply --yes --params <file>`.
+
+**You choose the computers.** A computer takes a kind only once a person has
+locked it there. So lock `timber/publish` on a computer that has all of these:
+
+- the store that the checks push to, in its bindings. [The publish](#the-publish)
+  says which computers have the files of a landing.
+- a key that the policy lists as a signer of `provenance`, and of `promotion`
+  where the publish is to move a channel.
+- a `timber` on its `PATH` that takes `--params`, and a flume later than v0.73.0
+  that holds its commit cac6bfcb9.
+
+`plugins/boomdrive/README.md` in timber's tree gives the source file, the lock and a
+launch of each kind.
+
+**Who launches it.** timber launches nothing. The cloud, a schedule of yours or a
+person launches the kind, with the file of its parameters.
+
+**What a failed run leaves.** The run ends as `failed` at any exit but 0, and its
+output says why. It holds nothing and does not try again. Another try is another
+launch, which does no harm: the command finds what is there already and does the
+rest.
+
+#### A small website from your own computer
+
+This is the whole setting of a website that one computer publishes and puts on
+Cloudflare, both by the kinds. All of it is in `.config/timber.toml`:
+
+```toml
+[[component]]
+name = "site"
+outputs = ["site.tar.gz"]
+paths = ["site/**"]
+prefix = "site-v"
+projections = { "site.tar.gz" = "file" }
+
+[build.outputs."site.tar.gz"]
+task = "site:release"
+
+[publish]
+runs = { kind = "timber/publish" }
+
+[signers.laptop]
+ssh = "<the computer's public key>"
+kinds = ["provenance", "promotion"]
+
+[acceptance]
+require = [{ kind = "provenance", signers = ["laptop"] }]
+
+[secrets]
+store = "onepassword+token://acme-{installation}"
+sign_in = ["service_account_token"]
+
+[installations.site.live]
+channel = "beta"
+runs = { kind = "timber/apply" }
+
+[installations.site.live.target.cloudflare_workers]
+folder = "site"
+credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
+```
+
+Once it has landed, run `timber init` on that computer, which asks for the key of
+Cloudflare and for what opens [its place](#each-installations-place). Then lock the
+two kinds there. Each launch of `timber/publish` makes the versions that are
+missing and moves `beta`, and each launch of `timber/apply` puts the version of
+`beta` live. [What runs an installation's
+apply](/guides/integrations/targets/#what-runs-an-installations-apply) says what
+the second needs.
 
 ### Promoting
 
@@ -1988,6 +2089,21 @@ The publish takes the landing's outputs from the store's cache: it
 never offers what its own host built in their place, and it refuses the
 version, naming the output and its task hash, when the store holds no
 entry for one (118, C.16).
+
+So a computer that did not run the checks can publish a landing only where it
+binds the store that their run pushed to:
+
+| The drive | The store of a publish | On a computer that did not run the checks |
+|---|---|---|
+| of an account, the computer attached | the registry that the cloud names for the drive | has the files, once the run's push has ended |
+| of no account, with `[store] registry` in the computer's file | that registry | has them, where both computers' files name one registry |
+| of no account, with no `[store]` written | a layout on the computer's own disk | does not have them, and the publish is refused |
+
+The refusal names the store that timber asked, such as `layout
+/home/ci/.local/share/timber/layout`. Publish on a computer that binds the store
+that the checks pushed to. A landing with no signed result, under a policy that
+names no signer of results, is built where it is published, on any computer that
+has the repository's tools.
 
 **Your checks run on sluice's Actions pool.** No runner keeps what the
 checks built, so the push that ends each run is the one way its files
