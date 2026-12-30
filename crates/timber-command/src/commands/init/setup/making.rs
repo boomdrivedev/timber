@@ -11,6 +11,7 @@ use super::fakes::{
 };
 use super::plan::By;
 use super::{code, document, text, SetUp};
+use crate::profiles::setup::making::session::Begun;
 use crate::render;
 
 const KEY: &str = "SKYLINE_KEY";
@@ -583,6 +584,7 @@ fn not_kept_key_is_named_with_its_account_and_made_once() {
     let world = standing(OURS, &[]).refusing("write key", "the strongbox is full");
     let made = run(&world);
     holds_no_value(&world, &made);
+    assert!(made.cut_off.is_empty() && world.begun.borrow().is_empty());
     let said = not(&made);
     for words in [
         "timber acme/shop site/live SKYLINE_KEY",
@@ -728,16 +730,21 @@ fn again_with_all_there_no_making_program_starts_and_nothing_is_asked() {
 }
 
 /// A run cut off at each of its calls in turn is finished by the next, which
-/// makes no second place and leaves no session.
+/// makes no second place, leaves no session, and names each key and each
+/// sign-in that the provider made and no place holds: a signal ends timber, and
+/// the provider's program goes on to its end.
 #[test]
 fn again_after_a_run_cut_off_at_each_step_all_is_there() {
     let whole = nothing();
     run(&whole);
     let steps = whole.calls.borrow().len();
     assert!(steps > 15, "{steps}");
-    for cut in 1..=steps {
+    let cuts = [false, true].map(|after| (1..=steps).map(move |cut| (cut, after)));
+    let mut orphans = 0;
+    for (cut, after) in cuts.into_iter().flatten() {
         let world = nothing();
         world.cut.set(Some(cut));
+        world.cuts_after.set(after);
         let first = std::panic::AssertUnwindSafe(|| run(&world));
         let first = std::panic::catch_unwind(first);
         let calls = world.take();
@@ -753,6 +760,47 @@ fn again_after_a_run_cut_off_at_each_step_all_is_there() {
             let again = made_of(&world.take()).len();
             assert!(again <= 2, "cut at {cut}: {again} were made again");
         }
+        let warned = made.cut_off.join("\n");
+        let sign_in = format!("the sign-in \"timber acme/shop site/live on {COMPUTER}\" in Coffer, account acme.coffer.example");
+        for (count, named) in [
+            (
+                world.keys_made.get(),
+                "the key \"timber acme/shop site/live SKYLINE_KEY\" in Skyline, account Acme",
+            ),
+            (world.sign_ins_made.get(), &sign_in),
+        ] {
+            // One is in use, and each other stands at its provider alone.
+            orphans += count - 1;
+            assert!(
+                count == 1 || warned.contains(named),
+                "cut at {cut}, {after}: {warned}"
+            );
+        }
+        assert!(printed(&made).contains(&warned));
+        let answered = document(&Ok(made.clone()));
+        let warnings = answered["value"]["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), made.cut_off.len());
+        // It was said to a person, so the next run says it no more.
+        assert!(world.begun.borrow().is_empty(), "cut at {cut}");
+    }
+    assert!(orphans >= 2, "no cut left a thing at its provider");
+}
+
+/// A run that a program reads leaves the word for the person's own.
+#[test]
+fn again_with_no_person_there_what_a_cut_run_left_is_named_and_not_forgotten() {
+    let world = standing(OURS, &[KEY]).on_host("site/live", ADDRESS);
+    let begun = Begun {
+        what: "key".into(),
+        name: "timber acme/shop site/live SKYLINE_KEY".into(),
+        provider: "Skyline".into(),
+        account: Some("Acme".into()),
+    };
+    world.begun.borrow_mut().insert("one".into(), begun);
+    for (attended, named) in [(false, 1), (false, 1), (true, 1), (true, 0)] {
+        let made = world.sets_up(site(), "local", attended);
+        assert_eq!(made.cut_off.len(), named, "{attended}");
+        assert_eq!(exit(&made), render::OK);
     }
 }
 

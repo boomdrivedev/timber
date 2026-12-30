@@ -77,6 +77,7 @@ Each is a commit of its own, with the test that shows it.
 - [x] 8.3 The record of a session whose opening never ended stays until the session is known to be gone, and one that may stand is named by the run that left it. Check: `T --lib profiles::setup::making::tests::session_that_may_be_open_` and `T --lib profiles::setup::making::tests::session_whose_opening_is_refused_`
 - [x] 8.4 No run that makes a thing, npm's among them, sees a variable that any definition of timber's drops. The whole-place test sets the shell's tokens, and its stand-ins refuse them. Check: `T --lib profiles::setup::making::tests::sees_nothing_that_any_` and `T --features tools --test end_to_end init_makes::whole_place_`
 - [x] 8.5 A definition's key has `pass`, and each run of `cf` sees `CLOUDFLARE_AUTH_USE_KEYRING` as the shell has it. Check: `T --lib profiles::setup::making::tests::sees_what_the_definition_passes_`, `T --lib profiles::target::adapter::making::tests::reads_` and `T --lib profiles::target::adapter::cloudflare_workers::tests::shell_`
+- [x] 8.6 Each key and each sign-in is recorded before it is made, and the run after a cut one names what may stand at its provider. The test of a run cut off at each step also cuts after the provider did its part, and counts what no place holds. Check: `T --lib init::setup::making::again_` and `T --lib profiles::setup::making::tests::begun_`
 
 ## Workflow follow-up
 

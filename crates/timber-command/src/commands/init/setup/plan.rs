@@ -18,6 +18,7 @@ use timber_core::SetupInstallation;
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, Why};
 
 use super::{mark, Prompt, Read, Runs, Setup};
+use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::{needs_account, Cause, Item, Known, Maker, Not, Of};
 use crate::profiles::setup::secretspec::ask_key;
 use crate::profiles::setup::{Hidden, Lacks};
@@ -202,6 +203,8 @@ struct SignInMade {
     /// made for.
     name: String,
     values: BTreeMap<String, Hidden>,
+    /// The record that its making began.
+    record: String,
     /// Whether an installation of the run keeps it.
     is_kept: bool,
     /// The first installation that could not keep it, and why.
@@ -234,6 +237,9 @@ pub(super) struct Making<'a> {
     unkept: RefCell<BTreeSet<(String, CredentialName)>>,
     /// What an installation's answer says beside its own.
     beside: RefCell<BTreeMap<String, Vec<SeamError>>>,
+    /// The records of what earlier runs and this one began to make, which this
+    /// run's answer names as left at its provider.
+    told: RefCell<Vec<String>>,
     pub made: RefCell<Vec<Made>>,
     pub unclosed: RefCell<Vec<SeamError>>,
 }
@@ -468,6 +474,49 @@ impl<'a> Setup<'a> {
             .into_iter()
             .map(|said| refused("timber's sessions", said));
         self.making.unclosed.borrow_mut().extend(not);
+    }
+
+    /// What an earlier run was cut off at as it made it, a line for each.
+    /// Whether it was made, and kept, is known to no run.
+    pub(super) fn cut_off(&self) -> Vec<String> {
+        let left = match self.systems.makes.maker.left() {
+            Ok(left) => left,
+            Err(not) => return vec![not],
+        };
+        let lines = left.values().map(|begun| {
+            let Begun { what, name, provider, account } = begun;
+            let at = at_provider(provider, account.as_deref());
+            format!("an earlier timber init was cut off as it made the {what} {name:?} {at}: where two bear that name there, delete the older, and where one does, delete it if nothing uses it")
+        });
+        let lines = lines.collect();
+        self.making.told.borrow_mut().extend(left.into_keys());
+        lines
+    }
+
+    /// The record of each thing that the run's answer names dropped, where a
+    /// person is there to read it.
+    pub(super) fn forget_what_is_told(&self) {
+        if self.systems.prompt.is_none() {
+            return;
+        }
+        for record in self.making.told.take() {
+            self.systems.makes.maker.forget(&record);
+        }
+    }
+
+    fn begin(
+        &self,
+        of: Of<'_>,
+        what: &str,
+        name: &str,
+        account: Option<&str>,
+    ) -> Result<String, Not> {
+        self.systems.makes.maker.begin(&Begun {
+            what: what.into(),
+            name: name.into(),
+            provider: of.provider().into(),
+            account: account.map(str::to_string),
+        })
     }
 
     /// The place at `address`, which `taken` names, as its provider's account
@@ -867,26 +916,34 @@ impl<'a> Setup<'a> {
             let mut beside = self.making.beside.borrow_mut();
             beside.entry(it.of.clone()).or_default().push(not);
         };
+        let record = self.begin(of, "key", &name, account.as_deref())?;
+        let told = || self.making.told.borrow_mut().push(record.clone());
         let made = match maker.make_key(of, &known) {
             Ok(made) => made,
             Err(not) => {
                 if not.cause == Cause::Left {
                     beside(left(not.said.clone()));
+                    told();
+                } else {
+                    maker.forget(&record);
                 }
                 return Err(not);
             }
         };
         if let Err(not) = maker.try_key(of, &known, &made, true) {
             beside(left(not.said.clone()));
+            told();
             return Err(not);
         }
         let opened = self.opened(&it.address);
         if let Err(not) = self.systems.keys.store(&opened, &it.of, key, &made) {
             beside(left(not.to_string()));
+            told();
             let unkept = (it.address.clone(), key.clone());
             self.making.unkept.borrow_mut().insert(unkept);
             return Ok(());
         }
+        maker.forget(&record);
         self.making.made.borrow_mut().push(Made {
             what: "key",
             name: key.to_string(),
@@ -1051,13 +1108,26 @@ impl<'a> Setup<'a> {
         let mut known = found.known.clone();
         let name = self.sign_in_name(of, kept);
         known.insert("sign_in_name".into(), name.clone());
-        let made = self
+        let maker = self.systems.makes.maker;
+        let account = found.account.as_ref().map(|account| account.name.as_str());
+        let begun = self
             .open(found.of)
-            .and_then(|()| self.systems.makes.maker.make_sign_in(found.of, &known));
+            .and_then(|()| self.begin(found.of, "sign-in", &name, account));
+        let made = begun.and_then(|record| match maker.make_sign_in(found.of, &known) {
+            Ok(values) => Ok((record, values)),
+            Err(not) => {
+                match not.cause {
+                    Cause::Left => self.making.told.borrow_mut().push(record),
+                    _ => maker.forget(&record),
+                }
+                Err(not)
+            }
+        });
         match made {
-            Ok(values) => Some(SignInMade {
+            Ok((record, values)) => Some(SignInMade {
                 name,
                 values,
+                record,
                 is_kept: false,
                 unput: None,
             }),
@@ -1099,6 +1169,7 @@ impl<'a> Setup<'a> {
         if std::mem::replace(&mut sign_in.is_kept, true) {
             return;
         }
+        self.systems.makes.maker.forget(&sign_in.record);
         let places = self.making.places.borrow();
         let Some(found) = places.get(address) else {
             return;
@@ -1122,6 +1193,7 @@ impl<'a> Setup<'a> {
             };
             if let Some((of, said)) = &sign_in.unput {
                 self.sign_in_left(of, address, &sign_in.name, said);
+                self.making.told.borrow_mut().push(sign_in.record.clone());
             }
         }
     }

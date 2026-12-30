@@ -21,7 +21,7 @@ use timber_seams::{Seam, SeamError, Source};
 use zeroize::Zeroizing;
 
 use super::apart::Apart;
-use super::session::{fresh, Held, Record, Records};
+use super::session::{fresh, Begun, Held, Record, Records};
 use super::{Cause, Hidden, Item, Known, Maker, Not, Of};
 use crate::profiles::run::{Ran, Tool};
 use crate::profiles::sent::{one_line, Sent};
@@ -53,7 +53,7 @@ struct Had {
 pub struct Programs {
     checkout: PathBuf,
     shipped: Vec<Definition>,
-    /// None where this computer has no state folder, so no session is opened.
+    /// None where this computer has no state folder, so nothing is made.
     records: Option<Records>,
     /// The empty folder that every run runs in.
     empty: OnceCell<TempDir>,
@@ -105,6 +105,12 @@ impl Programs {
             let _ = self.session.set(made);
         }
         Ok(self.session.get().expect("it was just made"))
+    }
+
+    fn records(&self) -> Result<&Records, Not> {
+        self.records.as_ref().ok_or_else(|| {
+            Not::no_program("no state folder for the record of what is made: neither XDG_STATE_HOME nor HOME is set")
+        })
     }
 
     fn is_the_checkouts(&self, path: &Path) -> bool {
@@ -385,7 +391,7 @@ impl Programs {
             return Ok(Vec::new());
         }
         let held = records.lock(|| {
-            eprintln!("another timber init is signed in at a provider: this one waits for its end");
+            eprintln!("another timber init is at work at a provider: this one waits for its end");
         })?;
         self.lock.replace(Some(held));
         let mut not = Vec::new();
@@ -470,9 +476,7 @@ impl Maker for Programs {
         if self.open.borrow().contains(&record(true)) {
             return Ok(());
         }
-        let records = self.records.as_ref().ok_or_else(|| {
-            Not::no_program("no state folder for the record of a session: neither XDG_STATE_HOME nor HOME is set")
-        })?;
+        let records = self.records()?;
         let not = |e: std::io::Error| Not::no_program(format!("the record of a session: {e}"));
         self.locked(records).map_err(not)?;
         let left = records.all().map_err(not)?;
@@ -590,6 +594,32 @@ impl Maker for Programs {
             (self.wait)(BETWEEN);
             waited += BETWEEN;
         }
+    }
+
+    fn begin(&self, begun: &Begun) -> Result<String, Not> {
+        let records = self.records()?;
+        let recorded = self.locked(records).and_then(|_| records.begin(begun));
+        recorded.map_err(|e| Not::no_program(format!("the record of a {}: {e}", begun.what)))
+    }
+
+    fn forget(&self, record: &str) {
+        if let Some(records) = &self.records {
+            // One that stays is named by the next run, which costs a look.
+            let _ = records.forget(record);
+        }
+    }
+
+    fn left(&self) -> Result<BTreeMap<String, Begun>, String> {
+        let Some(records) = &self.records else {
+            return Ok(BTreeMap::new());
+        };
+        let left = match records.begun() {
+            Ok(left) if left.is_empty() => Ok(left),
+            // A run that is at work now may yet keep what it began.
+            Ok(_) => self.locked(records).and_then(|_| records.begun()),
+            Err(e) => Err(e),
+        };
+        left.map_err(|e| format!("the records of what timber began to make: {e}"))
     }
 
     fn account_of(&self, address: &str) -> Option<String> {

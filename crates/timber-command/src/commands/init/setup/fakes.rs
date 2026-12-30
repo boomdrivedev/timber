@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 use super::plan::{By, Makes, Target, Targets};
 use super::{set_up, SetUp, Systems};
+use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::tests::{coffer, skyline};
 use crate::profiles::setup::making::{Cause, Item, Known, Maker, Not, Of};
 use crate::profiles::setup::secretspec::Prompt;
@@ -98,6 +99,11 @@ pub struct World {
     pub picked_before: RefCell<BTreeMap<String, String>>,
     /// The call at which the run is cut off, by its place among them.
     pub cut: Cell<Option<usize>>,
+    /// Whether what that call does is done first, as a signal to timber leaves
+    /// a provider's program to finish.
+    pub cuts_after: Cell<bool>,
+    /// The records of what a run began to make.
+    pub begun: RefCell<BTreeMap<String, Begun>>,
 }
 
 /// A place that the test's provider holds.
@@ -140,6 +146,8 @@ impl World {
             sessions: RefCell::default(),
             picked_before: RefCell::default(),
             cut: Cell::default(),
+            cuts_after: Cell::default(),
+            begun: RefCell::default(),
         }
         .naming(STORE, &[NAME])
     }
@@ -160,8 +168,8 @@ impl World {
             .find(|(begins, _)| call.starts_with(begins.as_str()))
             .map(|(_, words)| words.clone());
         self.calls.borrow_mut().push(call);
-        if self.cut.get() == Some(self.calls.borrow().len()) {
-            panic!("the run is cut off here");
+        if !self.cuts_after.get() {
+            self.is_cut();
         }
         match refused {
             None => Ok(()),
@@ -170,6 +178,19 @@ impl World {
                 Why::Said,
                 Some(words),
             )),
+        }
+    }
+
+    fn is_cut(&self) {
+        if self.cut.get() == Some(self.calls.borrow().len()) {
+            panic!("the run is cut off here");
+        }
+    }
+
+    /// The end of a call that did something.
+    fn did(&self) {
+        if self.cuts_after.get() {
+            self.is_cut();
         }
     }
 
@@ -490,6 +511,7 @@ impl Keys for World {
             .get_mut(&self.filed(address))
             .unwrap()
             .insert(key.to_string(), value.secret().to_vec());
+        self.did();
         Ok(())
     }
 
@@ -610,6 +632,7 @@ impl Maker for World {
         });
         let filed = format!("{account}/{name}");
         self.held.borrow_mut().insert(filed, BTreeMap::new());
+        self.did();
         Ok(id)
     }
 
@@ -617,6 +640,7 @@ impl Maker for World {
         let (name, place) = (&known["sign_in_name"], &known["place"]);
         self.provides(format!("made sign-in {name} to {place}"))?;
         self.sign_ins_made.set(self.sign_ins_made.get() + 1);
+        self.did();
         let value = Hidden::new(MADE_SIGN_IN.as_bytes().to_vec());
         Ok(BTreeMap::from([(NAME.to_string(), value)]))
     }
@@ -625,6 +649,7 @@ impl Maker for World {
         let (name, account) = (&known["key_name"], &known["account"]);
         self.provides(format!("made key {name} in {account}"))?;
         self.keys_made.set(self.keys_made.get() + 1);
+        self.did();
         Ok(Hidden::new(MADE_KEY.as_bytes().to_vec()))
     }
 
@@ -636,6 +661,21 @@ impl Maker for World {
             true => Err(Not::refused("unknown key")),
             false => Ok(()),
         }
+    }
+
+    fn begin(&self, begun: &Begun) -> Result<String, Not> {
+        let mut records = self.begun.borrow_mut();
+        let record = format!("{} at call {}", begun.name, self.calls.borrow().len());
+        records.insert(record.clone(), begun.clone());
+        Ok(record)
+    }
+
+    fn forget(&self, record: &str) {
+        self.begun.borrow_mut().remove(record).expect("a record");
+    }
+
+    fn left(&self) -> Result<BTreeMap<String, Begun>, String> {
+        Ok(self.begun.borrow().clone())
     }
 
     fn account_of(&self, address: &str) -> Option<String> {
@@ -763,6 +803,7 @@ impl Local for World {
         self.sign_ins
             .borrow_mut()
             .insert((installation.into(), name.into()), value.secret().to_vec());
+        self.did();
         Ok(())
     }
 }

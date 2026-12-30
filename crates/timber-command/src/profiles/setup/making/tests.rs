@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 use super::apart::Apart;
 use super::programs::{Programs, LIMIT};
-use super::session::{Record, Records};
+use super::session::{Begun, Record, Records};
 use super::{Cause, Hidden, Known, Maker as _, Not, Of};
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::{fed_within, under_env, Call, Ran};
@@ -222,6 +222,46 @@ fn versioned(version: &'static str, printed: &'static str) -> impl Fn(&Call) -> 
         true => Ran::exited(0, format!("coffer {version}\n"), ""),
         false => Ran::exited(0, printed, ""),
     }
+}
+
+// Requirement: What was made and not kept is named
+
+#[test]
+fn begun_thing_is_named_by_the_next_run_until_it_is_forgotten() {
+    let bench = Bench::new(&[], |_| Ran::exited(0, "", ""));
+    let begun = Begun {
+        what: "key".into(),
+        name: "timber acme/shop site/live KEY".into(),
+        provider: "Skyline".into(),
+        account: None,
+    };
+    bench.under(&[], |programs| {
+        assert_eq!(programs.left(), Ok(Default::default()));
+        assert!(!bench.state().exists());
+        let kept = programs.begin(&begun).unwrap();
+        programs.begin(&begun).unwrap();
+        programs.forget(&kept);
+    });
+    let left = bench.under(&[], |programs| {
+        let left = programs.left().unwrap();
+        assert_eq!(left.values().collect::<Vec<_>>(), [&begun]);
+        left.keys().for_each(|record| programs.forget(record));
+        programs.left()
+    });
+    assert_eq!(left, Ok(Default::default()));
+}
+
+/// What cannot be recorded would be named by nobody, so it is not begun.
+#[test]
+fn begun_is_nothing_where_this_computer_keeps_no_record() {
+    let programs = Programs::new(Path::new("/"), Vec::new(), None);
+    let begun = Begun {
+        what: "key".into(),
+        name: "timber".into(),
+        provider: "Skyline".into(),
+        account: None,
+    };
+    assert_eq!(programs.begin(&begun).unwrap_err().cause, Cause::NoProgram);
 }
 
 // Requirement: A making program runs outside the checkout at its named version

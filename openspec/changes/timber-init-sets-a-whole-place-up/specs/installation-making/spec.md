@@ -238,10 +238,27 @@ Where the setup made a key or a sign-in and could not keep it, it SHALL say so,
 name it as its provider lists it, with the account, and say to delete it there.
 It SHALL not make another for that installation in the same run.
 
+Before a key or a sign-in is made, the setup SHALL record on this computer,
+with no value, the name and the account that its provider lists it by, and make
+nothing that it cannot record. It SHALL drop the record once the thing is kept,
+or known not to be made. The next run SHALL name each thing whose record a run
+left, in its text and among the warnings of `--json`, until a run with a person
+there named it.
+
 #### Scenario: A place that refuses the key
 
 - **WHEN** Cloudflare made the key and 1Password refuses to store it
 - **THEN** the setup names the key as Cloudflare lists it and its account, says to delete it, and counts it as missing
+
+#### Scenario: Cut off as the provider makes the key
+
+- **WHEN** Ctrl-C ends the setup while `cf` makes the key, and `cf` goes on to its end
+- **THEN** the next run makes another key, and says that an earlier run was cut off as it made the first, with its name and account at Cloudflare, and to delete the older of that name
+
+#### Scenario: A cut run, and then `--json`
+
+- **WHEN** a run was cut off as it made a sign-in, and `timber init --json` runs after it
+- **THEN** its `warnings` name the sign-in, and the next run at a terminal names it too
 
 ### Requirement: A second run makes and asks nothing that stands
 

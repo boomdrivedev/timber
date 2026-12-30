@@ -8,7 +8,7 @@
 //! |---|---|
 //! | [`programs`] | the runs: which program, what it sees, what it answers |
 //! | [`apart`] | a terminal of the runs' own, where a provider's app asks anew |
-//! | [`session`] | the record of an open session, by which the next run ends it |
+//! | [`session`] | the records of an open session, and of a thing whose making began |
 //!
 //! Every value that a run prints goes from its pipe into [`Hidden`], and into
 //! no words, file or argument
@@ -22,6 +22,7 @@ pub(crate) mod tests;
 
 use std::collections::BTreeMap;
 
+use self::session::Begun;
 use super::Hidden;
 use crate::profiles::target::adapter::definition::{Definition, Run};
 use crate::profiles::target::adapter::making::{Consent, Items, Key, Place, Session};
@@ -181,6 +182,19 @@ pub trait Maker {
     /// A first use of `key`, again for at most 30 seconds where it was
     /// `just_made`; done where the definition names none.
     fn try_key(&self, of: Of<'_>, known: &Known, key: &Hidden, just_made: bool) -> Result<(), Not>;
+
+    /// `begun` recorded before its making starts, and its record: a run that is
+    /// cut off leaves it, so the next can name what may stand at the provider.
+    /// Where it cannot be recorded, the thing is not to be made.
+    fn begin(&self, begun: &Begun) -> Result<String, Not>;
+
+    /// The record of a thing that is kept, was never made, or was named to the
+    /// person, dropped.
+    fn forget(&self, record: &str);
+
+    /// Each thing that an earlier run began and that no run knows to be kept,
+    /// by its record; why not where the records do not read.
+    fn left(&self) -> Result<BTreeMap<String, Begun>, String>;
 
     /// The account in which an earlier run found the place at `address`,
     /// which the address does not name.

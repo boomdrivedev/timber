@@ -314,6 +314,15 @@ name is not in it. Else the record stays, and the setup says so: also where
 `open` never ended, since it may have signed in, and where no program can be had
 to look.
 
+A provider's program has a process group of its own, so a signal that ends
+timber leaves it to finish, and its answer is lost. So each key and each sign-in
+is recorded in the same folder before it is made, by the name and the account
+that its provider lists it by, and the record goes once the thing is kept. The
+next run names what a record is left of. It cannot know whether the thing was
+made, or kept in the moment before the record went, so it says to delete the
+older of two of that name, and one alone where nothing uses it. A place needs no
+record: the next run finds it by its name and its mark.
+
 ### 6. Values
 
 A making run's standard output goes to a pipe and into `Hidden`, which is wiped

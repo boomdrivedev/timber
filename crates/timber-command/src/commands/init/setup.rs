@@ -225,6 +225,8 @@ struct SetUp {
     drive_variable: Option<SeamResult<DriveVariable>>,
     /// Each thing that this run made by a definition that timber ships.
     made: Vec<Made>,
+    /// What an earlier run was cut off at as it made it.
+    cut_off: Vec<String>,
     /// Each session of timber's at a provider that is still open.
     unclosed: Vec<SeamError>,
 }
@@ -755,6 +757,7 @@ fn set_up(
     }
     let setup = Setup::new(systems, asked.secrets.as_ref(), places);
     setup.not_closed(left);
+    let cut_off = setup.cut_off();
     setup.make(&asked.installations);
     let mut installations: Vec<Installed> = asked
         .installations
@@ -766,6 +769,7 @@ fn set_up(
         made.not.extend(setup.beside(&made.installation));
     }
     setup.close();
+    setup.forget_what_is_told();
     SetUp {
         branch: asked.branch.clone(),
         revision: asked.revision.clone(),
@@ -775,6 +779,7 @@ fn set_up(
         unlooked,
         drive_variable: runs_there.then(|| setup.name_drive(drive)),
         made: setup.making.made.take(),
+        cut_off,
         unclosed: setup.making.unclosed.take(),
     }
 }
@@ -839,6 +844,7 @@ fn put_piped(
         unlooked: None,
         drive_variable: None,
         made: Vec::new(),
+        cut_off: Vec::new(),
         unclosed: Vec::new(),
     })
 }
@@ -1215,6 +1221,9 @@ fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
     if let Some(not) = &made.unlooked {
         writeln!(out, "{}", unlooked_words(not))?;
     }
+    for words in &made.cut_off {
+        writeln!(out, "{words}")?;
+    }
     for not in &made.unclosed {
         render::not(out, "", not)?;
     }
@@ -1294,7 +1303,10 @@ fn document(done: &SeamResult<SetUp>) -> Value {
         not.push(why.clone());
     }
     not.extend(made.unclosed.iter().cloned());
-    let warnings: Vec<String> = made.unlooked.iter().map(unlooked_words).collect();
+    let warnings: Vec<String> = {
+        let unlooked = made.unlooked.iter().map(unlooked_words);
+        unlooked.chain(made.cut_off.iter().cloned()).collect()
+    };
     let removed: Vec<Value> = removed
         .iter()
         .filter(|r| r.answer.is_ok())
