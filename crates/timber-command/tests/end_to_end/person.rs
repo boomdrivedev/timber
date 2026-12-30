@@ -156,16 +156,11 @@ impl Person {
 }
 
 /// `payload` and its armored `signature`, as DSSE's JSON: `sig` is the
-/// base64 of the signature's binary form, which is the armor's body
-/// without its lines.
+/// base64 of the text of the `.sig` file.
 fn dsse(payload: &[u8], signature: &str) -> Value {
-    let sig: String = signature
-        .lines()
-        .filter(|line| !line.starts_with("-----"))
-        .collect();
     json!({
         "payloadType": IN_TOTO,
         "payload": STANDARD.encode(payload),
-        "signatures": [{ "sig": sig }],
+        "signatures": [{ "sig": STANDARD.encode(signature) }],
     })
 }

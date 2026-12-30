@@ -9,13 +9,15 @@
 //! binary's host key profile signs, and calls this half for `verify`,
 //! `listing_of` and `reads`.
 
-use ssh_key::{HashAlg, PublicKey, SshSig};
+use ssh_key::public::EcdsaPublicKey;
+use ssh_key::{HashAlg, LineEnding, PublicKey, SshSig};
 use timber_seams::{
     Claim, Envelope, Made, NamedSigner, Seam, SeamError, SeamResult, Signature, SignedAs, Signer,
     SignerId, Source, Why,
 };
 
 mod listed;
+pub(super) use listed::seconds;
 #[cfg(test)]
 mod tests;
 
@@ -182,13 +184,34 @@ impl Signer for HostKey {
     }
 }
 
+/// When the listing `named` ends, in seconds since the epoch; none where it
+/// has no end or is no host key's that reads.
+pub(super) fn ends(named: &NamedSigner) -> Option<i64> {
+    listed::read(named).ok()??.valid_before
+}
+
+/// The key that `listing` lists: a P-256 one's point, by which it is the same
+/// key in a file of another form, and any other's as SSH writes it.
+pub(super) fn bytes_of(listing: &str) -> Option<Vec<u8>> {
+    let key = listed::key_of(listing)?;
+    match key.key_data().ecdsa() {
+        Some(point @ EcdsaPublicKey::NistP256(_)) => Some(point.as_sec1_bytes().to_vec()),
+        _ => key.to_bytes().ok(),
+    }
+}
+
 /// One of an envelope's signatures, read as an SSH signature in
-/// `namespace`, or the words saying why it is none.
+/// `namespace`, or the words saying why it is none. It is the text of the
+/// `.sig` file byte for byte as `ssh-keygen` writes it: with other ends of its
+/// lines it would be another envelope of the same act.
 fn read_sig(held: &Signature, namespace: &str) -> Result<SshSig, String> {
-    let sig = std::str::from_utf8(&held.sig)
+    let (pem, sig) = std::str::from_utf8(&held.sig)
         .ok()
-        .and_then(|pem| SshSig::from_pem(pem).ok())
+        .and_then(|pem| Some((pem, SshSig::from_pem(pem).ok()?)))
         .ok_or_else(|| "the signature is not an SSH signature".to_string())?;
+    if sig.to_pem(LineEnding::LF).ok().as_deref() != Some(pem) {
+        return Err("the signature is not the text of a .sig file as ssh-keygen writes it".into());
+    }
     if sig.namespace() != namespace {
         return Err(format!(
             "the signature was made in the signing name {}, not {namespace}",

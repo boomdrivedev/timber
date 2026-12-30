@@ -37,11 +37,11 @@ pub const LEDGERS: &str = "ledger";
 /// The host's own ledger's name in [`LEDGERS`].
 const HOST: &str = "host";
 
-/// The host's own ledger in timber's data folder `data`: `ledger/host/`,
-/// the folder that weir is given, in which it keeps the store as it keeps
-/// every store, in `stores/ledger_local/`.
-fn place(data: &Path) -> PathBuf {
-    data.join(LEDGERS).join(HOST)
+/// The host's own ledger's folder in `folder`, `ledger/host/`: in timber's
+/// data folder the folder that weir is given, in which it keeps the store as
+/// it keeps every store, in `stores/ledger_local/`.
+fn place(folder: &Path) -> PathBuf {
+    folder.join(LEDGERS).join(HOST)
 }
 
 /// The folder of the store in timber's data folder `data`:
@@ -55,6 +55,20 @@ pub fn folder(data: &Path) -> PathBuf {
 /// `ledger/host/signing-key.json`.
 pub fn signing_key(data: &Path) -> PathBuf {
     place(data).join("signing-key.json")
+}
+
+/// The folder in timber's data folder `data` that holds the host's own ledger
+/// and what is kept beside it, which a backup puts back whole:
+/// `ledger/host/`.
+pub fn backed_up(data: &Path) -> PathBuf {
+    place(data)
+}
+
+/// The file that keeps the ledger's last head, in timber's state folder
+/// `state`, so that no restore of the ledger's folder puts it back too:
+/// `ledger/host/last-head.json`.
+pub fn last_head(state: &Path) -> PathBuf {
+    place(state).join("last-head.json")
 }
 
 /// The folder in timber's state folder `state` that a store is moved from

@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use timber_seams::{
-    catalogue, Claim, Digest, Envelope, Outcome, Revision, Signature, SignerId, TestOutcome,
-    TestResult, IN_TOTO, STATEMENT,
+    catalogue, Address, Claim, Digest, Envelope, Outcome, Revision, Signature, SignerId,
+    TestOutcome, TestResult, IN_TOTO, STATEMENT,
 };
 
 /// `claim`, a provenance, naming the policy of `digest`, as SLSA writes a
@@ -70,7 +70,9 @@ pub fn signed_by(signer: &str, payload: Vec<u8>) -> Envelope {
 /// sluice's statement of a run of `results` on `system` for `commit`, an
 /// in-toto Test Result: the subject of each result's check, then one for each
 /// file that it names, in the byte order of their names. A result is
-/// `{check, key, outcome}`, with `replayed` and `files` where it has them.
+/// `{check, key, outcome}`, with `replayed` and `files` where it has them. It
+/// names the fakes' repository ([`crate::address`]); [`run_for`] gives it
+/// another.
 pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
     let mut subject = Vec::new();
     let (mut passed, mut failed) = (Vec::new(), Vec::new());
@@ -111,6 +113,7 @@ pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
                         "system": system,
                         "confined": false,
                         "at": "2026-10-19T12:00:00Z",
+                        "repository": crate::address(),
                     },
                 },
             ],
@@ -119,6 +122,29 @@ pub fn run(commit: &str, system: &str, results: &[Value]) -> Value {
             "failedTests": failed,
         },
     })
+}
+
+/// `run`, sluice's statement of one, naming the repository at `address`, or
+/// that it has none.
+pub fn run_for(address: Option<&Address>, mut run: Value) -> Value {
+    let entries = run["predicate"]["configuration"].as_array_mut();
+    for entry in entries.into_iter().flatten() {
+        if entry["name"] == catalogue::EXECUTOR {
+            entry["annotations"]["repository"] = json!(address);
+        }
+    }
+    run
+}
+
+/// [`ran`]'s bytes for the repository at `address`, or for one with none.
+pub fn ran_for(
+    address: Option<&Address>,
+    commit: &str,
+    build: &str,
+    checks: &[(&str, Outcome)],
+) -> Vec<u8> {
+    let run = serde_json::from_slice(&ran(commit, build, checks)).expect("a statement reads");
+    serde_json::to_vec(&run_for(address, run)).expect("a statement is plain data")
 }
 
 /// A test of `subject`, made for `revision`, that passed: a claim that any

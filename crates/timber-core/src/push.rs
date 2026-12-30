@@ -45,7 +45,7 @@ use timber_seams::{
     OutputName, Revision, Seam, SeamError, SeamResult, Seams, Source, Store, Why,
 };
 
-use crate::{answer_json, cache, results, Landed, BOUND};
+use crate::{answer_json, cache, names, results, Landed, Recorded, BOUND};
 
 /// What a push is asked: the landed revision whose archives it writes,
 /// the branch that landed it, and the checkout it runs in, whose run
@@ -293,14 +293,18 @@ fn keep(store: &dyn Store, file: &Path, name: impl Fn(&Digest) -> Name) -> SeamR
 /// next; a `left` that cannot be read is the whole answer. So is a landing
 /// whose merge queue is too old for its results to be read: an answer with no
 /// entry would read as a push that is done
-/// (absent-refused-and-unreadable-are-three-answers).
+/// (absent-refused-and-unreadable-are-three-answers). And so is a result that
+/// is of another repository, or names none
+/// (each-claim-that-timber-signs-names-its-repository-and-its-component).
 pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &ask.revision)?;
     let mut builds: Vec<(BuildId, Check)> = Vec::new();
     let at = (landed.branch(), landed.revision());
     let passed: Vec<(BuildId, Check)> = match seams.landing.results_of(at.1, None)? {
         LandedResults::Named(named) => {
-            let said = results::all(seams.landing.as_ref(), seams.store.as_ref(), at, &named)?;
+            let own = names::own(seams);
+            let (landing, store) = (seams.landing.as_ref(), seams.store.as_ref());
+            let said = results::all(landing, store, &own, at, &named)?;
             let checks = named.into_iter().map(|one| one.check);
             said.into_iter()
                 .map(|said| said.build)
@@ -312,9 +316,18 @@ pub fn push(seams: &Seams, ask: &PushAsk) -> SeamResult<Push> {
             if let Some(lacking) = recorded.lacking {
                 return Err(lacking);
             }
-            let verdicts = recorded.verdicts.into_iter();
-            verdicts
-                .filter(|verdict| verdict.outcome == Outcome::Pass)
+            let mut passes = recorded.verdicts;
+            passes.retain(|verdict| verdict.outcome == Outcome::Pass);
+            let own = names::own(seams);
+            for pass in &passes {
+                if let Some(misnamed) = Recorded::from(pass).misnamed(&own)? {
+                    let why = Why::Misnamed(misnamed);
+                    let landing = Source::new(Seam::Landing, BOUND);
+                    return Err(SeamError::refused(&landing, why, None));
+                }
+            }
+            passes
+                .into_iter()
                 .map(|verdict| (verdict.build, verdict.check))
                 .collect()
         }

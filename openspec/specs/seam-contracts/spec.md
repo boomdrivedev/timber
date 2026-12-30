@@ -108,13 +108,18 @@ index metadata naming neither SHALL still be read (13, 138).
 
 ### Requirement: A claim is about one digest by one signer
 
-A claim SHALL be about exactly one digest, SHALL name its kind and the
+A claim that timber signs SHALL be about one digest, SHALL name its kind and the
 revision it was made for, and SHALL name the build identity where it
 has one (7, 13). A signed envelope SHALL have a digest of its own by
 which a promotion names its predecessor (105, 120). An envelope holding
 a claim of timber's form SHALL hold exactly one claim and the
 signature of exactly one signer, and one holding any other number of
 signatures SHALL be read as no claim of timber's form (7).
+
+#### Scenario: A second signature
+
+- **WHEN** a second signature is added to a move's envelope
+- **THEN** it is read as no claim of timber's form, and a move that names it as its predecessor names another digest
 
 #### Scenario: A claim with no build identity
 
@@ -976,6 +981,9 @@ repository, and, asked for a root the repository left, the store and
 the drive store bound for it (92, C.1). A binding that moves no repository
 SHALL answer no root and bind no root left.
 
+They SHALL answer the public half of the key by which the computer's own
+merge queue signs its results, none where it signs by none (`claim-names`).
+
 #### Scenario: No roots
 
 - **WHEN** a binding with no roots is asked its root and a root left
@@ -1208,8 +1216,8 @@ policy SHALL name one as a kind a signer may claim or a claim required
 A signature SHALL carry, beside its signer, its key id and its bytes,
 the material its signer profile verifies it by where the policy's
 listing alone does not hold it: for a workflow identity's signature,
-its certificate and the log's entry, in the form Sigstore's bundle
-writes them. The core SHALL read none of it. A signature that carries
+its certificate and the log's entry or a timestamp, with the media type that names their
+form, as Sigstore's bundle writes both. The core SHALL read none of it. A signature that carries
 none SHALL be written with no word of it (10, 142).
 
 #### Scenario: A workflow identity's signature read back
@@ -3608,7 +3616,13 @@ timber SHALL read one form wherever it reads an envelope, a key's and a
 workflow's alike
 (`until-an-outside-account-holds-data-each-tool-reads-only-the-newest-format@f1f4d796bb82`),
 and SHALL pass over a member that it does not know.
-`material` SHALL hold Sigstore's verification material alone.
+`material` SHALL hold two members of Sigstore's bundle, `mediaType`, which is
+`application/vnd.dev.sigstore.bundle.v0.3+json`, and `verificationMaterial`.
+
+#### Scenario: Sigstore's bundle again
+
+- **WHEN** a workflow signs a claim, and the envelope is put beside the two members of its `material` as `dsseEnvelope`
+- **THEN** a public library of Sigstore's reads the three as a bundle
 
 #### Scenario: An envelope in another form
 

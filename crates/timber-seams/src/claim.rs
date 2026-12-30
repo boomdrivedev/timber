@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::catalogue;
 use crate::domain::KeyLine;
 use crate::naming;
+use crate::once::Once;
 use crate::{
     canonical, BuildId, Checksum, ComponentName, Digest, Ecosystem, EcosystemName, Envelope,
     InstallationName, Revision, SeamError, SeamResult, Source, Upstream, Version, Why,
@@ -170,6 +171,24 @@ struct Subject {
     digest: BTreeMap<String, String>,
 }
 
+impl Statement {
+    /// The in-toto statement that `envelope`'s payload is, none where it is
+    /// another, and where it gives a member twice.
+    fn of(envelope: &Envelope) -> Option<Statement> {
+        let Once(held) = serde_json::from_slice(&envelope.payload).ok()?;
+        let held: Statement = serde_json::from_value(held).ok()?;
+        (held.statement == STATEMENT).then_some(held)
+    }
+
+    /// Each digest that it is about, in its order.
+    fn about(&self) -> Vec<Digest> {
+        let digests = self.subject.iter().flat_map(|subject| &subject.digest);
+        digests
+            .filter_map(|(algorithm, hex)| Digest::parse(&format!("{algorithm}:{hex}")).ok())
+            .collect()
+    }
+}
+
 /// The member of a predicate of timber's own that names its revision, left
 /// out where the claim names none, as a fetch's does.
 const REVISION: &str = "revision";
@@ -252,18 +271,35 @@ impl Claim {
     /// where it neither names its repository nor says that it has none. One of
     /// a catalogued kind holds the catalogue's whole predicate as its body,
     /// and names the revision and the build that the predicate does.
+    ///
+    /// Of several subjects, the claim is about the index that a move or a
+    /// report names itself, and about the first otherwise. A reader that asks
+    /// about one digest asks [`Claim::on`].
     pub fn from_envelope(envelope: &Envelope) -> Option<Claim> {
+        Claim::read(envelope, None)
+    }
+
+    /// The claim that `envelope` holds, about `on` where that is among its
+    /// subjects, and as [`Claim::from_envelope`] reads it where it is not.
+    pub fn on(envelope: &Envelope, on: &Digest) -> Option<Claim> {
+        Claim::read(envelope, Some(on))
+    }
+
+    /// Every digest that the claim `envelope` holds is about, none where it
+    /// holds no claim.
+    pub fn subjects(envelope: &Envelope) -> Vec<Digest> {
+        match Claim::from_envelope(envelope) {
+            Some(_) => Statement::of(envelope).map_or_else(Vec::new, |held| held.about()),
+            None => Vec::new(),
+        }
+    }
+
+    fn read(envelope: &Envelope, on: Option<&Digest>) -> Option<Claim> {
         if envelope.payload_type != IN_TOTO || envelope.sole().is_none() {
             return None;
         }
-        let statement: Statement = serde_json::from_slice(&envelope.payload).ok()?;
-        if statement.statement != STATEMENT {
-            return None;
-        }
-        let [subject] = <[Subject; 1]>::try_from(statement.subject).ok()?;
-        let [(algorithm, hex)] =
-            <[(String, String); 1]>::try_from(subject.digest.into_iter().collect::<Vec<_>>())
-                .ok()?;
+        let statement = Statement::of(envelope)?;
+        let subjects = statement.about();
         let kind = catalogue::kind_of(&statement.predicate_type)?;
         let mut body = statement.predicate;
         let (revision, build) = if catalogue::catalogued(kind).is_some() {
@@ -275,8 +311,15 @@ impl Claim {
             naming::of_own(&body)?;
             (revision.transpose().ok()?, build.transpose().ok()?)
         };
+        let own = match kind {
+            ClaimKind::Promotion => body.pointer("/to/index"),
+            ClaimKind::Report => body.get("index"),
+            _ => None,
+        };
+        let own = own.and_then(|own| subjects.iter().find(|held| own == held.as_str()));
+        let asked = on.filter(|on| subjects.contains(on));
         Some(Claim {
-            subject: Digest::parse(&format!("{algorithm}:{hex}")).ok()?,
+            subject: asked.or(own).or(subjects.first())?.clone(),
             kind,
             revision: revision.unwrap_or_else(no_revision),
             build,
@@ -1416,11 +1459,30 @@ mod tests {
         assert_eq!(Claim::from_envelope(&other_predicate), None);
 
         statement["predicateType"] = json!(catalogue::type_of(c.kind));
-        statement["subject"] = json!([{"digest": {"sha256": c.subject.hex()}}, {"digest": {"sha256": c.subject.hex()}}]);
-        let two_subjects = holding(serde_json::to_vec(&statement).unwrap());
-        assert_eq!(Claim::from_envelope(&two_subjects), None);
+        statement["subject"] = json!([]);
+        let no_subject = holding(serde_json::to_vec(&statement).unwrap());
+        assert_eq!(Claim::from_envelope(&no_subject), None);
 
         let not_json = holding(b"not a statement".to_vec());
         assert_eq!(Claim::from_envelope(&not_json), None);
+        assert_eq!(Claim::subjects(&not_json), []);
+    }
+
+    /// A reader asks about one digest, and finds it among the subjects.
+    #[test]
+    fn a_claim_of_two_subjects_is_about_each() {
+        let c = claim(None);
+        let (first, other) = (Digest::of(b"another file"), Digest::of(b"no subject"));
+        let mut statement: Value = serde_json::from_slice(&c.payload()).unwrap();
+        let named = |digest: &Digest| json!({"digest": {"sha256": digest.hex()}});
+        statement["subject"] = json!([named(&first), named(&c.subject)]);
+        let two = sealed(&c, "landing")
+            .changed(|held| held.payload = serde_json::to_vec(&statement).unwrap());
+        assert_eq!(Claim::on(&two, &c.subject), Some(c.clone()));
+        let about = |claim: Option<Claim>| claim.unwrap().subject;
+        assert_eq!(about(Claim::on(&two, &first)), first);
+        assert_eq!(about(Claim::on(&two, &other)), first, "it is not about it");
+        assert_eq!(about(Claim::from_envelope(&two)), first);
+        assert_eq!(Claim::subjects(&two), [first, c.subject]);
     }
 }

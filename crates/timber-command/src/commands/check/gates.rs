@@ -21,7 +21,7 @@ pub const SLUICE_FILE: &str = sluice_core::policy::POLICY_PATH;
 /// The revision of sluice whose reader this is, as Cargo.lock names it. A
 /// refusal names it, since a newer sluice may know a key that this one
 /// refuses.
-pub const SLUICE_REVISION: &str = "b2c09403e53b3d12f21f883cd453e7cf3b32a88f";
+pub const SLUICE_REVISION: &str = "a2963842066b943185b9f2c4e37ddee5969156a8";
 
 /// The branch whose gate each output's task stands in.
 const MAIN: &str = "main";

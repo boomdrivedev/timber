@@ -39,8 +39,11 @@ timber adds two members beside DSSE's own, and a library passes over them:
 
 - `signer` is the name that the host or the job signed under;
 - `material` is what the signature is verified with where the key alone does
-  not do it: a CI job's certificate and its entry in the log, as a Sigstore
-  bundle writes them.
+  not do it: a CI job's certificate and its entry in the log, at
+  `verificationMaterial`, and at `mediaType` the form that they are in,
+  `application/vnd.dev.sigstore.bundle.v0.3+json`, both as a Sigstore bundle
+  writes them. With the envelope beside them as `dsseEnvelope`, less timber's
+  two members, they are that bundle again.
 
 `keyid` is the SHA-256 fingerprint of a computer's or a person's SSH key, or the
 ARN of a key in AWS KMS. It is left out of a CI job's signature. Like `signer`,
@@ -90,7 +93,8 @@ for another repository or another component counts for nothing.
 |---|---|---|
 | `provenance` | the `uri` of the entry `source` of `resolvedDependencies` | `component` in `externalParameters` |
 | `link` | the `uri` of the entry `source` of `materials` | `component` in that entry's `annotations` |
-| `test` | the `uri` of the entry `source` of `configuration` | `component` in that entry's `annotations` |
+| `test` | the `uri` of the entry `source` of `configuration`, and `repository` in the `annotations` of the entry `executor` | `component` in the `annotations` of `source` |
+| a run of the merge queue's checks | `repository` in the `annotations` of the entry `executor` of `configuration` | none: a run is of the whole repository |
 | `rebuild` | `repository` in the member `https://timber.dev/rebuild/v1` | `component` in that member |
 | `promotion`, `report`, `layout_policy` | `repository` | `component` |
 | `policy_change`, `policy_landing` | `repository` | none: a policy is the whole repository's |
@@ -100,8 +104,15 @@ A repository is named by its address, as in `https://github.com/acme/shop`. The
 `uri` of a `source` is that address after `git+`, then `@` and the branch that
 versions land on. A repository with no remote has no address, and its claims say
 so: `repository` is `null`, or the `source` has no `uri` and its `annotations`
-hold `"repository": null`. A repository that declares no component has one,
-named `repository`.
+hold `"repository": null`. Two addresses are compared without the case of the letters
+A to Z, and of no others. To read the address out of a `uri`, take `git+` off
+its front, and the first `@` with all that follows it off its end: an address
+writes an `@` of its own as `%40`, and a branch's name can hold one. A
+repository that declares no component has one, named `repository`.
+
+A build record that another tool made has no such place. It names no repository
+to compare, and speaks for its subject's digest alone, by a signer that the
+reader's policy names for it.
 
 ## The kinds
 
@@ -199,7 +210,8 @@ The provenance of an artifact follows
   `digest` is that envelope's digest. The `annotations` say what the landing
   read in it: the `build`, the `result`, `PASSED` or `FAILED`, and the
   `signer`. They also name the `revision` that timber asked the landing for,
-  and where the landing `found` the verdict.
+  and where the landing `found` the verdict. They are for a person to read and
+  prove nothing: what counts is the envelope in `content`, by its own signature.
 
 timber signs a provenance only for a build that passed.
 
@@ -312,9 +324,10 @@ Its subject carries the name `index`.
 
 A test's result follows in-toto's
 [Test Result](https://github.com/in-toto/attestation/blob/main/spec/predicates/test-result.md).
-The one entry of `configuration` names the repository and the commit. Its
+The entry `source` of `configuration` names the repository and the commit. Its
 `annotations` name the component, the build, the suite and the installation. The
-last three are each left out where there is none:
+last three are each left out where there is none. The entry `executor` names the
+repository's address again, where each result in this type has it:
 
 ```json
 {
@@ -330,6 +343,10 @@ last three are each left out where there is none:
         "suite": "e2e",
         "installation": "staging"
       }
+    },
+    {
+      "name": "executor",
+      "annotations": { "repository": "https://github.com/acme/shop" }
     }
   ]
 }
@@ -352,7 +369,8 @@ no `@` is a file that the check before it made.
       "annotations": {
         "system": "linux-x64",
         "confined": false,
-        "at": "2025-12-24T01:55:00Z"
+        "at": "2025-12-24T01:55:00Z",
+        "repository": "https://github.com/acme/shop"
       }
     }
   ],
@@ -361,7 +379,13 @@ no `@` is a file that the check before it made.
 }
 ```
 
-`combination` is the commit that the run is for. The run says nothing of the push
+`combination` is the commit that the run is for. `repository` is the address of
+its repository, `null` where it has none, and never left out. timber counts no
+run that names another repository or leaves it out. A test result counts only for
+a move that names the same address, so after a repository has a new address its
+checks run once more. One that says `null` counts
+only in a repository with no address, on the computer whose own sluice signed
+it. The run says nothing of the push
 of its files, which comes after it is signed. A check that the run answered from
 an earlier one has `"replayed": true` in its subject's `annotations` and is in
 neither list: the earlier run's record holds its outcome.
@@ -688,11 +712,26 @@ part of a fetch, so it has no `revision`.
 Every time in a claim is text in UTC, as in `2025-12-24T01:58:00Z`. A report's
 `converged_at` can also hold a fraction of a second, where the target gave one.
 
-## A member that you do not know
+## How a record can grow
 
-A later timber can add a member to a claim. If you read a member that this page
-does not list, pass over it: it changes nothing about what the others mean. An
-addition that did change it would come under a new version of the type.
+A later timber can change what it writes in these ways and no others. A reader
+that follows them today reads the records of tomorrow.
+
+- **A member that you do not know.** Pass over it: it changes nothing about what
+  the others mean. A member that would restrict something, so that a reader who
+  passes over it would count too much, never joins a type that is here. It comes
+  under a new type name, and a reader counts no record of a type that it does
+  not know.
+- **More than one subject.** Each record that timber signs has one subject today,
+  and one may have two. Look for the digest that you ask about among them, and
+  refuse no record because it has others.
+- **An envelope never changes once it is signed.** No byte of it is written again,
+  and no second signature is added: another signer makes a record of its own. So
+  a move's digest is the SHA-256 of its exact bytes, and a changed one breaks the
+  chain and is refused.
+
+A [version's proof](/guides/integrations/targets/#the-versions-proof) is a file,
+not a record, and is stricter: it takes a new number for each new member.
 
 SLSA asks a verifier to refuse an unknown member of `externalParameters`. If
 yours does, the tables above list every one that timber writes.

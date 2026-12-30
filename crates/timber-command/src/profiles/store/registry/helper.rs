@@ -347,12 +347,13 @@ mod tests {
     // Requirement: A job's token that cannot be had fails the helper
 
     #[test]
-    fn a_token_url_that_answers_500_fails_the_helper_with_its_words() {
+    fn a_token_url_that_answers_500_fails_the_helper_by_its_status_alone() {
         let endpoint = Loopback::start(|_| (500, r#"{"message":"the endpoint broke"}"#.into()));
         let ran = run("get", "registry.timber.dev", in_a_job(&endpoint, &[]));
         assert_eq!(ran.code, 1, "{ran:?}");
         assert!(ran.err.contains("500"), "{ran:?}");
-        assert!(ran.err.contains("the endpoint broke"), "{ran:?}");
+        // The body can hold a secret, so nothing of it is repeated.
+        assert!(!ran.err.contains("the endpoint broke"), "{ran:?}");
         assert!(!ran.out.contains("Secret"), "{ran:?}");
         assert_eq!(ran.out, "");
     }

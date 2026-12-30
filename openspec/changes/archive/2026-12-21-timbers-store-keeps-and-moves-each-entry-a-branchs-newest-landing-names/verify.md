@@ -117,5 +117,4 @@ scenario "Each branch's newest landing" over both profiles), and
 - The design takes the branches that the landing lands on, not those
   that the policy's channels name. It names its departure from the
   accepted `prune-removes-each-cache-entry-once-its-keeping-time-has-passed@51a53169afa3`.
-  The new version, `@777734afd6e6`, is proposed in Boom and waits for
-  the person.
+  The new version, `@777734afd6e6`, is proposed in Boom.

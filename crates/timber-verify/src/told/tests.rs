@@ -5,11 +5,12 @@
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
 use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
-use timber_fakes::form::{ran, run, signed_by};
+use timber_fakes::form::{ran, ran_for, run, signed_by};
 use timber_fakes::{FakePolicy, FakeSigner, Fault, SignerOp, Times};
 use timber_seams::{AskedOf, BuildId, ChannelName, ComponentName, Signature, IN_TOTO};
 
 use super::*;
+use crate::names::{Asked, Own};
 use crate::profiles::signer::host_key::{pae, HostKey, NAMESPACE, RESULT_NAMESPACE};
 
 const DIST: &str = "cli:dist";
@@ -52,6 +53,12 @@ fn required(check: &str, signers: &[NamedSigner]) -> RequiredClaim {
     }
 }
 
+/// The fakes' repository, which each run of a test names.
+fn own() -> Own<impl Asked> {
+    let taken = || Ok(timber_seams::Taken::default());
+    Own::of((|| Ok(Some(timber_fakes::address())), taken))
+}
+
 /// The key of the build that each result is of.
 const BUILD: &str = "b7e1";
 
@@ -89,6 +96,7 @@ fn asked_over(
 ) -> Option<Uncounted> {
     uncounted(
         &bound,
+        &own(),
         (&revision(), signers),
         Some(Requirement {
             claim: &required(check, asked),
@@ -256,6 +264,28 @@ fn uncounted_is_none_of_a_result_that_counts() {
     );
 }
 
+/// A result of another repository is told as that, and no line is given for
+/// its signer, since none would let it count.
+#[test]
+fn uncounted_result_of_another_repository_names_both_and_gives_no_line() {
+    let site = timber_seams::Address::parse("https://github.com/acme/site");
+    let run = ran_for(site.as_ref(), "4f2a9c1", BUILD, &[(DIST, Outcome::Pass)]);
+    let entry = studio(&[ClaimKind::Verdict], &[DIST]);
+    for signers in [vec![entry], vec![]] {
+        let fake = FakeSigner::new();
+        fake.hold(&SignerId::new("studio"));
+        fake.lists(&SignerId::new("studio"), KEY);
+        let envelope = signed_by("studio", run.clone());
+        let bound: Vec<Box<dyn Signer>> = vec![Box::new(fake)];
+        let why = asked_over(bound, ("studio", DIST), &envelope, &signers, &signers).unwrap();
+        assert_eq!((why.because, why.lines.len()), (Because::Repository, 0));
+        let words = why.to_string();
+        for address in ["https://github.com/acme/site", timber_fakes::ADDRESS] {
+            assert!(words.contains(address), "{words}");
+        }
+    }
+}
+
 /// Whether `envelope`, recorded as a pass of [`DIST`] on [`BUILD`], counts by
 /// `signers`, as the real key check tells it.
 fn recorded(signers: &[NamedSigner], envelope: &Envelope, replays: &[Replay]) -> Told {
@@ -268,7 +298,7 @@ fn recorded(signers: &[NamedSigner], envelope: &Envelope, replays: &[Replay]) ->
         envelope,
         replays,
     };
-    result_by(&bound, signers, result).unwrap()
+    result_by(&bound, signers, &own(), result).unwrap()
 }
 
 /// A pass of [`DIST`] signed by `key` in the signing name `namespace`.

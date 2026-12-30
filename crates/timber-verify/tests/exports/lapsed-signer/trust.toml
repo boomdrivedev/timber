@@ -1,6 +1,6 @@
 [heads]
-keys = ["HlCb5pqqSCvwA6RDSoPfiaNUdHrL+WM2QQKSL1cchR4="]
+keys = ["1nJy7//jHNCCqaiZ41ljC9VNPPefImV5Or6RGFtdGxk="]
 
 [signers.ops]
-ssh = "valid-before=\"20260101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFlaISb9i4m52zTLhlBcXAUJKk9Efi2VrQDkwI4449Uy ops"
+ssh = "valid-before=\"20260101Z\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM1M21d7agjvoXV4Hr4EQjlh85lK+HmCfvkM65cxBSPf ops"
 kinds = ["promotion", "report"]
