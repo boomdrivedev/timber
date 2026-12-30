@@ -171,6 +171,40 @@ in its own history alone (22).
 - **WHEN** the branch has no shared history beyond the local repository
 - **THEN** the name is claimed as a tag in the local history alone
 
+### Requirement: A version's tag is claimed at the landing's remote
+
+The remote whose history every publisher shares SHALL be the one that the
+landing reads, as `[landing]` names it or as given. git's own
+`branch.<name>.remote` SHALL count only where the landing reads none, since a
+bare clone has no such setting.
+
+#### Scenario: A runner's bare clone
+
+- **WHEN** `[landing]` names `origin`, a publish runs in a bare clone with no `branch.main.remote`, and a second such clone then publishes the same landing
+- **THEN** `origin` holds the version's tag after the first publish, and the second makes no version and answers the same index
+
+#### Scenario: Two names
+
+- **WHEN** `[landing]` names `origin` and git's `branch.main.remote` names `fork`
+- **THEN** the tag is claimed at `origin`, and `fork` holds none
+
+#### Scenario: A remote that refuses the tag
+
+- **WHEN** the remote refuses the push of the version's tag
+- **THEN** the component is refused with git's words, the publish does not exit 0, and the clone keeps no tag of that version
+
+### Requirement: A publish needs a remote for its tag
+
+Where neither the landing nor git names a remote for the branch,
+`timber publish` SHALL be refused before anything is made. It SHALL say that
+the tag would stay in this clone, that another clone would make the version
+again, and which line to add to `[landing]`.
+
+#### Scenario: No remote named anywhere
+
+- **WHEN** `[landing]` names no remote, git has no `branch.main.remote`, and `timber publish` runs, with a revision or with none
+- **THEN** it exits 1 with those words, and no tag, version or record is made
+
 ### Requirement: A name another revision holds refuses the publish
 
 A claim of a name another revision already holds, in the local or the

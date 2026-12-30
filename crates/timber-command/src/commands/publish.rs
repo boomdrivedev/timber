@@ -28,6 +28,11 @@
 //! revision or none, it is refused where the policy binds the publish to a
 //! build in AWS ([`in_aws`]).
 //!
+//! A version's tag is claimed at the remote that the landing reads, and at the
+//! one that git names for the branch only where the landing reads none. Where
+//! neither names one, the publish is refused before anything is made
+//! ([`has_a_shared_history`]).
+//!
 //! `--params` gives the drive and the branch from a file, as a kind's launch
 //! carries them ([`params`]).
 //!
@@ -229,8 +234,8 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
 /// What each publish is asked over: the history of the checkout, the branch,
 /// the one component where it names one, the host's signer and the working tree
 /// that cache entries are rendered into. A checkout with no working tree is
-/// answered before anything is asked, and a publish that a build in AWS makes
-/// is refused before the signer is asked for.
+/// answered before anything is asked, and a publish that a build in AWS makes,
+/// or that has no remote for its tag, is refused before the signer is asked for.
 struct Over<'a> {
     binding: &'a Binding,
     history: History,
@@ -255,6 +260,7 @@ impl<'a> Over<'a> {
             )
         })?;
         in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
+        has_a_shared_history(&history, &branch)?;
         let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = tree.display().to_string();
         Ok(Over {
@@ -299,12 +305,32 @@ impl Caller for Over<'_> {
     }
 }
 
+/// Refused where neither the landing nor git names a remote for `branch`: a
+/// version's tag is claimed in the history that every publisher shares before
+/// anything is packed, and here it would stand in this clone alone, so another
+/// clone would make the same version again
+/// (the-version-is-derived-and-claimed-before-anything-is-packed).
+fn has_a_shared_history(history: &History, branch: &Branch) -> SeamResult<()> {
+    if history.remote(branch)?.is_some() {
+        return Ok(());
+    }
+    Err(SeamError::refused(
+        &Source::new(Seam::Landing, BOUND),
+        Why::Said,
+        Some(format!(
+            "neither [landing] in the bindings file nor git's branch.{branch}.remote names the \
+             remote that {branch} lands at, so a version's tag would stay in this clone, and \
+             another clone would make the same version again: add remote = \"<name>\" to the \
+             profile that [landing] names, and start the publish again. Nothing was published"
+        )),
+    ))
+}
+
 /// Refused where the landing reads the checkout's own branches alone and git
 /// names a remote for `branch`: a newer landing, with a tighter policy, may be
-/// there, and nothing here would say so. A branch with no remote is the whole
-/// of its history ([`History::remote`]).
+/// there, and nothing here would say so.
 fn knows_the_newest(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
-    if !binding.landing_reads_no_remote {
+    if binding.landing_remote.is_some() {
         return Ok(());
     }
     let Some(remote) = history.remote(branch)? else {
@@ -1452,6 +1478,7 @@ mod tests {
     #[test]
     fn branch_of_a_remote_that_the_landing_does_not_read_is_refused_and_moves_nothing() {
         let host = following(&[]);
+        host.follows_origin();
         let (code, printed) = host.run_reading_no_remote(&["publish"]);
         assert_eq!(code, render::REFUSED, "{printed}");
         for words in ["[landing]", "a newer one at origin", "remote = \"origin\""] {
@@ -1460,17 +1487,69 @@ mod tests {
         nothing_recorded(&host.fakes.drive_store);
         let (code, printed) = host.run_reading_no_remote(&["publish", "HEAD"]);
         assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
     }
 
-    /// A branch with no remote is the whole of its history.
+    /// The tags that the history beside `host`'s checkout holds.
+    fn tags_at_the_shared_history(host: &Host) -> Vec<String> {
+        let shared = git2::Repository::open(host.root().join("shared.git")).unwrap();
+        let names = shared.tag_names(None).unwrap();
+        let names = names.iter().map(|name| name.unwrap().unwrap().to_string());
+        names.collect()
+    }
+
+    // Requirement: A publish needs a remote for its tag
+
+    /// With no remote named anywhere no other clone would see the tag, so
+    /// nothing is made and the words say what to write. Once the landing names
+    /// the remote, the same landing's tag goes there.
     #[test]
-    fn branch_with_no_remote_is_published_where_the_landing_reads_none() {
+    fn branch_with_no_remote_named_is_refused_before_anything_is_made() {
+        let host = following(&[]);
+        for args in [
+            &["publish"][..],
+            &["publish", "HEAD"],
+            &["publish", "--json"],
+            &["publish", "HEAD", "--json"],
+        ] {
+            let (code, printed) = host.run_reading_no_remote(args);
+            assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+            for words in [
+                "[landing]",
+                "branch.main.remote",
+                "would stay in this clone",
+            ] {
+                assert!(
+                    printed.contains(words),
+                    "{args:?}: {words} is not in {printed}"
+                );
+            }
+        }
+        nothing_recorded(&host.fakes.drive_store);
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+        let own = git2::Repository::open(&host.repo).unwrap();
+        assert_eq!(own.tag_names(None).unwrap().len(), 0);
+
+        let (code, printed) = host.run(&["publish"]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
+    }
+
+    /// The landing's remote counts over the one that git names for the branch.
+    #[test]
+    fn branch_whose_landing_and_git_name_two_remotes_claims_at_the_landings() {
         let host = following(&[]);
         let repo = git2::Repository::open(&host.repo).unwrap();
+        let fork = host.root().join("fork.git");
+        git2::Repository::init_bare(&fork).unwrap();
+        repo.remote("fork", fork.to_str().unwrap()).unwrap();
         let mut config = repo.config().unwrap();
-        config.remove("branch.main.remote").unwrap();
-        let (code, printed) = host.run_reading_no_remote(&["publish"]);
+        config.set_str("branch.main.remote", "fork").unwrap();
+        let (code, printed) = host.run(&["publish"]);
         assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
+        let fork = git2::Repository::open(&fork).unwrap();
+        assert_eq!(fork.tag_names(None).unwrap().len(), 0);
     }
 
     /// With a revision, the answer has the one form of a publish and no
@@ -1554,6 +1633,7 @@ mod tests {
     #[test]
     fn params_of_a_branch_whose_newest_landing_is_not_known_publish_nothing() {
         let host = following(&[]);
+        host.follows_origin();
         let file = params_file(&host, r#"{"drive": "d1", "branch": "main"}"#);
         let (code, printed) = host.run_reading_no_remote(&["publish", "--params", &file]);
         assert_eq!(code, render::REFUSED, "{printed}");

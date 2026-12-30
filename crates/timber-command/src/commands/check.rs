@@ -1224,6 +1224,9 @@ jobs:
             INHERITED,
             "site/moon.yml",
         ]);
+        // The history that a publish claims its tag in: the checkout itself.
+        let repo = git2::Repository::open(s.at()).unwrap();
+        repo.remote("origin", s.at().to_str().unwrap()).unwrap();
         let fakes = Fakes::new();
         fakes.landing.land(&Branch::new(MAIN), &s.head);
         fakes.landing.results(&s.head, results);
@@ -1842,6 +1845,8 @@ kinds = [\"verdict\"]
         seams.policy = Box::new(PolicyFile::new(s.at()));
         seams.ci = WORDS;
         bind(&mut seams);
+        let origin =
+            git2::Repository::open(s.at()).is_ok_and(|repo| repo.find_remote("origin").is_ok());
         Binding {
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
@@ -1849,7 +1854,7 @@ kinds = [\"verdict\"]
             signer: Some(SignerId::new("host")),
             trust: vec![],
             upstreams: Default::default(),
-            landing_reads_no_remote: false,
+            landing_remote: origin.then(|| "origin".into()),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }

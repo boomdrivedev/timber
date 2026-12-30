@@ -81,6 +81,12 @@ remote = "origin" }` or `branch = { remote = "origin" }`, the remote
 optional. With a remote, the branches and sluice's run records are read
 from it; without one, the branches are the repository's own.
 
+A version's tag is pushed to that same remote, so every clone of the
+repository builds on it, a bare clone among them. Where `[landing]` names no
+remote, git's `branch.<name>.remote` is the one, and where neither names one,
+`timber publish` is refused before it makes anything, since the tag would stay
+in that clone.
+
 A host with no file, or a file with no `[landing]`, binds sluice where
 the repository is set up for it, its `HEAD` commit holding
 `.config/sluice.toml`, read from the commit and never from the working

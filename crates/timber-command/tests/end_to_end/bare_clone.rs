@@ -1,0 +1,157 @@
+//! A publish as a runner of the drive starts it: in a worktree
+//! of a bare clone, which git gives no `branch.main.remote`, and beside a
+//! second such clone. The remote is the one that the bindings file's
+//! `[landing]` names, so a version that one clone made is there for the other.
+//! The computer is `own_computer`'s. Needs moon and ssh-keygen, so it is in
+//! the tools layer.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::own_computer::{answered, command, Host, ADDRESS, STUDIO};
+use crate::scratch::{git, reached_by_ssh, Repo};
+
+/// The computer with a first landing that no version holds.
+fn computer() -> Host {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.land("feat: the site");
+    host
+}
+
+/// A runner's bare clone of the remote, and the worktree of a branch of its
+/// own that the runner works in.
+struct Runner<'h> {
+    host: &'h Host,
+    clone: Repo,
+    place: PathBuf,
+}
+
+impl<'h> Runner<'h> {
+    fn of(host: &'h Host, name: &str) -> Runner<'h> {
+        let root = host.scratch.path();
+        let clone = Repo {
+            path: root.join(format!("{name}.git")),
+        };
+        let (remote, at) = (&host.scratch.remote, &clone.path);
+        let (from, to) = (remote.to_str().unwrap(), at.to_str().unwrap());
+        git(&root, &["clone", "-q", "--bare", from, to]);
+        reached_by_ssh(at, remote, ADDRESS, "studio");
+        let set = clone.git(&["config", "--list", "--local"]);
+        assert!(!set.contains("branch.main"), "no bare clone: {set}");
+        let place = root.join(name);
+        let branch = format!("place/{name}");
+        let to = place.to_str().unwrap();
+        clone.git(&["worktree", "add", "-q", "-b", &branch, to, "main"]);
+        Runner { host, clone, place }
+    }
+
+    /// The built binary run in the place with `args` and `--json`.
+    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+        let args = [args, &["--json"]].concat();
+        answered(command(&self.host.scratch.path(), &self.place, &args))
+    }
+
+    /// `timber publish`, which must end well: the version and its index.
+    fn publishes(&self) -> (String, String) {
+        let (code, json) = self.timber(&["publish"]);
+        assert_eq!(code, Some(0), "{json}");
+        let version = &json["publish"]["value"]["components"][0]["value"];
+        assert_eq!(version["published"], "version", "{json}");
+        let text = |name: &str| version[name].as_str().unwrap().to_string();
+        (text("version"), text("index"))
+    }
+}
+
+/// The version tags that the remote holds, each with the commit it names.
+fn tags(host: &Host) -> Vec<(String, String)> {
+    let form = "--format=%(refname:short) %(objectname)";
+    let listed = git(&host.scratch.remote, &["for-each-ref", form, "refs/tags"]);
+    let pairs = listed.lines().filter_map(|line| line.split_once(' '));
+    pairs.map(|(n, o)| (n.into(), o.into())).collect()
+}
+
+// Requirement: A version's tag is claimed at the landing's remote
+
+#[test]
+fn bare_clone_publishes_a_tag_that_a_second_clone_builds_on() {
+    let host = computer();
+    let first_landing = host.scratch.repo.head();
+    let first = Runner::of(&host, "first");
+    let (version, index) = first.publishes();
+    assert_eq!(version, "0.1.0");
+    let one = ("v0.1.0".to_string(), first_landing);
+    assert_eq!(tags(&host), std::slice::from_ref(&one));
+
+    // The same landing, from a clone that never saw the first's own tag.
+    let second = Runner::of(&host, "second");
+    second.clone.git(&["tag", "-d", "v0.1.0"]);
+    assert_eq!(second.publishes(), (version, index.clone()));
+    assert_eq!(tags(&host), std::slice::from_ref(&one));
+
+    // The next landing is the next version, though neither clone's own `main`
+    // has moved.
+    host.scratch.repo.write("web/more.txt", "more");
+    let next_landing = host.land("feat: the site grows");
+    let (version, next) = second.publishes();
+    assert_eq!(version, "0.2.0");
+    assert_ne!(next, index);
+    let two = ("v0.2.0".to_string(), next_landing);
+    assert_eq!(tags(&host), [one, two]);
+    assert_eq!(first.publishes(), (version, next));
+}
+
+/// The remote refuses the tag: the publish does not end well, and no version
+/// stands in the clone as if it were everywhere.
+#[test]
+fn bare_clone_whose_remote_refuses_the_tag_publishes_nothing() {
+    let host = computer();
+    let hook = host.scratch.remote.join("hooks/pre-receive");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let script = "#!/bin/sh\n\
+                  while read -r old new name; do\n\
+                  case \"$name\" in refs/tags/*) exit 1 ;; esac\n\
+                  done\n";
+    fs::write(&hook, script).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let runner = Runner::of(&host, "runner");
+    let (code, json) = runner.timber(&["publish"]);
+    assert_ne!(code, Some(0), "{json}");
+    let answer = &json["publish"]["value"]["components"][0];
+    assert_eq!(answer["error"]["kind"], "refused", "{json}");
+    assert!(answer.to_string().contains("rejected"), "{json}");
+    assert!(tags(&host).is_empty());
+    assert_eq!(runner.clone.git(&["tag", "--list"]).trim(), "");
+}
+
+// Requirement: A publish needs a remote for its tag
+
+#[test]
+fn bare_clone_with_no_remote_named_anywhere_publishes_nothing_and_says_what_to_write() {
+    let host = computer();
+    let file = host.scratch.path().join("config/timber/config.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let unnamed = text.replace("branch = { remote = \"origin\" }", "branch = {}");
+    assert_ne!(unnamed, text);
+    fs::write(&file, unnamed).unwrap();
+
+    let runner = Runner::of(&host, "runner");
+    let (code, json) = runner.timber(&["publish"]);
+    assert_eq!(code, Some(1), "{json}");
+    let error = &json["publish"]["error"];
+    assert_eq!(error["kind"], "refused", "{json}");
+    let said = error.to_string();
+    for words in [
+        "[landing]",
+        "branch.main.remote",
+        "would stay in this clone",
+    ] {
+        assert!(said.contains(words), "no {words} in {said}");
+    }
+    assert!(tags(&host).is_empty());
+    assert_eq!(runner.clone.git(&["tag", "--list"]).trim(), "");
+}

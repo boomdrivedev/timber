@@ -128,8 +128,6 @@ fn a_jobs_publish_whose_trade_the_cloud_refuses_exits_3_before_it_tags_or_names_
     let scratch = Scratch::new();
     scratch.named("acme/app");
     let repo = &scratch.repo;
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     moon_workspace(repo, &[Task::new("web", "build", "site.txt", true, 0)]);
     policy_file(
         repo,

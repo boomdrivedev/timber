@@ -547,7 +547,7 @@ fn binding(seams: timber_seams::Seams) -> Binding {
         signer: None,
         trust: vec![],
         upstreams: Default::default(),
-        landing_reads_no_remote: false,
+        landing_remote: None,
         shared: Arc::new(FakeSharedHistory),
         merges: Arc::new(timber_fakes::FakeTreeMerge::default()),
     }
@@ -637,8 +637,6 @@ impl Publishing {
         let scratch = Scratch::new();
         scratch.named("acme/app");
         let repo = &scratch.repo;
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
         repo.write(
             POLICY_FILE,
             &format!(

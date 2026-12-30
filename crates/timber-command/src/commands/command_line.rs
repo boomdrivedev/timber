@@ -77,17 +77,13 @@ impl Host {
         .unwrap();
         let repo = root.path().join("repo");
         // Made in the test's own process: a clone of the empty shared
-        // history on `main`, following it, with the policy and one
-        // feature committed by the fixed author.
+        // history on `main`, with the policy and one feature committed by
+        // the fixed author. git names no remote for `main`, as in a bare
+        // clone: the landing's is the one that counts.
         let cloned = git2::build::RepoBuilder::new()
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
-        let mut config = cloned.config().unwrap();
-        config.set_str("branch.main.remote", "origin").unwrap();
-        config
-            .set_str("branch.main.merge", "refs/heads/main")
-            .unwrap();
         fs::create_dir_all(repo.join(".config")).unwrap();
         fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
         fs::create_dir_all(repo.join("site")).unwrap();
@@ -133,7 +129,7 @@ impl Host {
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
             upstreams: Default::default(),
-            landing_reads_no_remote: false,
+            landing_remote: Some("origin".into()),
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
@@ -158,10 +154,18 @@ impl Host {
         self.run_bound(binding, args)
     }
 
+    /// git's own setting names `origin` as the remote of `main`, as a clone
+    /// with a working tree has it.
+    pub(super) fn follows_origin(&self) {
+        let repo = git2::Repository::open(&self.repo).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("branch.main.remote", "origin").unwrap();
+    }
+
     /// [`Host::run`] with a landing bound to no remote.
     pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
         let mut binding = self.binding();
-        binding.landing_reads_no_remote = true;
+        binding.landing_remote = None;
         self.run_bound(binding, args)
     }
 

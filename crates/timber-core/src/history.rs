@@ -42,6 +42,7 @@ pub struct History {
     cliff: git_cliff_core::repo::Repository,
     shared: Arc<dyn SharedHistory>,
     merges: Arc<dyn TreeMerge>,
+    landing: Option<String>,
 }
 
 /// A commit: its revision and its message as written.
@@ -130,7 +131,16 @@ impl History {
             cliff,
             shared,
             merges,
+            landing: None,
         })
+    }
+
+    /// The history, `remote` the one that its landing reads, which each
+    /// branch then shares whatever git's configuration says of it
+    /// ([`History::remote`]); none leaves it to git's.
+    pub fn landing_at(mut self, remote: Option<String>) -> History {
+        self.landing = remote;
+        self
     }
 
     /// The commit the landed revision names; unreadable when this
@@ -542,10 +552,15 @@ impl History {
     }
 
     /// The remote that holds the history every publisher of `branch`
-    /// shares, as `branch.<name>.remote` names it; none when it names no
-    /// remote, and the local history is then the whole of it
+    /// shares: the landing's ([`History::landing_at`]), and where that
+    /// names none, the one `branch.<name>.remote` names, a setting that a
+    /// bare clone lacks; none when neither names a remote, and the local
+    /// history is then all that is known of it
     /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     pub fn remote(&self, branch: &Branch) -> SeamResult<Option<String>> {
+        if self.landing.is_some() {
+            return Ok(self.landing.clone());
+        }
         let key = format!("branch.{branch}.remote");
         let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key.clone(), words(&e));
         match self.git.config().map_err(unreadable)?.get_string(&key) {
