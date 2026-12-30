@@ -254,8 +254,9 @@ the app's yes, and it would end the person's own session.
 3. Where a definition takes the address, and the place cannot be read or lacks
    its sign-in or a key that can be made: in a terminal, pick the account and read `list` and
    `mark`. This is the first moment that 1Password asks. Nothing is written.
-4. List all that is missing and can be made, and ask once.
-5. Make each place. Then make each key that the provider can make, all of one
+4. List all that is missing and can be made, and each GitHub place with timber's
+   mark that no installation needs, and ask once.
+5. Remove those GitHub places. Make each place. Then make each key that the provider can make, all of one
    provider's in one session, try it and store it. Then ask for each other key.
 6. Make the fingerprint key, the place on GitHub, the sign-in and the address,
    in the order that stands today.
@@ -266,6 +267,10 @@ definition of timber's takes it, and its line names the place and whose it is. A
 any other address timber asks for the key, and the ask names the address first.
 A file is refused where git could take it into a commit: `git check-ignore` says
 no of a file that git tracks too, so one run of git's answers both.
+
+With a no, or with no person there, no GitHub place is removed: the run says
+that it stands, and exits as it would without it. An installation that takes the
+name of one is refused until it is gone, since it holds another's sign-in.
 
 A run that finds all there never reaches step 3, so it starts no making
 program. An installation that shares a place shares what was made for it.

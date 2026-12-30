@@ -86,17 +86,50 @@ empty answer.
 - **WHEN** the setup runs with no terminal, and `site/live` lacks its sign-in
 - **THEN** it asks nothing, names the sign-in and `site/live` as missing, and keeps no new address for it
 
+### Requirement: A marked place that no installation needs is removed
+
+The setup SHALL list each marked GitHub environment whose name and mark are not <!-- boom: allow environment -->
+those of one installation that the landed policy declares as run by
+`ci = "github-actions"`, beside what it will make. It SHALL remove them only
+after the person's yes, before it makes anything, and name each. With no yes it
+SHALL remove none and say that each stands, which changes no exit code. It SHALL
+remove nothing at a provider, and nothing where the policy cannot be read.
+
+#### Scenario: An installation gone from the policy
+
+- **WHEN** the GitHub environment `site-preview` is marked `site/preview`, the policy no longer declares `preview` of `site`, and the person says yes to the list that names it <!-- boom: allow environment -->
+- **THEN** it is removed, the answer names it, and the keys at `site/preview`'s address stay
+
+#### Scenario: Nobody to agree
+
+- **WHEN** the same run has no terminal, or `--json`, or the person says no
+- **THEN** `site-preview` stands as it was, and the answer says that it stands and that no installation needs it
+
+#### Scenario: A name taken over by another installation
+
+- **WHEN** the GitHub environment `a-b-c` is marked `a/b-c`, the policy declares `c` of `a-b` and no `b-c` of `a`, and the person says yes <!-- boom: allow environment -->
+- **THEN** it is removed with its sign-in, and one is made anew for `a-b/c`
+
+#### Scenario: A removal that failed
+
+- **WHEN** the person says yes, GitHub refuses to remove `a-b-c`, marked `a/b-c`, and the policy declares `c` of `a-b`
+- **THEN** the answer names the one left with GitHub's words, and `a-b/c` is refused naming it, with nothing asked for it and nothing made
+
+#### Scenario: A policy that cannot be read
+
+- **WHEN** the policy at the landed head cannot be read
+- **THEN** the setup is unreadable with the policy's words, and nothing on GitHub is removed
+
 ## ADDED Requirements
 
 ### Requirement: An ask says what a key must be allowed and where it comes from
 
-The ask for a key SHALL first name the whole address of the place that it goes
-into. Where the definition of an installation's target says it, the ask SHALL
+Where the definition of an installation's target says it, the ask SHALL
 name the key's provider, what the key must be allowed, and the page that
-makes one. Where a host's or the repository's definition says it, the ask SHALL begin with
-which of them does, whether it names a page or none. Where none says it, the ask
-SHALL name the target that needs the key. With no terminal, and with `--json`, the answer SHALL hold the same beside
-the missing key.
+makes one. Where a host's or the repository's definition says it, those words
+SHALL begin with which of them does, whether it names a page or none. Where none
+says it, the ask SHALL name the target that needs the key. With no terminal, and
+with `--json`, the answer SHALL hold the same beside the missing key.
 
 #### Scenario: A key of Cloudflare's
 
@@ -112,6 +145,16 @@ the missing key.
 
 - **WHEN** `api/live` deploys by `[adapters.fly]` of the repository's, which names no `keys`, and lacks `FLY_KEY`
 - **THEN** the ask names `FLY_KEY`, `api/live` and `fly`, and no page
+
+### Requirement: An ask names first where the key goes
+
+The ask for a key SHALL first name the whole address of the place that it goes
+into, before what the key must be allowed.
+
+#### Scenario: A place on another host
+
+- **WHEN** the policy names `store = "vault://their-host/kv/{installation}"`, and `site/live` lacks `CLOUDFLARE_KEY`
+- **THEN** the ask begins with `CLOUDFLARE_KEY for site/live goes into vault://their-host/kv/site-live`
 
 ### Requirement: A key goes to no file that git could commit
 

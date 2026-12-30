@@ -18,11 +18,12 @@ use timber_core::SetupInstallation;
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, Why};
 use timber_verify::policy::is_shown;
 
-use super::{mark, Prompt, Read, Runs, Setup};
+use super::{in_a_job, made_for, mark, Prompt, Read, Removed, Runs, Setup};
+use crate::profiles::setup::github::own;
 use crate::profiles::setup::making::session::Begun;
 use crate::profiles::setup::making::{needs_account, Cause, Item, Known, Maker, Not, Of};
 use crate::profiles::setup::secretspec::ask_key;
-use crate::profiles::setup::{as_shown, item, Hidden, Lacks};
+use crate::profiles::setup::{as_shown, item, Hidden, Lacks, Place as OnGitHub};
 use crate::profiles::target::adapter::definition::Definition;
 use crate::profiles::target::adapter::making::{
     encoded_in, scheme, taking, Consent, Key, Place, Taken, ACCOUNT, PLACE,
@@ -649,28 +650,50 @@ impl<'a> Setup<'a> {
     }
 
     /// Each thing that `installations` lack and a definition of timber's can
-    /// make, listed, asked for once, and made; a sign-in is made later
-    /// ([`Setup::made_sign_in`]).
-    pub(super) fn make(&self, installations: &[SetupInstallation]) {
-        let Some(prompt) = self.systems.prompt else {
-            return;
-        };
-        if self.systems.makes.repository.is_none() {
-            return;
-        }
+    /// make, and each GitHub place of `unneeded`, listed and asked for once;
+    /// after a yes those places are removed and then the things made, but a
+    /// sign-in, which is made later ([`Setup::made_sign_in`]). Each place that
+    /// was removed, or that GitHub kept.
+    pub(super) fn make(
+        &self,
+        installations: &[SetupInstallation],
+        unneeded: Vec<OnGitHub>,
+    ) -> Vec<Removed> {
         let mut held = BTreeSet::new();
+        let makes = self.systems.prompt.is_some() && self.systems.makes.repository.is_some();
         let looked = installations
             .iter()
+            .filter(|_| makes)
             .filter_map(|it| self.survey(it, &mut held));
-        let lacking: Vec<Lacking> = looked.collect();
-        let lines: Vec<String> = lacking.iter().flat_map(|it| self.listed(it)).collect();
-        if lines.is_empty() {
-            return;
+        let mut lacking: Vec<Lacking> = looked.collect();
+        let mut lines: Vec<String> = lacking.iter().flat_map(|it| self.listed(it)).collect();
+        let question = match (lines.is_empty(), unneeded.is_empty()) {
+            (true, true) => return Vec::new(),
+            (false, true) => "make them?",
+            (true, false) => "remove what is named?",
+            (false, false) => "make them, and remove what is named to be removed?",
+        };
+        lines.extend(unneeded.iter().map(|place| {
+            format!(
+                "{}, is to be removed with what it holds: no installation needs it",
+                made_for(place)
+            )
+        }));
+        let agreed = self.systems.prompt.is_some_and(|prompt| {
+            prompt.show(&lines.join("\n"));
+            prompt.yes(question)
+        });
+        if !agreed {
+            self.standing.replace(unneeded);
+            return Vec::new();
         }
-        prompt.show(&lines.join("\n"));
-        if !prompt.yes("make them?") {
-            return;
-        }
+        let removed = self.remove(unneeded);
+        // One whose name a place still has is refused, so nothing is made for it.
+        lacking.retain(|it| {
+            let mut of = installations.iter().filter(|i| in_a_job(i));
+            let of = of.find(|i| mark(&i.component, &i.name) == it.of);
+            of.is_none_or(|i| own(&self.standing.borrow(), &i.joined, &it.of).is_ok())
+        });
         self.making.agreed.set(true);
         self.making.read.borrow_mut().clear();
         for it in &lacking {
@@ -683,6 +706,26 @@ impl<'a> Setup<'a> {
             }
         }
         self.make_keys(&lacking);
+        removed
+    }
+
+    /// Each of `unneeded` removed from GitHub, and nothing at a provider; one
+    /// that GitHub keeps stands.
+    fn remove(&self, unneeded: Vec<OnGitHub>) -> Vec<Removed> {
+        let mut removed = Vec::new();
+        for place in unneeded {
+            let forge = self.systems.forge.clone();
+            let answer = forge.and_then(|forge| forge.remove(&place));
+            removed.push(Removed {
+                name: place.name.clone(),
+                mark: place.mark().unwrap_or_default().to_string(),
+                answer: answer.clone(),
+            });
+            if answer.is_err() {
+                self.standing.borrow_mut().push(place);
+            }
+        }
+        removed
     }
 
     /// What `installation` lacks that can be made, `held` being what an

@@ -446,7 +446,7 @@ pub fn own<'p>(places: &'p [Place], joined: &str, mark: &str) -> SeamResult<Opti
     let said = match place.mark() {
         Some(held) if held == mark => return Ok(Some(place)),
         Some(held) => format!(
-            "GitHub holds {name}, which timber made for {held} and could not remove: delete it, and run timber init again"
+            "GitHub holds {name}, which timber made for {held} and did not remove: agree to its removal where timber init asks at a terminal, or delete it, and run timber init again"
         ),
         None => format!(
             "GitHub holds {name}, which timber's setup did not make: it has no variable {MARK_VARIABLE}. Delete it once nothing uses it, and run timber init again"

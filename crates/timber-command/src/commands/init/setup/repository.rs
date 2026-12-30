@@ -17,6 +17,12 @@ fn ready() -> World {
         .ready("site-live", "site/live", &at)
 }
 
+/// `site/live` set up with a person there, who is asked for no key.
+fn attended(world: &World) -> SetUp {
+    let site = vec![installation("site/live", github(), &[KEY])];
+    world.sets_up(site, "local", true)
+}
+
 fn sets_up(world: &World, drive: &str) -> SetUp {
     world.sets_up(
         vec![installation("site/live", github(), &[KEY])],
@@ -74,14 +80,66 @@ fn with_none_in_a_job_no_drive_is_named() {
     assert_eq!(world.writes(), none());
 }
 
-#[test]
-fn a_marked_one_gone_is_removed_and_its_keys_left() {
+/// `site/live` ready, beside the place of an installation that is gone and
+/// one that timber did not mark.
+fn with_one_gone() -> World {
     let preview = address("site-preview");
-    let world = ready()
+    ready()
         .holding(&preview, &[KEY])
         .ready("site-preview", "site/preview", &preview)
-        .place("github-pages", &[], &[]);
-    let made = sets_up(&world, "local");
+        .place("github-pages", &[], &[])
+}
+
+// Requirement: A marked place that no installation needs is removed
+
+#[test]
+fn a_marked_one_gone_is_listed_and_stands_until_a_person_agrees() {
+    let line = "the GitHub environment site-preview, made for site/preview, stands, and no installation needs it: timber init removes it once a person agrees at a terminal"; // boom: allow environment
+    for there in [true, false] {
+        let world = with_one_gone();
+        let made = match there {
+            true => attended(&world),
+            false => sets_up(&world, "local"),
+        };
+        let calls = world.take();
+        let asked: Vec<&String> = calls.iter().filter(|it| it.starts_with("ask ")).collect();
+        match there {
+            true => assert_eq!(asked, ["ask remove what is named?"]),
+            false => assert!(asked.is_empty(), "{asked:?}"),
+        }
+        assert!(
+            !calls.iter().any(|it| it.starts_with("write ")),
+            "{calls:?}"
+        );
+        assert_eq!(world.shown.borrow().len(), usize::from(there));
+        assert!(world.places.borrow().contains_key("site-preview"));
+        assert_eq!(made.removed, Ok(vec![]));
+        let mut out = Vec::new();
+        text(&mut out, &Ok(made.clone())).unwrap();
+        let printed = String::from_utf8(out).unwrap();
+        assert!(printed.lines().any(|it| it == line), "{printed}");
+        let document = document(&Ok(made.clone()));
+        assert_eq!(document["value"]["warnings"], serde_json::json!([line]));
+        assert_eq!(code(&Ok(made)), crate::render::OK);
+    }
+}
+
+#[test]
+fn a_marked_one_gone_is_removed_after_the_yes_and_its_keys_left() {
+    let preview = address("site-preview");
+    let world = with_one_gone().agreeing();
+    let made = attended(&world);
+    assert_eq!(
+        *world.shown.borrow(),
+        ["the GitHub environment site-preview, made for site/preview, is to be removed with what it holds: no installation needs it"] // boom: allow environment
+    );
+    let mut calls = world.calls.borrow().clone();
+    calls.retain(|it| it.starts_with("ask ") || it.starts_with("write "));
+    assert_eq!(
+        calls,
+        ["ask remove what is named?", "write removal of site-preview"]
+    );
+    assert!(made.standing.is_empty());
     let removed = made.removed.unwrap();
     assert_eq!(removed.len(), 1);
     assert_eq!(
@@ -98,9 +156,11 @@ fn a_name_taken_over_is_removed_with_its_sign_in_and_made_anew() {
     let at = address("a-b-c");
     let world = World::new()
         .holding(&at, &[KEY])
-        .ready("a-b-c", "a/b-c", &at);
-    let taken = || vec![installation("a-b/c", github(), &[KEY])];
-    let made = world.sets_up(taken(), "local", false);
+        .ready("a-b-c", "a/b-c", &at)
+        .agreeing()
+        .giving(&[None]);
+    let taken = vec![installation("a-b/c", github(), &[KEY])];
+    let made = world.sets_up(taken, "local", true);
     assert_eq!(made.removed.unwrap()[0].mark, "a/b-c");
     let sign_in = made.installations[0].sign_in.as_ref().unwrap();
     assert_eq!(sign_in.missing, [NAME]);
@@ -108,34 +168,41 @@ fn a_name_taken_over_is_removed_with_its_sign_in_and_made_anew() {
 }
 
 #[test]
-fn a_name_taken_over_whose_removal_failed_is_refused_and_nothing_asked() {
+fn a_name_taken_over_that_still_stands_is_refused_and_nothing_asked() {
     let at = address("a-b-c");
-    let world = World::new()
-        .holding(&at, &[KEY])
-        .ready("a-b-c", "a/b-c", &at)
-        .giving(&[Some(SIGN_IN)])
-        .refusing("write removal", "HTTP 403: no");
-    let made = world.sets_up(vec![installation("a-b/c", github(), &[KEY])], "local", true);
-    let [SeamError::Refused(r)] = made.installations[0].not.as_slice() else {
-        panic!("answered {made:?}, not refused")
+    let world = || {
+        World::new()
+            .holding(&at, &[KEY])
+            .ready("a-b-c", "a/b-c", &at)
+            .giving(&[Some(SIGN_IN)])
     };
-    let said = r.said.as_deref().unwrap();
-    assert!(said.contains("a/b-c"), "{said}");
-    assert_eq!(world.asks(), none());
+    // GitHub refuses the removal, and the person does.
+    let failed = world().agreeing().refusing("write removal", "HTTP 403: no");
+    for world in [failed, world()] {
+        let made = world.sets_up(vec![installation("a-b/c", github(), &[KEY])], "local", true);
+        let [SeamError::Refused(r)] = made.installations[0].not.as_slice() else {
+            panic!("answered {made:?}, not refused")
+        };
+        let said = r.said.as_deref().unwrap();
+        assert!(said.contains("a/b-c"), "{said}");
+        assert_eq!(world.asks(), ["remove what is named?"]);
+        assert!(world.places.borrow().contains_key("a-b-c"));
+    }
 }
 
 #[test]
 fn the_last_installations_place_is_removed_too() {
-    let world = ready();
-    let made = world.sets_up(vec![], "d1", false);
+    let world = ready().agreeing();
+    let made = world.sets_up(vec![], "d1", true);
     assert_eq!(made.removed.unwrap().len(), 1);
     assert_eq!(world.writes(), ["removal of site-live"]);
 }
 
 #[test]
 fn a_removal_refused_is_its_own_answer() {
-    let world = ready().refusing("write removal", "HTTP 403: no");
-    let made = world.sets_up(vec![], "d1", false);
+    let world = ready().agreeing().refusing("write removal", "HTTP 403: no");
+    let made = world.sets_up(vec![], "d1", true);
+    assert!(made.standing.is_empty());
     let removed = made.removed.unwrap();
     assert!(matches!(&removed[0].answer, Err(SeamError::Refused(_))));
     assert!(world.places.borrow().contains_key("site-live"));

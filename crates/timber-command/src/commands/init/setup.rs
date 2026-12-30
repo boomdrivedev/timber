@@ -15,9 +15,11 @@
 //! else is asked for. Each session that an earlier run left at a provider is
 //! closed before anything else, and each that this run opened before it ends.
 //!
-//! First, each place on GitHub that timber marked and no installation
-//! needs is removed, so a name that another installation takes over holds
-//! no sign-in of the old one. Then, for each installation: its names are
+//! Each place on GitHub that timber marked and no installation needs is in the
+//! list that the person agrees to, and is removed after the yes and before all
+//! else, so a name that another installation takes over holds no sign-in of
+//! the old one. With no yes it stands, and an installation that takes its name
+//! is refused. Then, for each installation: its names are
 //! checked; where its deploy runs is read and nothing written, so a place
 //! that is not timber's refuses here; its keys are read through SecretSpec,
 //! which is the check that its place can be read; each missing key is
@@ -67,7 +69,7 @@ use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::making::programs::Programs;
 use crate::profiles::setup::secretspec::{ask_sign_in, Prompt, SecretSpec, Terminal};
 use crate::profiles::setup::{
-    check_names, mark, Forge, Hidden, Holding, Keys, Local, Place, ADDRESS_VARIABLE,
+    as_shown, check_names, mark, Forge, Hidden, Holding, Keys, Local, Place, ADDRESS_VARIABLE,
     DRIVE_VARIABLE, MARK_VARIABLE,
 };
 use crate::profiles::signer::this_computer;
@@ -216,8 +218,11 @@ struct SetUp {
     revision: Revision,
     drive: String,
     installations: Vec<Installed>,
-    /// Each place removed; why not where GitHub's places could not be read.
+    /// Each place that a person agreed to remove, and whether it was; why not
+    /// where GitHub's places could not be read.
     removed: SeamResult<Vec<Removed>>,
+    /// Each place that no installation needs and nobody agreed to remove.
+    standing: Vec<String>,
     /// Why GitHub's places were not read for one to remove, where no
     /// installation runs there, so nothing is left undone.
     unlooked: Option<SeamError>,
@@ -291,8 +296,11 @@ type Asked = (&'static str, String, String);
 struct Setup<'a> {
     systems: &'a Systems<'a>,
     secrets: Option<&'a Secrets>,
-    /// GitHub's places, less each one removed.
+    /// GitHub's places, less each that no installation needs.
     places: SeamResult<Vec<Place>>,
+    /// Those that no installation needs and that stand once a person was
+    /// asked, whose names no installation takes.
+    standing: RefCell<Vec<Place>>,
     /// Its default branch, read once, when first needed.
     branch: OnceCell<SeamResult<String>>,
     /// Each answer a person gave in this run, none where they cancelled,
@@ -315,6 +323,7 @@ impl<'a> Setup<'a> {
             systems,
             secrets,
             places,
+            standing: RefCell::default(),
             branch: OnceCell::new(),
             answers: RefCell::default(),
             piped: None,
@@ -442,6 +451,7 @@ impl<'a> Setup<'a> {
         if in_a_job(installation) {
             let forge = self.systems.forge.clone()?;
             let places = self.places.as_deref().map_err(SeamError::clone)?;
+            own(&self.standing.borrow(), &installation.joined, of)?;
             let place = match own(places, &installation.joined, of)? {
                 Some(place) => Some((place, forge.holding(place)?)),
                 None => None,
@@ -704,38 +714,24 @@ fn in_a_job(installation: &SetupInstallation) -> bool {
     workflow::github::runs(installation.applied_by.as_ref())
 }
 
-/// Each marked place of `places` that no installation of `installations`
-/// needs removed from GitHub, and from `places` where it was; nothing at a
-/// provider is.
-fn remove(
-    forge: &dyn Forge,
-    places: &mut Vec<Place>,
-    installations: &[SetupInstallation],
-) -> Vec<Removed> {
+/// `places` as those that stay, and each marked one that no installation of
+/// `installations` needs.
+fn split(places: Vec<Place>, installations: &[SetupInstallation]) -> (Vec<Place>, Vec<Place>) {
     let needed: Vec<(String, String)> = installations
         .iter()
         .filter(|i| in_a_job(i))
         .map(|i| (mark(&i.component, &i.name), i.joined.clone()))
         .collect();
-    let removed: Vec<Removed> = unneeded(places, &needed)
+    let gone = unneeded(&places, &needed).into_iter();
+    let gone: Vec<String> = gone.map(|place| place.name.clone()).collect();
+    places
         .into_iter()
-        .map(|place| Removed {
-            name: place.name.clone(),
-            mark: place.mark().unwrap_or_default().to_string(),
-            answer: forge.remove(place),
-        })
-        .collect();
-    places.retain(|place| {
-        !removed
-            .iter()
-            .any(|gone| gone.answer.is_ok() && gone.name == place.name)
-    });
-    removed
+        .partition(|place| !gone.contains(&place.name))
 }
 
-/// Each marked place that none of `asked`'s installations needs removed,
-/// then each installation set up over `systems`, then the repository's
-/// drive named. `on_github` is whether the repository is GitHub's, whose
+/// What a person agrees to made and removed, then each installation of
+/// `asked` set up over `systems`, then the repository's drive named.
+/// `on_github` is whether the repository is GitHub's, whose
 /// places are read for one to remove though no installation runs there.
 fn set_up(
     systems: &Systems<'_>,
@@ -746,23 +742,24 @@ fn set_up(
     let runs_there = asked.installations.iter().any(in_a_job);
     let left = systems.makes.maker.close_left();
     let mut places = Ok(Vec::new());
-    let mut removed = Ok(Vec::new());
+    let mut unneeded = Vec::new();
     let mut unlooked = None;
     if runs_there || on_github {
-        places = systems.forge.clone().and_then(|forge| forge.places());
-        removed = systems.forge.clone().and_then(|forge| {
-            let places = places.as_mut().map_err(|not| not.clone())?;
-            Ok(remove(forge, places, &asked.installations))
+        let read = systems.forge.clone().and_then(|forge| forge.places());
+        places = read.map(|read| {
+            let (stay, gone) = split(read, &asked.installations);
+            unneeded = gone;
+            stay
         });
         if !runs_there {
-            unlooked = removed.as_ref().err().cloned();
-            removed = removed.or(Ok(Vec::new()));
+            unlooked = places.as_ref().err().cloned();
         }
     }
+    let unread = places.as_ref().err().cloned().filter(|_| runs_there);
     let setup = Setup::new(systems, asked.secrets.as_ref(), places);
     setup.not_closed(left);
     let cut_off = setup.cut_off();
-    setup.make(&asked.installations);
+    let removed = setup.make(&asked.installations, unneeded);
     let mut installations: Vec<Installed> = asked
         .installations
         .iter()
@@ -774,12 +771,17 @@ fn set_up(
     }
     setup.close();
     setup.forget_what_is_told();
+    let tried = |place: &&Place| removed.iter().any(|it| it.name == place.name);
+    let standing = setup.standing.borrow();
+    let standing = standing.iter().filter(|place| !tried(place));
+    let standing = standing.map(standing_words).collect();
     SetUp {
         branch: asked.branch.clone(),
         revision: asked.revision.clone(),
         drive: drive.as_str().to_string(),
         installations,
-        removed,
+        removed: unread.map_or(Ok(removed), Err),
+        standing,
         unlooked,
         drive_variable: runs_there.then(|| setup.name_drive(drive)),
         made: setup.making.made.take(),
@@ -845,6 +847,7 @@ fn put_piped(
         drive: drive.as_str().to_string(),
         installations: vec![setup.install(installation)],
         removed: Ok(Vec::new()),
+        standing: Vec::new(),
         unlooked: None,
         drive_variable: None,
         made: Vec::new(),
@@ -1222,6 +1225,9 @@ fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
         }
         Err(not) => render::not(out, "", not)?,
     }
+    for words in &made.standing {
+        writeln!(out, "{words}")?;
+    }
     if let Some(not) = &made.unlooked {
         writeln!(out, "{}", unlooked_words(not))?;
     }
@@ -1247,6 +1253,22 @@ fn text(out: &mut dyn Write, done: &SeamResult<SetUp>) -> io::Result<()> {
         ),
         Some(Err(not)) => render::not(out, "", not),
     }
+}
+
+/// The place on GitHub `place` and the installation that it was made for, as a
+/// person is shown them.
+fn made_for(place: &Place) -> String {
+    let name = runs_words(&Runs::Github(as_shown(&place.name)));
+    let mark = as_shown(place.mark().unwrap_or_default());
+    format!("{name}, made for {mark}")
+}
+
+/// That `place`, which no installation needs, was left.
+fn standing_words(place: &Place) -> String {
+    format!(
+        "{}, stands, and no installation needs it: timber init removes it once a person agrees at a terminal",
+        made_for(place)
+    )
 }
 
 /// That GitHub was not read, and why, on one line.
@@ -1309,7 +1331,9 @@ fn document(done: &SeamResult<SetUp>) -> Value {
     not.extend(made.unclosed.iter().cloned());
     let warnings: Vec<String> = {
         let unlooked = made.unlooked.iter().map(unlooked_words);
-        unlooked.chain(made.cut_off.iter().cloned()).collect()
+        let standing = made.standing.iter().cloned();
+        let cut_off = made.cut_off.iter().cloned();
+        standing.chain(unlooked).chain(cut_off).collect()
     };
     let removed: Vec<Value> = removed
         .iter()

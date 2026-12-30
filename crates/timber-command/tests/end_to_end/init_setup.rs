@@ -10,8 +10,9 @@
 //! The first run makes the place on GitHub and the fingerprint key, keeps
 //! the address and names the key that is missing; once the file holds the
 //! key, the second exits 0 and writes nothing; and once the policy lands
-//! without the installation, the third removes its place on GitHub and
-//! leaves the file. In a terminal, what is typed before the hidden question
+//! without the installation, the third, which has no person there, names its
+//! place on GitHub and leaves it, and the fourth, in a terminal, removes it
+//! after the yes and leaves the file. In a terminal, what is typed before the hidden question
 //! is never shown, and the terminal is put back at each end of the run. No
 //! output and no argument holds a value. A sign-in piped to it is put on GitHub
 //! and said nowhere; and a repository on GitHub, with no installation there and no
@@ -350,8 +351,25 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     let answer: serde_json::Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(
         answer["value"]["removed"],
-        serde_json::json!([{ "name": PLACE, "installation": "repository/live" }]),
+        serde_json::json!([]),
         "{printed}"
+    );
+    let stands = answer["value"]["warnings"][0].as_str().unwrap();
+    assert!(
+        stands.contains("made for repository/live, stands"),
+        "{stands}"
+    );
+    assert_eq!(host.writes(), writes, "a run with nobody there removed it");
+
+    let mut terminal = Terminal::run(host.command(&["init", "--drive", "d1"]));
+    terminal.waits_for("remove what is named?");
+    assert_eq!(host.writes(), writes, "it was removed before the yes");
+    terminal.pastes("y\r");
+    let (code, shown) = terminal.ended();
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(
+        shown.contains("made for repository/live, is removed"),
+        "{shown}"
     );
     assert!(!host.root.path().join("gh/places").join(PLACE).exists());
     assert_eq!(fs::read_to_string(host.keys()).unwrap(), held);

@@ -95,12 +95,9 @@ program that `programs` does not name SHALL make the definition unreadable.
 
 ### Requirement: A definition's place says how it is found, made and opened
 
-`place` SHALL hold `provider`, `noun`, what the provider calls a
-place,
+`place` SHALL hold `provider`, `noun`, what the provider calls a place,
 `stores`, `person_store`, `consent`, `list`, `items`, `mark`, `create` and
-`sign_in`, and MAY hold `accounts`, `env` and `session`. `items` SHALL list what the place holds, and MAY hold an `env`
-and a `drop` of its own: its runs see the variables that the definition drops
-from every other, since the person's own session reads them. `stores` SHALL be the
+`sign_in`, and MAY hold `accounts`, `env` and `session`. `stores` SHALL be the
 forms of address that it takes, each naming `{{place}}` and perhaps
 `{{account}}`. `person_store` SHALL be the form by which the person's own
 session opens the place. No two of timber's definitions SHALL take one scheme.
@@ -115,14 +112,24 @@ session opens the place. No two of timber's definitions SHALL take one scheme.
 - **WHEN** the address is `bws://vault.bitwarden.eu@1234`, and no definition's `stores` names `bws`
 - **THEN** no definition of a place is picked
 
+### Requirement: A definition's place lists its items by the person's own session
+
+`items` SHALL list what the place holds, and MAY hold an `env` and a `drop` of
+its own. Its runs SHALL see the variables that the definition drops from every
+other run, but those that its own `drop` names, since the person's own session
+reads the items.
+
+#### Scenario: A person's token
+
+- **WHEN** 1Password's definition drops `OP_SERVICE_ACCOUNT_TOKEN`, its `items` drops `OP_SESSION_*` alone, and the shell holds both
+- **THEN** the run of `items` sees `OP_SERVICE_ACCOUNT_TOKEN` and no `OP_SESSION_*`, and every other run sees neither
+
 ### Requirement: A definition's key says what it is allowed and what makes it
 
 `keys.<variable>` SHALL hold `provider` and `rights`, what the key must be
 allowed in the provider's words, and MAY hold `page`, the provider's page that
 makes one with those rights filled in, `accounts`, `env`, `pass`, `try`, and, to make
-one, `consent`, `session` and `create`. `pass` SHALL list variables of the
-shell's by their whole names, which the key's runs see though a `drop` names
-them. A `create` with no `consent`, and a
+one, `consent`, `session` and `create`. A `create` with no `consent`, and a
 `consent` or a `session` with no `create`, SHALL make the definition
 unreadable.
 
@@ -135,6 +142,16 @@ unreadable.
 
 - **WHEN** a definition names `keys.X.create` and no `keys.X.consent`
 - **THEN** it is unreadable naming `keys.X` and `consent`
+
+### Requirement: A definition's key names each variable that it lets pass
+
+`pass` SHALL list variables of the shell's by their whole names, which the
+key's runs see though a `drop` names them.
+
+#### Scenario: A variable that a drop names
+
+- **WHEN** a definition's `drop` names `CLOUDFLARE_*`, and a key's `pass` names `CLOUDFLARE_AUTH_USE_KEYRING`
+- **THEN** the key's runs see `CLOUDFLARE_AUTH_USE_KEYRING` and no other variable of that form
 
 ### Requirement: Consent says how the provider asks the person
 

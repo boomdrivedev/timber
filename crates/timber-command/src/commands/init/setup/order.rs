@@ -507,6 +507,7 @@ fn a_removal_comes_before_an_installation_is_set_up() {
     let world = World::new()
         .holding(&address("a-b-c"), &[KEY])
         .ready("a-b-c", "a/b-c", &address("a-b-c"))
+        .agreeing()
         .giving(&[Some(SIGN_IN)]);
     let made = world.sets_up(vec![installation("a-b/c", github(), &[KEY])], "local", true);
     assert_eq!(

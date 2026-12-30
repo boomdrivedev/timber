@@ -24,6 +24,7 @@ fn three() -> (World, SetUp) {
         .holding(&docs, &["DASH0"])
         .on_host("docs/live", &docs)
         .deploying("control-plane/production", "WORKOS_API_KEY", By::Repository)
+        .agreeing()
         .giving(&[Some(VALUE), None, Some(SIGN_IN)]);
     let mut made = world.sets_up(
         vec![

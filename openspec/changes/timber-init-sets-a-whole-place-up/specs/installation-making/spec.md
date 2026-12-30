@@ -13,8 +13,7 @@ has asked them.
 
 The setup SHALL make a place and its sign-in by timber's definition whose
 `stores` take the place's address, and a key by timber's definition of the
-adapter that the installation's target names, for such a place alone: at any
-other address, a file's or another host's, it SHALL make no key. Where a host or the repository
+adapter that the installation's target names. Where a host or the repository
 defines that adapter, or no definition of timber's makes the thing, the setup
 SHALL ask for it
 (`timbers-setup-makes-each-installations-github-environment`). <!-- boom: allow environment -->
@@ -24,15 +23,21 @@ SHALL ask for it
 - **WHEN** a new repository's `site/live` names `CLOUDFLARE_KEY`, no vault stands at its address, and the person agrees
 - **THEN** one run makes the vault, the key in it, the fingerprint key and a sign-in where `site/live` runs, keeps the address, and exits 0
 
-#### Scenario: A store that the repository chose
-
-- **WHEN** the policy names `store = "dotenv://site/keys.env"` and `site/live` deploys by timber's `cloudflare_workers`
-- **THEN** no key is made and none is listed, and the ask names `dotenv://site/keys.env` first
-
 #### Scenario: The repository's own adapter
 
 - **WHEN** the repository defines `[adapters.cloudflare_workers]`, and `site/live` lacks its key
 - **THEN** the setup asks for the key, and runs no program that makes one
+
+### Requirement: A key is made only for a place that timber can make
+
+The setup SHALL make a key only where the `stores` of a definition of timber's
+take the place's address. At any other address, a file's or another host's, it
+SHALL list and make no key, and ask for it.
+
+#### Scenario: A store that the repository chose
+
+- **WHEN** the policy names `store = "dotenv://site/keys.env"` and `site/live` deploys by timber's `cloudflare_workers`
+- **THEN** no key is made and none is listed, and the ask names `dotenv://site/keys.env` first
 
 ### Requirement: The setup lists what it will make and asks once
 
@@ -266,17 +271,19 @@ Where the setup made a key or a sign-in and could not keep it, it SHALL say so,
 name it as its provider lists it, with the account, and say to delete it there.
 It SHALL not make another for that installation in the same run.
 
+#### Scenario: A place that refuses the key
+
+- **WHEN** Cloudflare made the key and 1Password refuses to store it
+- **THEN** the setup names the key as Cloudflare lists it and its account, says to delete it, and counts it as missing
+
+### Requirement: What a run was cut off at is named by the next
+
 Before a key or a sign-in is made, the setup SHALL record on this computer,
 with no value, the name and the account that its provider lists it by, and make
 nothing that it cannot record. It SHALL drop the record once the thing is kept,
 or known not to be made. The next run SHALL name each thing whose record a run
 left, in its text and among the warnings of `--json`, until a run with a person
 there named it.
-
-#### Scenario: A place that refuses the key
-
-- **WHEN** Cloudflare made the key and 1Password refuses to store it
-- **THEN** the setup names the key as Cloudflare lists it and its account, says to delete it, and counts it as missing
 
 #### Scenario: Cut off as the provider makes the key
 

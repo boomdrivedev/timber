@@ -1008,3 +1008,55 @@ fn again_with_no_person_there_nothing_is_made() {
     }
     assert_eq!(exit(&made), render::UNREADABLE);
 }
+
+// Requirement: A marked place that no installation needs is removed
+
+/// One list and one yes hold what is made and what is removed, and nothing is
+/// made for an installation whose name a place still has.
+#[test]
+fn list_names_what_is_removed_beside_what_is_made() {
+    let taken = |world: World| {
+        world.deploying("site/live", KEY, By::Timber).ready(
+            "site-live",
+            "site-live/old",
+            "vault://old",
+        )
+    };
+    let site = || vec![installation("site/live", github(), &[KEY])];
+    let question = "make them, and remove what is named to be removed?";
+
+    let world = taken(nothing());
+    world.sets_up(site(), "local", true);
+    let calls = world.take();
+    assert_eq!(questions(&calls), [question]);
+    let shown = shown(&world);
+    assert!(
+        shown.contains("made for site-live/old, is to be removed"),
+        "{shown}"
+    );
+    let removed = calls
+        .iter()
+        .position(|it| it == "write removal of site-live");
+    let made = calls.iter().position(|it| it.starts_with("provider made"));
+    assert!(removed.unwrap() < made.unwrap(), "{calls:?}");
+
+    let world = taken(nothing()).refusing("write removal", "HTTP 403: no");
+    let answered = world.sets_up(site(), "local", true);
+    let calls = world.take();
+    assert!(made_of(&calls).is_empty(), "{calls:?}");
+    assert!(
+        not(&answered).contains("site-live/old"),
+        "{}",
+        not(&answered)
+    );
+
+    let world = taken(nothing());
+    world.yes.set(false);
+    world.sets_up(site(), "local", true);
+    let calls = world.take();
+    assert!(
+        !calls.iter().any(|it| it.starts_with("write ")),
+        "{calls:?}"
+    );
+    assert!(made_of(&calls).is_empty(), "{calls:?}");
+}
