@@ -921,6 +921,14 @@ impl Judged<'_> {
             _ => Ok(()),
         }
     }
+
+    /// `not`, beside the hour once a run under a start is over it.
+    fn beside_the_hour(&self, not: SeamError) -> SeamError {
+        match self.how {
+            How::Run(under) => under.beside_the_hour(not),
+            _ => not,
+        }
+    }
 }
 
 /// Whether the drive store holds a report of `installation`, one that counts
@@ -1037,7 +1045,7 @@ fn converge(
             seams.credentials.read(installation, &place, &names)
         })
     }
-    .or_else(|not| judged.in_time().and(Err(not)))
+    .map_err(|not| judged.beside_the_hour(not))
     .map_err(at(Step::Keys))?;
 
     let current = target.current(installation, &given);
@@ -1099,9 +1107,11 @@ fn converge(
         told.started();
         seams.drive_store.let_go();
         let made = target.apply(installation, &verified, &given);
-        // A program that the hour ended is told of by the hour alone.
-        judged.in_time().map_err(at(Step::Apply))?;
-        made.map_err(at(Step::Apply))?;
+        // A program that the hour ended is told of by the hour, beside its own
+        // words.
+        made.map_err(|not| judged.beside_the_hour(not))
+            .and_then(|_| judged.in_time())
+            .map_err(at(Step::Apply))?;
     }
 
     // Where it runs it already, a target that keeps the version's moves beside
@@ -1158,7 +1168,7 @@ fn converge(
     // that is held stands.
     let reported = match &recorded {
         Some(_) => reported,
-        None => reported.or_else(|not| judged.in_time().and(Err(not))),
+        None => reported.map_err(|not| judged.beside_the_hour(not)),
     };
     Ok(Converged {
         installation: handed.installation,

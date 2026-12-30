@@ -1082,6 +1082,7 @@ impl Apply<'_> {
             host: self.host,
             ended: Cell::new(false),
             keyed: Cell::new(false),
+            late: RefCell::new(None),
             unrecorded: RefCell::new(None),
             waiting: RefCell::new(None),
         };
@@ -1240,6 +1241,9 @@ pub(crate) struct Under<'a> {
     ended: Cell<bool>,
     /// Whether a program of the target may have had a key.
     keyed: Cell<bool>,
+    /// What stopped the run after its hour, as it was before
+    /// [`Under::beside_the_hour`].
+    late: RefCell<Option<SeamError>>,
     unrecorded: RefCell<Option<SeamError>>,
     waiting: RefCell<Option<String>>,
 }
@@ -1264,18 +1268,66 @@ impl Under<'_> {
     /// Unreadable naming the hour once the run is over it: a target may still
     /// work then, so nobody knows what it runs.
     pub(crate) fn in_time(&self) -> SeamResult<()> {
-        if !self.host.is_over() {
-            return Ok(());
+        if self.host.is_over() {
+            Err(self.hour(None))
+        } else {
+            Ok(())
         }
-        Err(SeamError::unreadable(
-            &Source::new(Seam::Host, BOUND),
-            format!(
-                "how the deploy of {} ended within one hour of its begin at {}",
-                self.of,
-                utc(self.begun_at)
-            ),
-            Some("timber ends a run after one hour, and the programs that it started".into()),
-        ))
+    }
+
+    /// `not` as it is within the run's hour, and after it the hour with the words
+    /// of `not` beside it: the hour can have ended the program that failed, or
+    /// something else did, such as a disk that is full.
+    pub(crate) fn beside_the_hour(&self, not: SeamError) -> SeamError {
+        if !self.host.is_over() || self.names_the_hour(&not) {
+            return not;
+        }
+        let hour = self.hour(Some(&not));
+        self.late.replace(Some(not));
+        hour
+    }
+
+    /// The hour that is over, `beside` it what stopped the run then.
+    fn hour(&self, beside: Option<&SeamError>) -> SeamError {
+        let ends = "timber ends a run after one hour, and the programs that it started";
+        let said = match beside {
+            Some(not) => format!("{ends}. What stopped the run after it: {not}"),
+            None => ends.into(),
+        };
+        SeamError::unreadable(&Source::new(Seam::Host, BOUND), self.unknown(), Some(said))
+    }
+
+    /// What nobody knows once the hour is over.
+    fn unknown(&self) -> String {
+        format!(
+            "how the deploy of {} ended within one hour of its begin at {}",
+            self.of,
+            utc(self.begun_at)
+        )
+    }
+
+    fn names_the_hour(&self, not: &SeamError) -> bool {
+        matches!(not, SeamError::Unreadable(u) if u.what == self.unknown())
+    }
+
+    /// `not` as the run's end holds it: with no word of a program of the target
+    /// that may have had a key ([`unsaid`]), also where the hour is told beside
+    /// it. Words beside the hour whose source is not known are left out.
+    fn as_recorded(&self, not: &SeamError) -> SeamError {
+        let said = |not: &SeamError| {
+            if self.keyed.get() && not.source().seam == Seam::Target {
+                unsaid(not)
+            } else {
+                not.clone()
+            }
+        };
+        if !self.names_the_hour(not) {
+            return said(not);
+        }
+        match self.late.take() {
+            Some(own) if *not == self.hour(Some(&own)) => self.hour(Some(&said(&own))),
+            _ => self.hour(None),
+        }
     }
 
     /// The target's programs run from here on, each with the keys that it is
@@ -1393,10 +1445,10 @@ impl Under<'_> {
         if self.ended.get() {
             return answer;
         }
-        // A program that the hour ended is told of by the hour alone, whichever
-        // read of the run it was.
+        // A program that the hour ended is told of by the hour, whichever read of
+        // the run it was, with its own words beside it.
         let answer = match answer {
-            Err(not @ SeamError::Unreadable(_)) => self.in_time().and(Err(not)),
+            Err(not @ SeamError::Unreadable(_)) => Err(self.beside_the_hour(not)),
             answer => answer,
         };
         let said_no;
@@ -1425,14 +1477,7 @@ impl Under<'_> {
             Ok(Round::Ended(_)) => unreachable!("a run is applied, declined or stopped"),
             Err(not) => not,
         };
-        let kept;
-        let not = if self.keyed.get() && not.source().seam == Seam::Target {
-            kept = unsaid(not);
-            &kept
-        } else {
-            not
-        };
-        let end = ApplyAnswer::stopped(not);
+        let end = ApplyAnswer::stopped(&self.as_recorded(not));
         let refusal = match &end {
             ApplyAnswer::Refused { source, words } => Some(EndsWith::Refusal(ActRefused {
                 act: refusing.act,

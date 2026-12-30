@@ -750,7 +750,9 @@ fn each_way_out_of_a_run_records_one_end() {
 }
 
 /// The hour ends the target's program while it says what runs, and the program
-/// that reads a key: each end names the hour, and no report is signed.
+/// that reads a key: each end names the hour, and no report is signed. The answer
+/// keeps the program's own words beside the hour, and the store none that a
+/// program of the target said.
 #[test]
 fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
     let ended = || Fault::Unreadable("it had not ended when its time was over".into());
@@ -766,7 +768,7 @@ fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
             panic!("ended {:?}", end.answer)
         };
         assert!(words.contains("one hour"), "{words}");
-        went
+        (went, words.clone())
     };
 
     let it = std::rc::Rc::new(declared());
@@ -775,12 +777,31 @@ fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
     on.over_once.replace(Some(Box::new(move || {
         ops(&asked.target).contains(&TargetOp::Report)
     })));
-    let went = ends(&it, &on);
+    let (went, words) = ends(&it, &on);
     let Ok(Some(Answered::Applied(applied))) = &went.answer else {
         panic!("answered {went:?}")
     };
+    let own = "it had not ended when its time was over";
     let not = applied.report.as_ref().unwrap_err().to_string();
-    assert!(not.contains("one hour"), "{not}");
+    assert!(not.contains("one hour") && not.contains(own), "{not}");
+    assert_eq!(not.matches("one hour of its begin").count(), 1, "{not}");
+    assert!(!words.contains(own), "{words}");
+    assert!(words.contains("the run's output"), "{words}");
+
+    // The program that puts the version there, whose words can hold its key.
+    let it = std::rc::Rc::new(declared());
+    let names = ["CF_PRODUCTION"];
+    keyed(&it.world, &it.target, &names, &names);
+    let fault = Fault::Unreadable("denied for the-key-itself".into());
+    it.target.fault(TargetOp::Apply, fault, Times::Once);
+    let (on, asked) = (Computer::new(), std::rc::Rc::clone(&it));
+    on.over_once.replace(Some(Box::new(move || {
+        ops(&asked.target).contains(&TargetOp::Apply)
+    })));
+    let (went, words) = ends(&it, &on);
+    let not = went.answer.unwrap_err().to_string();
+    assert!(not.contains("the-key-itself"), "{not}");
+    assert!(!words.contains("the-key-itself"), "{words}");
 
     let it = std::rc::Rc::new(declared());
     keyed(&it.world, &it.target, &["CF_PRODUCTION"], &[]);
@@ -788,9 +809,12 @@ fn a_program_that_the_hour_ends_beside_the_apply_is_told_of_by_the_hour() {
     on.over_once.replace(Some(Box::new(move || {
         !asked.world.fakes.credentials.reads().is_empty()
     })));
-    let went = ends(&it, &on);
+    let (went, words) = ends(&it, &on);
     let not = went.answer.unwrap_err().to_string();
-    assert!(not.contains("one hour"), "{not}");
+    for said in [&not, &words] {
+        assert!(said.contains("one hour"), "{said}");
+        assert!(said.contains("What stopped the run after it: "), "{said}");
+    }
     unchanged(&it);
 }
 
@@ -850,8 +874,9 @@ fn a_git_that_the_hour_ends_is_told_of_by_the_hour() {
     let seams = it.world.fakes.seams();
     let went = run(&seams, &history, &ask(), Goes::ByTheRule, None, &on);
     assert_eq!(recorded(&it), ["start, try 1", "begin", "unreadable"]);
+    let own = "it had not ended when its time was over";
     let not = went.answer.unwrap_err().to_string();
-    assert!(not.contains("one hour"), "{not}");
+    assert!(not.contains("one hour") && not.contains(own), "{not}");
     let records = it.world.fakes.drive_store.applies_recorded();
     let Some(ApplyRecord::End { end, .. }) = records.last() else {
         panic!("recorded {records:?}")
@@ -859,7 +884,7 @@ fn a_git_that_the_hour_ends_is_told_of_by_the_hour() {
     let ApplyAnswer::Unreadable { words, .. } = &end.answer else {
         panic!("ended {:?}", end.answer)
     };
-    assert!(words.contains("one hour"), "{words}");
+    assert!(words.contains("one hour") && words.contains(own), "{words}");
     unchanged(&it);
 }
 

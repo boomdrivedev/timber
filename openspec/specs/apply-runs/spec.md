@@ -377,7 +377,9 @@ SHALL be taken as recorded only where the store is read from its source.
 On a host, a run SHALL end its adapter's program, and each program that it
 started, one hour after the begin, by a clock that counts the time a computer
 sleeps (`one-apply-of-an-installation-runs-at-a-time`). It SHALL then sign no
-report and record an end `unreadable` that names the hour.
+report and record an end `unreadable` that names the hour. What stopped the run
+after its hour SHALL stand beside the hour in its own words, by the rules of
+"An end holds no key".
 
 #### Scenario: A target that never answers
 
@@ -393,6 +395,11 @@ report and record an end `unreadable` that names the hour.
 
 - **WHEN** the run asks the repository's remote for its roots after the begin, and the remote does not answer until the hour is over
 - **THEN** that git and what it started are ended, the target is handed nothing, and the run's end is `unreadable` and names the hour
+
+#### Scenario: Another cause after the hour
+
+- **WHEN** the hour of a run is over, and a read of the run fails with `disk full`
+- **THEN** the answer and the end name the hour and give `disk full` beside it
 
 #### Scenario: A computer that slept
 
