@@ -159,6 +159,22 @@ kept, which it does not read.
 - **WHEN** `[secrets]` names a `store` and `sign_in = []`
 - **THEN** nothing is refused for it
 
+### Requirement: timber check refuses a preview at a place that every channel shares
+
+`timber check` SHALL refuse each installation that follows a channel pattern and
+whose target says that it puts every channel at one place, in the words that an
+apply of it gives, so that a merge says it before a deploy does.
+
+#### Scenario: A stage of one name
+
+- **WHEN** `preview` of `web` follows `alpha/*` with `target.alchemy = { stage = "preview" }`
+- **THEN** it refuses, naming `web/preview`, the stage `preview` and `write {{channel}} in its stage`, and exits 1
+
+#### Scenario: The channel in the stage
+
+- **WHEN** the same table says `stage = "preview-{{channel}}"`
+- **THEN** nothing is refused for it
+
 ### Requirement: Each refusal of timber check is one the reader can act on
 
 `timber check` SHALL print each refusal as the file it is of, `: `, and the

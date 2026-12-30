@@ -18,9 +18,10 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActionCommit, Adapters, Audience, ChannelId, CiWords, ComponentName, Declarations,
-    DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision, Seam,
-    SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable, ToolTold,
+    ActionCommit, Adapters, Audience, ChannelId, ChannelPattern, CiWords, ComponentName,
+    Declarations, DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision,
+    Seam, SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable,
+    ToolTold,
 };
 
 use crate::actions::given_by_its_run;
@@ -208,7 +209,12 @@ pub struct ReadInstallation<'a> {
 /// `asked`, the one asked for alone, since another's keys are none of that
 /// apply's, and with none, each, whatever runs it. It is read of the
 /// policy alone: the address kept where an apply runs is that apply's to
-/// ask. `ci` is what the refusal says of the CI service it is of.
+/// ask.
+///
+/// With none asked for, each installation that follows a channel pattern and
+/// whose target puts every channel at one place is refused
+/// ([`place::apart`]). An apply asks that of its own installation alone, so
+/// one bad preview stops no other installation. `ci` is what the refusal says of the CI service it is of.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
@@ -243,6 +249,16 @@ pub fn reading<'a>(
                     declared.applied_by.as_ref(),
                     ci,
                 )));
+            }
+            if let (None, Some(f)) = (asked, &found) {
+                if ChannelPattern::names(&declared.channel) {
+                    refused.or(place::apart(
+                        f.target.target(),
+                        &f.installation,
+                        &declared,
+                        &declared.channel,
+                    ));
+                }
             }
             let (target, handed) = found.map(|f| (f.target, f.installation)).unzip();
             ReadInstallation {

@@ -52,8 +52,9 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 use timber_seams::{
-    utc, AppliedBy, CredentialName, Digest, Given, Head, Installation, IssueKey, OutputSetting,
-    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, Verified, Why,
+    utc, AppliedBy, CredentialName, Digest, Given, Head, Installation, IssueKey, OnePlace,
+    OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, Verified,
+    Why,
 };
 
 use super::adapter::runs::now;
@@ -289,6 +290,16 @@ impl Target for JiraVersion {
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Table::read(installation, &self.source)?;
         Ok(vec![])
+    }
+
+    /// The project, whose marker names one version for the installation, and in
+    /// which each apply unreleases the versions newer than its own.
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(Some(OnePlace {
+            place: format!("the project {} of {}", table.project, table.site),
+            setting: None,
+        }))
     }
 
     /// The index that the marker names as applied in full.

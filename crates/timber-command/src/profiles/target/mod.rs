@@ -37,7 +37,7 @@ use timber_seams::{
 };
 
 use adapter::definition::Definition;
-use adapter::Adapter;
+use adapter::{Adapter, OnePlaceOf};
 use dash0::Dash0;
 use jira_version::JiraVersion;
 use nix_fleet::push::{self, ClanPush};
@@ -105,34 +105,50 @@ pub fn bound(
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
     let mut bound = code(reaching, checkout, repository.clone())?;
-    for definition in shipped()?.iter().chain(adapters) {
-        bound.insert(
-            TargetProfile::new(definition.name.as_str()),
-            Box::new(Adapter::new(
-                definition.clone(),
-                checkout,
-                repository.clone(),
-                reaching()?,
-            )),
-        );
+    let own = SHIPPED.iter().map(|(.., one_place)| Some(*one_place));
+    let own = shipped()?.into_iter().zip(own);
+    let hosts = adapters.iter().map(|definition| (definition.clone(), None));
+    for (definition, one_place) in own.chain(hosts) {
+        let name = TargetProfile::new(definition.name.as_str());
+        let adapter = Adapter::new(definition, checkout, repository.clone(), reaching()?);
+        let adapter = match one_place {
+            Some(one_place) => adapter.shipped(one_place),
+            None => adapter,
+        };
+        bound.insert(name, Box::new(adapter));
     }
     Ok(bound)
 }
 
 /// The definitions timber ships, each a TOML file embedded in the binary
-/// holding `[adapters.<name>]`, by its name.
-const SHIPPED: &[(&str, &str)] = &[
-    (adapter::alchemy::NAME, adapter::alchemy::DEFINITION),
+/// holding `[adapters.<name>]`, by its name, with where it puts every channel
+/// of an installation that follows a pattern.
+const SHIPPED: &[(&str, &str, OnePlaceOf)] = &[
+    (
+        adapter::alchemy::NAME,
+        adapter::alchemy::DEFINITION,
+        adapter::alchemy::one_place,
+    ),
     (
         adapter::cloudflare_workers::NAME,
         adapter::cloudflare_workers::DEFINITION,
+        adapter::cloudflare_workers::one_place,
     ),
     (
         adapter::github_release::NAME,
         adapter::github_release::DEFINITION,
+        adapter::github_release::one_place,
     ),
-    (adapter::nix_cache::NAME, adapter::nix_cache::DEFINITION),
-    (adapter::onepassword::NAME, adapter::onepassword::DEFINITION),
+    (
+        adapter::nix_cache::NAME,
+        adapter::nix_cache::DEFINITION,
+        adapter::nix_cache::one_place,
+    ),
+    (
+        adapter::onepassword::NAME,
+        adapter::onepassword::DEFINITION,
+        adapter::onepassword::one_place,
+    ),
 ];
 
 /// Each definition timber ships, read through the one reader with the
@@ -140,7 +156,7 @@ const SHIPPED: &[(&str, &str)] = &[
 pub fn shipped() -> SeamResult<Vec<Definition>> {
     SHIPPED
         .iter()
-        .map(|(name, text)| read_shipped(name, text))
+        .map(|(name, text, _)| read_shipped(name, text))
         .collect()
 }
 
@@ -301,6 +317,121 @@ mod tests {
             ),
             other => panic!("the host's github_release answered {other:?}"),
         }
+    }
+
+    // Requirement: A target says the one place where it puts every channel
+
+    /// What the target `profile` of `bound` says of `preview` of `web`, which
+    /// follows `alpha/*` with the table `settings`: the place, and the setting
+    /// that would hold the channel.
+    fn one_place(
+        bound: &BTreeMap<TargetProfile, Box<dyn Target>>,
+        profile: &str,
+        settings: serde_json::Value,
+    ) -> Option<(String, Option<String>)> {
+        let web = Some(ComponentName::new("web"));
+        let preview = Installation {
+            name: InstallationName::new("preview"),
+            channel: ChannelId::new(web, ChannelName::new("alpha/*")),
+            waits: false,
+            settings,
+        };
+        let one = bound[&TargetProfile::new(profile)].one_place(&preview);
+        one.unwrap().map(|one| (one.place, one.setting))
+    }
+
+    /// Every target that timber ships and that deploys, each asked.
+    #[test]
+    fn each_target_says_where_two_channels_would_meet() {
+        let bound = bound(&store, Path::new("/work/checkout"), repository(), &[]).unwrap();
+        let alone = |place: &str| Some((place.to_string(), None));
+        let alchemys = |place: &str| Some((place.to_string(), Some("stage".to_string())));
+        let clan = json!({ "machine": "srv", "closure": "srv" });
+        let dash0 = json!({
+            "api": "https://api.us-east-1.aws.dash0.com",
+            "dataset": "web",
+            "credential": "DASH0",
+            "dashboards": ["dashboards"],
+        });
+        let jira = json!({
+            "site": "https://acme.atlassian.net",
+            "project": "SHOP",
+            "credential": "JIRA",
+        });
+        let cases = [
+            (
+                "alchemy",
+                json!({ "stage": "preview" }),
+                alchemys("the stage preview of the stack web"),
+            ),
+            ("alchemy", json!({ "stage": "p-{{channel}}" }), None),
+            (
+                "alchemy",
+                json!({ "stage": "preview", "folder": "{{channel}}" }),
+                alchemys("the stage preview of the stack web"),
+            ),
+            (
+                "cloudflare_workers",
+                json!({}),
+                alone("the Worker that the Wrangler configuration in the checkout names"),
+            ),
+            (
+                "cloudflare_workers",
+                json!({ "folder": "site" }),
+                alone("the Worker that the Wrangler configuration in site names"),
+            ),
+            (
+                "github_release",
+                json!({ "credential": "RELEASES" }),
+                alone("the release that GitHub marks latest"),
+            ),
+            (
+                "github_release",
+                json!({ "credential": "RELEASES", "draft": true }),
+                alone("the repository's tag v<major>"),
+            ),
+            (
+                "nix_cache",
+                json!({ "attic": "ci:web", "build": "packages", "list": "set" }),
+                None,
+            ),
+            ("clan", clan, alone("the machine srv")),
+            (
+                "dash0",
+                dash0,
+                alone("the dataset web of https://api.us-east-1.aws.dash0.com"),
+            ),
+            (
+                "jira_version",
+                jira,
+                alone("the project SHOP of https://acme.atlassian.net"),
+            ),
+        ];
+        for (profile, settings, place) in &cases {
+            let said = one_place(&bound, profile, settings.clone());
+            assert_eq!(said, *place, "{profile} with {settings}");
+        }
+        for name in bound.keys().filter(|name| name.as_str() != "onepassword") {
+            let asked = cases.iter().any(|(profile, ..)| *profile == name.as_str());
+            assert!(asked, "{name} is not asked where two channels would meet");
+        }
+    }
+
+    /// timber cannot judge the runs of a host's or a repository's definition,
+    /// one of the name of timber's own among them.
+    #[test]
+    fn a_definition_of_another_says_no_place() {
+        const FIXED: &str = "apply = [[\"wrangler\", \"deploy\", \"--name\", \"site\"]]\n";
+        let name = adapter::cloudflare_workers::NAME;
+        assert_eq!(
+            one_place(&bound_with(hosts(name, FIXED)), name, json!({})),
+            None
+        );
+        let made = adapter::Made::new(Box::new(store), Path::new("/work/checkout"), repository());
+        let defined = json!({ "apply": [["wrangler", "deploy", "--name", "site"]] });
+        let profile = TargetProfile::new(name);
+        let made = BTreeMap::from([(profile.clone(), made.defined(&profile, &defined).unwrap())]);
+        assert_eq!(one_place(&made, name, json!({})), None);
     }
 
     // Requirement: The target says that a GitHub job gives its token

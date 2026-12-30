@@ -510,6 +510,21 @@ fn applying(
                 ),
             )
         })?;
+    // A preview that would go over another channel's, or over what is live, is
+    // refused before its channel is read, a key opened or anything run
+    // (each-bolt-moves-an-alpha-channel-of-its-own).
+    if let (Some(pattern), Some(found), Some(installation)) = (
+        governed.pattern_of(&component.name, &ask.installation),
+        &found,
+        &handed,
+    ) {
+        place::apart(
+            found.target(),
+            installation,
+            &declared_installation,
+            pattern,
+        )?;
+    }
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =
         (declared_installation.target, found, handed)

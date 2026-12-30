@@ -345,6 +345,30 @@ fn another_installations_settings_refuse_the_one_asked_for() {
     assert_eq!(what(&refused[0]), "setting floder of docs");
 }
 
+// Requirement: timber check refuses a preview at a place that every channel
+// shares
+
+/// The whole policy read refuses it, and an apply of another installation does
+/// not, since the preview is none of its own.
+#[test]
+fn a_preview_where_every_channel_meets_is_refused_and_stops_no_other_installation() {
+    let judging = Judging::of([
+        installation("live", "stable", fake(json!({ "at": "live" }))),
+        installation("preview", "alpha/*", fake(json!({ "at": "live" }))),
+    ]);
+    let both = read(&[("live", true), ("preview", true)]);
+    assert_eq!(judging.read(None), both);
+    judging
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    let refused = judging.refused(None);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    for named in ["web/preview follows alpha/*", "the Worker site"] {
+        assert!(what(&refused[0]).contains(named), "{refused:?}");
+    }
+    assert_eq!(judging.read(Some("live")), both);
+}
+
 #[test]
 fn the_repositorys_definition_is_made_over_the_target_bound_by_its_name() {
     let definition = json!({ "apply": ["fly", "deploy"] });

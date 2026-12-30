@@ -186,6 +186,16 @@ pub struct OutputSetting {
     pub names: Vec<OutputName>,
 }
 
+/// The one place that a target puts an installation's version, whatever channel
+/// it is of, as a refusal names it, such as `the stage preview of the stack
+/// web`; and the setting in which the channel's name would give each channel a
+/// place of its own, none where the target has no such setting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnePlace {
+    pub place: String,
+    pub setting: Option<String>,
+}
+
 /// A target reads no setting but its own: a key of the installation's
 /// settings it does not read answers unreadable naming it, so no
 /// credential sits where the policy is written
@@ -288,6 +298,16 @@ pub trait Target {
     /// (the-policy-is-read-from-a-landed-revision), and so names no
     /// target's key.
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>>;
+
+    /// The one place that `installation`'s version goes to whatever channel it
+    /// is of, where two channels would overwrite each other
+    /// (each-bolt-moves-an-alpha-channel-of-its-own); none where its settings
+    /// give each channel a place of its own, where no version overwrites
+    /// another's, and where the target cannot know, as for the runs that a
+    /// repository or a host defines. It is read from the target's own settings
+    /// alone, runs nothing and opens no credential; where the settings cannot be
+    /// read it is unreadable naming the key, as desired is.
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>>;
 }
 
 /// The binding's one maker of targets from the repository's definitions

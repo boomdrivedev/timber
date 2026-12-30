@@ -383,10 +383,17 @@ fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
     host.merged_into("bolt/x", "feat: of the bolt");
 
     // Every deploy is a run of `bun`, which writes down what it is given.
-    let (programs, ran) = (host.scratch.path().join("bin"), host.scratch.path().join("ran"));
+    let (programs, ran) = (
+        host.scratch.path().join("bin"),
+        host.scratch.path().join("ran"),
+    );
     fs::create_dir_all(&programs).unwrap();
     let bun = programs.join("bun");
-    fs::write(&bun, format!("#!/bin/sh\necho \"$@\" >> '{}'\n", ran.display())).unwrap();
+    fs::write(
+        &bun,
+        format!("#!/bin/sh\necho \"$@\" >> '{}'\n", ran.display()),
+    )
+    .unwrap();
     let marked = Command::new("chmod").arg("+x").arg(&bun).status().unwrap();
     assert!(marked.success());
     let path = std::env::var("PATH").unwrap();

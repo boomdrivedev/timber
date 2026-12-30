@@ -13,11 +13,28 @@
 //! handed by value in the variable the installation names
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
+use timber_seams::{Installation, OnePlace};
+
+use super::table::{names_the_channel, Table};
+
 /// The adapter's name.
 pub const NAME: &str = "alchemy";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("alchemy.toml");
+
+/// The stage, by which a deploy finds what it replaces, but where the table
+/// names the channel in it.
+pub fn one_place(installation: &Installation, table: &Table) -> Option<OnePlace> {
+    (!names_the_channel(installation, "stage")).then(|| OnePlace {
+        place: format!(
+            "the stage {} of the stack {}",
+            table.string("stage"),
+            table.string("stack")
+        ),
+        setting: Some("stage".into()),
+    })
+}
 
 #[cfg(test)]
 mod tests {

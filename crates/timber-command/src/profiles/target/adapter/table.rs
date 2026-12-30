@@ -48,6 +48,13 @@ impl fmt::Display for Named<'_> {
     }
 }
 
+/// Whether `installation`'s table names the channel in its setting `key`, as it
+/// is written.
+pub fn names_the_channel(installation: &Installation, key: &str) -> bool {
+    let written = installation.settings.get(key).and_then(Value::as_str);
+    written.is_some_and(|text| text.contains(&braced(CHANNEL)))
+}
+
 /// The words every refusal of the table ends with: what the adapter
 /// reads.
 fn reads(definition: &Definition) -> String {
@@ -239,6 +246,14 @@ impl Table {
             settings,
             credentials,
         })
+    }
+
+    /// The value of the string setting `key`, empty where the table has none.
+    pub fn string(&self, key: &str) -> &str {
+        match self.settings.get(key) {
+            Some(Typed::String(text)) => text,
+            _ => "",
+        }
     }
 
     /// Each string setting's value and each output setting's, as the runs' placeholders name it.

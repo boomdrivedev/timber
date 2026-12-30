@@ -67,8 +67,8 @@ use std::path::PathBuf;
 
 use serde_json::Value;
 use timber_seams::{
-    AppliedBy, CredentialName, Digest, Given, Head, Installation, OutputSetting, RepositoryName,
-    Running, Seam, SeamError, SeamResult, Source, Stores, Target, Verified, Why,
+    AppliedBy, CredentialName, Digest, Given, Head, Installation, OnePlace, OutputSetting,
+    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Stores, Target, Verified, Why,
 };
 
 use super::file_artifact::{self, Words};
@@ -390,6 +390,16 @@ impl Target for Dash0 {
             required: true,
             names: table.dashboards,
         }])
+    }
+
+    /// The dataset, whose marker names one version for the installation, and
+    /// from which each apply takes the dashboards that its own version lacks.
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(Some(OnePlace {
+            place: format!("the dataset {} of {}", table.dataset, table.api),
+            setting: None,
+        }))
     }
 
     /// The index the marker names as applied in full.

@@ -25,11 +25,11 @@ use timber_seams::{
     channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, BranchPattern,
     ChannelId, ChannelName, ChannelPattern, Claim, ClaimKind, ComponentName, CredentialName,
     DeclaredInstallation, Digest, DriveStore, Envelope, Given, Head, Installation,
-    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, Outcome,
-    OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required, RequiredClaim,
-    Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source,
-    Step, Store, Stores, Target, TargetProfile, TargetTable, ToolTold, Untold, Verified, Version,
-    Why,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, OnePlace,
+    Outcome, OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required,
+    RequiredClaim, Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer,
+    SignerId, Source, Step, Store, Stores, Target, TargetProfile, TargetTable, ToolTold, Untold,
+    Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -419,6 +419,10 @@ impl Target for ReadsItself {
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
     }
+
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        self.inner.one_place(installation)
+    }
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
@@ -470,6 +474,10 @@ impl Target for ReportsOther {
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
+    }
+
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        self.inner.one_place(installation)
     }
 }
 
@@ -1086,6 +1094,10 @@ impl Target for PolicyLost {
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
+    }
+
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        self.inner.one_place(installation)
     }
 }
 
@@ -3396,6 +3408,10 @@ impl Target for JudgedPolicyLost {
         self.policy
             .fault(PolicyOp::Installations, self.fault.clone(), Times::Once);
         Target::outputs(&self.inner, installation)
+    }
+
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        self.inner.one_place(installation)
     }
 }
 
@@ -6131,6 +6147,44 @@ fn an_apply_of_the_pattern_itself_is_absent_and_asks_the_target_nothing() {
     let not = absent(applied_over(world, &world.fakes.seams(), &ask));
     assert!(not.what.contains("alpha/*"), "{}", not.what);
     assert_eq!(ops(&bolt.it.target), []);
+}
+
+// Requirement: Apply sends no preview to a place that every channel shares
+
+/// The bolt's preview, whose target puts every channel at one place, is refused
+/// before a key is read or the target asked what it runs, by the bolt's branch.
+/// One that follows the bolt's own channel by name is of that channel alone.
+#[test]
+fn a_bolts_preview_at_a_place_that_every_channel_shares_is_not_applied() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    bolt.it
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    let refused = |answer: SeamResult<Applied>| match answer {
+        Err(SeamError::Refused(not)) => not.said.unwrap(),
+        other => panic!("answered {other:?}, not a refusal"),
+    };
+    assert_eq!(
+        refused(bolt.applied(preview())),
+        "lib/preview follows alpha/*, and fake puts every channel at one place, the Worker site, \
+         where one bolt's version would overwrite what runs: fake has no setting that gives each \
+         channel a place of its own, so have lib/preview follow one channel, or name an adapter \
+         whose setting for the place holds {{channel}}"
+    );
+    let stage = "the stage preview";
+    bolt.it.target.puts_every_channel_at(stage, Some("stage"));
+    let said = refused(bolt.applied(preview()));
+    assert!(said.ends_with("write {{channel}} in its stage"), "{said}");
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+
+    let named = preview_on("alpha/x", "fake", "the previews");
+    world.fakes.policy.declares_at(&world.head, named);
+    bolt.it.target.credentials(&preview(), [""; 0]);
+    let applied = bolt.applied(preview()).unwrap();
+    assert!(applied.applied, "{applied:?}");
 }
 
 /// `main`'s policy names the previews, so one that the bolt's alone declares is

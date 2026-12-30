@@ -152,6 +152,23 @@ impl Governed {
         }
     }
 
+    /// The pattern that the default branch's policy has the preview `name` of
+    /// `component` follow, for another branch than the default one; none where
+    /// it names the branch's own channel, and for the default branch, no channel
+    /// of which is a pattern's.
+    pub(crate) fn pattern_of(
+        &self,
+        component: &ComponentName,
+        name: &InstallationName,
+    ) -> Option<&ChannelId> {
+        let installations = &self.by_default.as_ref()?.installations;
+        let named = |it: &&DeclaredInstallation| {
+            it.name == *name && it.channel.component_name() == *component
+        };
+        let follows = &installations.iter().find(named)?.channel;
+        ChannelPattern::names(follows).then_some(follows)
+    }
+
     /// The installations that the act may reach: every one that the policy at
     /// `at_head`, the branch's landed head, declares where the branch is the
     /// default one, and otherwise its previews.

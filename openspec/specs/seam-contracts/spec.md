@@ -2608,6 +2608,35 @@ its settings.
 - **WHEN** the `alchemy` target is asked of an installation
 - **THEN** it answers no setting
 
+### Requirement: A target says the one place where it puts every channel
+
+A target SHALL say, for an installation, the one place that its version goes to
+whatever channel it is of, and the setting that would hold the channel, where it
+has one. It SHALL say none where the settings give each channel its own place,
+where no version overwrites another's, and for a host's or a repository's
+definition, whose runs timber cannot judge. It SHALL read its settings alone and
+run nothing.
+
+#### Scenario: Two channels that meet
+
+- **WHEN** timber's `cloudflare_workers`, `github_release`, `clan`, `dash0` or `jira_version` is asked, whatever its table holds
+- **THEN** it says the Worker, the release marked latest or the major version's tag, the machine, the dataset, or the project
+
+#### Scenario: A stage
+
+- **WHEN** timber's `alchemy` is asked with `stage = "preview"`, and with `stage = "preview-{{channel}}"`
+- **THEN** it says the stage and the setting `stage`, and then none
+
+#### Scenario: Two channels that never meet
+
+- **WHEN** timber's `nix_cache` is asked, whose cache holds each path by its hash
+- **THEN** it says none
+
+#### Scenario: A definition of the repository's
+
+- **WHEN** the repository defines `[adapters.cloudflare_workers]` with one name in its apply
+- **THEN** it says none
+
 ### Requirement: The policy answers the signers it names
 
 The policy SHALL answer, for a revision, each signer its policy names,

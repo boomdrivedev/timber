@@ -34,9 +34,9 @@ use timber_seams::{
     AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, Claim,
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given,
     Head, Installation, InstallationId, InstallationName, IntegrationName, IssueKey, Moved,
-    NamedSigner, NotesFrom, OutputSetting, Promotion, Required, RequiredClaim, Revision, Running,
-    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold,
-    Verified, Version, Why,
+    NamedSigner, NotesFrom, OnePlace, OutputSetting, Promotion, Required, RequiredClaim, Revision,
+    Running, Seam, SeamError, SeamResult, SignerId, Store, Target, TargetProfile, TargetTable,
+    ToolTold, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -389,6 +389,10 @@ impl Target for Watched {
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
+    }
+
+    fn one_place(&self, installation: &Installation) -> SeamResult<Option<OnePlace>> {
+        self.inner.one_place(installation)
     }
 }
 

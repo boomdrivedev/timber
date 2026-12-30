@@ -85,6 +85,29 @@ own. Where there is none, it SHALL be absent, naming the pattern
 - **WHEN** no open bolt has a version, and `timber apply preview` runs
 - **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
 
+### Requirement: Apply sends no preview to a place that every channel shares
+
+Where the default branch's policy has an installation follow a pattern, and its
+target says that it puts every channel at one place, apply SHALL be refused
+before a key is read or the target is asked what runs, naming the installation,
+the pattern, the place, and what gives each channel a place of its own
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A Worker of one name
+
+- **WHEN** `preview` follows `alpha/*` through timber's `cloudflare_workers`, and is applied for `bolt/x`
+- **THEN** it is refused naming `preview`, `alpha/*` and the Worker that the Wrangler configuration names, and no program is run
+
+#### Scenario: The channel in the name
+
+- **WHEN** `preview` follows `alpha/*` through the repository's own definition, with `name = "site-{{channel}}"`, and is applied for `bolt/x`
+- **THEN** the version goes out, and the run is given `site-alpha/x`
+
+#### Scenario: Another installation
+
+- **WHEN** the policy also declares `live` on `beta`, and `live` is applied
+- **THEN** the preview's place stops nothing
+
 ### Requirement: A preview's reports are read for its own channel
 
 What a branch's preview runs SHALL be read from the reports that name the

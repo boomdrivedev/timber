@@ -591,6 +591,12 @@ impl ChannelPattern {
         self.channel(&self.name)
     }
 
+    /// Whether `channel`, as an installation names it, is a pattern and no one
+    /// channel.
+    pub fn names(channel: &ChannelId) -> bool {
+        channel.name.as_str().ends_with("/*")
+    }
+
     /// The own channel that the pattern gives `branch`: `alpha/x` of `bolt/x`,
     /// where `bolt/*` moves `alpha/*`; none where the pattern does not name the
     /// branch.

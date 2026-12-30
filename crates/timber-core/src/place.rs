@@ -7,7 +7,7 @@
 
 use timber_seams::{
     AppliedBy, ChannelId, CiWords, DeclaredInstallation, Installation, InstallationName, Place,
-    Seam, SeamError, SeamResult, Seams, Secrets, Source, Why, INSTALLATION_IN_STORE,
+    Seam, SeamError, SeamResult, Seams, Secrets, Source, Target, Why, INSTALLATION_IN_STORE,
 };
 
 use crate::BOUND;
@@ -90,6 +90,40 @@ pub(crate) fn no_store(
     refused(format!(
         "{of} reads a key, and the policy holds no [secrets], which says where its keys are: write [secrets] with store, their address, and sign_in, the names of what opens it, land it, and run timber init on {on}"
     ))
+}
+
+/// Refused where `target` puts every channel that `follows`, a pattern, makes at
+/// one place, naming the installation, that place and what gives each channel
+/// its own: a bolt's version would overwrite another's there, or what is live
+/// (each-bolt-moves-an-alpha-channel-of-its-own). `installation` is `declared`
+/// as the target is handed it. Nothing is run and no key is read. An apply of it
+/// and `timber check` say these words alike.
+pub(crate) fn apart(
+    target: &dyn Target,
+    installation: &Installation,
+    declared: &DeclaredInstallation,
+    follows: &ChannelId,
+) -> SeamResult<()> {
+    let Some(one) = target.one_place(installation)? else {
+        return Ok(());
+    };
+    let of = named(follows, &declared.name);
+    let adapter = declared
+        .target
+        .as_ref()
+        .map_or("its target", |table| table.profile.as_str());
+    let mend = match one.setting {
+        Some(setting) => format!("write {{{{channel}}}} in its {setting}"),
+        None => format!(
+            "{adapter} has no setting that gives each channel a place of its own, so have {of} \
+             follow one channel, or name an adapter whose setting for the place holds {{{{channel}}}}"
+        ),
+    };
+    Err(refused(format!(
+        "{of} follows {}, and {adapter} puts every channel at one place, {}, where one bolt's \
+         version would overwrite what runs: {mend}",
+        follows.name, one.place
+    )))
 }
 
 /// Whether the service that `ci` is of runs what `applied_by` runs. Its

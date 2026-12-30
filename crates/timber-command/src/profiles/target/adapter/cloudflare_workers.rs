@@ -24,11 +24,28 @@
 //! one by Cloudflare's own `cf`, under a profile of timber's
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
+use timber_seams::{Installation, OnePlace};
+
+use super::table::Table;
+
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
+
+/// The Worker that the site's Wrangler configuration names, whatever `folder`
+/// holds: the configuration is a file of the repository, which names no channel.
+pub fn one_place(_: &Installation, table: &Table) -> Option<OnePlace> {
+    let folder = match table.string("folder") {
+        "." => "the checkout",
+        folder => folder,
+    };
+    Some(OnePlace {
+        place: format!("the Worker that the Wrangler configuration in {folder} names"),
+        setting: None,
+    })
+}
 
 #[cfg(test)]
 mod tests {
