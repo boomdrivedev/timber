@@ -425,7 +425,7 @@ read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
-`{{scratch}}`, and the checkout's repository as timber reads it from its
+`{{channel}}`, the channel that the installation follows, `{{scratch}}`, and the checkout's repository as timber reads it from its
 remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
 and `{{repository_name}}`. An apply's runs and `env` also name the
 version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
@@ -542,7 +542,8 @@ installation's credentials.
 
 Each run sees the host's variables less those `drop` names, less every
 `TIMBER_*` of the host's, and less each variable named as one of the
-installation's credentials; then `env`; then the credentials; then,
+installation's credentials; then `env`; then the credentials; then
+`TIMBER_CHANNEL`, the channel that the installation follows; then,
 for an apply, the verified version:
 
 | variable | what |
@@ -1680,6 +1681,43 @@ live follows main's beta. bolt/x may only put out its own preview.
 
 A new preview therefore has to land on the default branch before a bolt
 can put it out.
+
+#### A preview of each bolt
+
+Write once that every bolt gets a preview: a channel pattern, and an
+installation that follows it. No file names a bolt.
+
+```toml
+[channels."alpha/*"]
+branches = "bolt/*"
+prereleases = true
+
+[installations.site.preview]
+channel = "alpha/*"
+target.static_site = { path = "previews/{{channel}}" }
+```
+
+The first publish of `bolt/x` and a `timber follow` of its version make the
+channel `alpha/x`, and each later one moves it. `timber apply preview --branch
+bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
+each bolt that has a version and whose branch is there, with an answer for
+each. Where there is none, it says so and exits 4.
+
+One installation has a preview for each bolt, so its address has to hold the
+channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, and
+each run sees it as `TIMBER_CHANNEL`. An adapter with one address, such as
+`cloudflare_workers`, which deploys to the Worker that the site's Wrangler
+configuration names, puts every bolt's version there, over the live site where
+that is its Worker: have no preview follow `alpha/*` through it.
+
+- A bolt reads the pattern in its own policy file. One that was cut before the
+  pattern landed moves nothing, and `timber follow` says to merge the default
+  branch into it.
+- The pattern's table takes no gate. With `require`, `approvers`,
+  `promotes_from` or `policy = "manual"` there, no bolt's channel moves, and the
+  refusal names the key.
+- Once a bolt's branch is deleted, nothing is applied for it. timber does not
+  yet remove what it put out: remove that by hand.
 
 The default branch is the one that the remote names. Where your team
 releases from another, such as `main` in a repository whose default branch
