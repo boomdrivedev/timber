@@ -109,6 +109,11 @@ have:
 The policy and its roots are from 4f1c9ae, read 2026-12-30T10:45:51Z. A newer one may have merged.
 ```
 
+That policy is the one at the newest commit that came from the remote, by
+timber's own read or by a pull of yours, and never one at a commit that stands
+on your own branch alone. After a pull that timber did not read since, the line
+says `merged` and the commit's time in place of `read`.
+
 A promote and a follow go on, since each apply judges the move again. An apply
 goes on where a person types `y` at the terminal; in a job, in a script and
 with `--yes` it applies nothing and exits 3.

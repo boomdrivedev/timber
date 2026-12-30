@@ -447,7 +447,7 @@ pub(crate) fn held(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamRes
 /// through the drive store as a refusal of the act `promote`, the one write an
 /// ask makes ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Asked> {
-    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
     promote_at(seams, history, ask, newest.map(|known| known.landed))
 }
 
@@ -617,7 +617,7 @@ fn asking(
 /// that promotion and the head, and the appends before it stand
 /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
-    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
     record_signed_at(seams, history, ask, newest.map(|known| known.landed))
 }
 

@@ -1707,6 +1707,38 @@ fn follow_behind_another_clones_merge_reads_the_policy_there() {
     }
 }
 
+/// With the remote away, the policy of a move and of an ask is the one that git
+/// pulled, and never the one of a commit that this checkout's `main` alone holds.
+#[test]
+fn follow_and_promote_with_the_remote_away_read_the_pulled_policy_and_no_unlanded_one() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let main = Branch::new("main");
+    let pulled = host.commit_all("chore: a policy that landed");
+    let own = host.commit_all("chore: a policy that never landed");
+    assert_eq!(host.history().head(&main), Ok(own));
+    let landing = &host.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    landing.land(&main, &pulled);
+    landing.read_by_git(&main, &pulled, timber_fakes::NOW - 60);
+    landing.unreachable(UNREACHABLE);
+
+    let at = crate::render::utc(timber_fakes::NOW - 60);
+    let line = format!(
+        "The policy and its roots are from {pulled}, merged {at}. A newer one may have merged."
+    );
+    for args in [
+        &["follow", "0.2.0", "--json"][..],
+        &["promote", "0.2.0", "--to", "stable", "--json"],
+    ] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"][1], line.as_str(), "{printed}");
+    }
+}
+
 /// The two lines of an act that goes on by the policy at `revision` while the
 /// remote answers [`UNREACHABLE`].
 pub(super) fn as_last_read(revision: &Revision) -> [String; 2] {

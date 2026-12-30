@@ -161,7 +161,7 @@ pub fn follow_publish(
     history: &History,
     ask: &FollowPublish,
 ) -> SeamResult<PublishFollowed> {
-    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
     follow_publish_at(seams, history, ask, newest.map(|known| known.landed))
 }
 

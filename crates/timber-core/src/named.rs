@@ -389,14 +389,19 @@ fn named_by(
 pub(crate) fn from_the_source(read: &Read, what: impl FnOnce() -> String) -> SeamResult<()> {
     match read {
         Read::Source => Ok(()),
-        Read::Kept { at, said } => Err(SeamError::unreadable(
-            &Source::new(Seam::Landing, BOUND),
-            format!(
-                "{}, which the landing answers as last fetched at {}",
-                what(),
-                utc(*at)
-            ),
-            Some(said.clone()),
-        )),
+        Read::Kept { at, said } => Err(as_last_fetched(&what(), *at, said)),
     }
+}
+
+/// `what`, unreadable where the landing answers it from its copy, fetched at
+/// `at`, for `said`, the remote's words.
+pub(crate) fn as_last_fetched(what: &str, at: u64, said: &str) -> SeamError {
+    SeamError::unreadable(
+        &Source::new(Seam::Landing, BOUND),
+        format!(
+            "{what}, which the landing answers as last fetched at {}",
+            utc(at)
+        ),
+        Some(said.into()),
+    )
 }

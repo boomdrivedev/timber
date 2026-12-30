@@ -2255,6 +2255,26 @@ SHALL not be answered.
 - **WHEN** the landing has landed nothing, and newest is asked
 - **THEN** it answers no branch, which is neither absent nor unreadable
 
+### Requirement: The landing answers the newest landing that the host read
+
+The landing SHALL answer last-read of a branch with the newest landing that the
+host read from the remote, by the landing's own copy or git's own, whichever
+holds the other, asking the remote nothing. It SHALL say when timber read it,
+or, where git's copy alone holds it, when its commit is from. It SHALL be
+absent where neither copy holds the branch, and refused where neither holds the
+other. Where the remote does not answer, landed SHALL answer yes for a revision
+that git's copy holds.
+
+#### Scenario: One landing in both copies
+
+- **WHEN** timber's copy and git's name one landing, and last-read is asked
+- **THEN** it answers that landing, at the time that timber read it
+
+#### Scenario: A commit of the clone's own
+
+- **WHEN** the clone's own branch holds a commit that neither copy holds, and last-read is asked
+- **THEN** it answers the newest landing of the copies, and not that commit
+
 ### Requirement: The cache is kept only by landings read from their source
 
 The landing MAY answer newest and verdicts-of from its copy as last

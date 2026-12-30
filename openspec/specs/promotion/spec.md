@@ -64,6 +64,11 @@ each apply judges the move again.
 - **WHEN** the landing's remote does not answer, and `timber promote` asks a move or records a signed one
 - **THEN** it goes on, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
 
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber promote` runs
+- **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
+
 ### Requirement: The promotion claim records the move
 
 The promotion claim SHALL be about the index of the version moved to,

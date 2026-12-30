@@ -29,14 +29,14 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    printable, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, Read, Revision, Seam,
-    SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
+    printable, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, ProvenAt, Read,
+    Refusal, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::after::follow_at;
 use crate::cause::Visibility;
 use crate::follow::follow_once;
-use crate::named::from_the_source;
+use crate::named::as_last_fetched;
 use crate::{
     answer_json, declared, publish, recorded, After, Ask, FollowAsk, FollowPublish, Follows,
     History, Landed, Publish, PublishFollowed, Published, Refusing, BOUND,
@@ -159,7 +159,7 @@ impl Serialize for Released {
 
 /// The words of an act that needs a branch's newest landing, where that landing
 /// can't be known.
-struct Stops {
+pub struct Stops {
     /// What is not done until the landing's remote answers.
     nothing: &'static str,
     /// The act to start again.
@@ -171,16 +171,16 @@ const PUBLISH: Stops = Stops {
     again: "the publish",
 };
 
-const TO_APPLY: Stops = Stops {
+pub const APPLY: Stops = Stops {
     nothing: "nothing is applied",
-    again: APPLY,
+    again: "the apply",
 };
 
-/// An apply, as the act to start again.
-pub const APPLY: &str = "the apply";
-
-/// A move of a channel, as the act to start again.
-pub const MOVE: &str = "the move";
+/// A move of a channel.
+pub const MOVE: Stops = Stops {
+    nothing: "nothing is moved",
+    again: "the move",
+};
 
 /// The revision that a refusal of an act names: the one that its policy was
 /// read at, and where that could not be read, the checkout's own head.
@@ -200,19 +200,25 @@ pub(crate) fn judged_at(
 /// where it answers as last fetched, since a newer one may have landed.
 fn newest(landing: &dyn Landing, branch: &Branch, stops: &Stops) -> SeamResult<Revision> {
     let answer = landing.newest()?;
-    let what = || newest_of(branch);
-    from_the_source(&answer.read, what).map_err(|not| match not {
-        SeamError::Unreadable(mut unread) => {
-            unread.what.push_str(&format!(
-                ": a newer one may have landed, whose policy is not known here, so {} until the \
-                 landing's remote answers",
-                stops.nothing
-            ));
-            SeamError::Unreadable(unread)
-        }
-        other => other,
-    })?;
+    if let Read::Kept { at, said } = &answer.read {
+        return Err(not_known((*at, said), branch, stops));
+    }
     landed_last(answer, branch)
+}
+
+/// The answer of an act that stops where the landing answers from its copy,
+/// fetched at `at`, for `said`, the remote's words: a newer one may have
+/// landed.
+fn not_known((at, said): (u64, &str), branch: &Branch, stops: &Stops) -> SeamError {
+    let mut not = as_last_fetched(&newest_of(branch), at, said);
+    if let SeamError::Unreadable(unread) = &mut not {
+        unread.what.push_str(&format!(
+            ": a newer one may have landed, whose policy is not known here, so {} until the \
+             landing's remote answers",
+            stops.nothing
+        ));
+    }
+    not
 }
 
 fn newest_of(branch: &Branch) -> String {
@@ -230,21 +236,20 @@ fn landed_last(answer: Newest, branch: &Branch) -> SeamResult<Revision> {
 }
 
 /// A policy read while the landing's remote does not answer: the landed
-/// revision that it is from, when that was last read from the remote, in
-/// seconds since the Unix epoch, and the remote's own words. A newer one may
-/// have merged since.
+/// revision that it is from, the moment that proves how new that is, and the
+/// remote's own words. A newer one may have merged since.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AsOf {
     pub revision: Revision,
-    pub at: u64,
+    pub when: ProvenAt,
     pub said: String,
 }
 
 impl AsOf {
-    /// The two lines that say so, `read` the time as the reader is shown one:
+    /// The two lines that say so, `shown` a moment as the reader is shown one:
     /// the remote's words, on their one line, and where the policy and the
     /// roots that the repository was published under are from.
-    pub fn lines(&self, read: &str) -> [String; 2] {
+    pub fn lines(&self, shown: impl Fn(u64) -> String) -> [String; 2] {
         let said: Vec<String> = self
             .said
             .lines()
@@ -256,8 +261,12 @@ impl AsOf {
             true => "the landing's remote does not answer".into(),
             false => said.join(" "),
         };
+        let when = match self.when {
+            ProvenAt::Read(at) => format!("read {}", shown(at)),
+            ProvenAt::Merged(at) => format!("merged {}", shown(at)),
+        };
         let policy = format!(
-            "The policy and its roots are from {}, read {read}. A newer one may have merged.",
+            "The policy and its roots are from {}, {when}. A newer one may have merged.",
             self.revision
         );
         [said, policy]
@@ -265,61 +274,55 @@ impl AsOf {
 }
 
 /// The newest landing of a branch that is known here, and, where the landing's
-/// remote does not answer, as of when.
+/// remote does not answer, as of when. Without that the landing was read from
+/// its source.
 #[derive(Clone, Debug)]
 pub struct NewestKnown {
     pub landed: Landed,
     pub as_of: Option<AsOf>,
 }
 
+/// The landing's remote not answering: its own words, and the answer of an act
+/// that does not go on without it.
+struct Away {
+    said: String,
+    not: SeamError,
+}
+
 /// The newest landing of `branch` as [`newest_landed`] reads it, but where the
-/// landing answers as last fetched, the newest that it answered then, or the
-/// checkout's own landed head where that holds it, with when and the remote's
-/// words: for an act that goes on and says so. `again` names the act in a
-/// refusal, as the one to start again.
+/// landing's remote does not answer, the newest that this host has read from it
+/// ([`Landing::last_read`]), with its moment and the remote's words: for an act
+/// that goes on and says so. The checkout's own branch is then not read, since
+/// it can hold a commit that never landed. `stops` names the act in a refusal.
 pub fn newest_known(
     seams: &Seams,
     history: &History,
     branch: &Branch,
-    again: &'static str,
+    stops: &Stops,
 ) -> SeamResult<NewestKnown> {
+    let away = match newest_asked(seams, history, branch, stops)? {
+        Ok(landed) => {
+            return Ok(NewestKnown {
+                landed,
+                as_of: None,
+            })
+        }
+        Err(away) => away,
+    };
     let landing = seams.landing.as_ref();
-    let head = history.head(branch)?;
-    let own = Landed::check(landing, branch, &head)?;
-    let answer = landing.newest()?;
-    let read = answer.read.clone();
-    let newest = landed_last(answer, branch)?;
-    let landed = match &read {
-        Read::Kept { .. } if history.reaches(&head, &newest)? => own,
-        _ => newer(landing, history, (own, newest), again)?,
+    let last = match landing.last_read(branch) {
+        Ok(last) => last,
+        Err(SeamError::Absent(_)) => return Err(away.not),
+        Err(not) => return Err(not),
     };
-    let as_of = match read {
-        Read::Source => None,
-        Read::Kept { at, said } => Some(AsOf {
-            revision: landed.revision().clone(),
-            at,
-            said,
+    Ok(NewestKnown {
+        landed: Landed::check(landing, branch, &last.revision)?,
+        as_of: Some(AsOf {
+            revision: last.revision,
+            when: last.when,
+            said: away.said,
         }),
-    };
-    Ok(NewestKnown { landed, as_of })
-}
-
-/// `newest`, landed and brought into the checkout, which must hold the
-/// checkout's own landed head, `own`.
-fn newer(
-    landing: &dyn Landing,
-    history: &History,
-    (own, newest): (Landed, Revision),
-    again: &'static str,
-) -> SeamResult<Landed> {
-    if *own.revision() == newest {
-        return Ok(own);
-    }
-    let landed = Landed::check(landing, own.branch(), &newest)?;
-    if history.reaches(&newest, own.revision())? {
-        return Ok(landed);
-    }
-    Err(not_held(own.branch(), own.revision(), &newest, again))
+    })
 }
 
 /// The newest landing of `branch`, as an apply reads it: asked of the landing's
@@ -327,17 +330,81 @@ fn newer(
 /// landed, and brought into the checkout where it is not held yet. The
 /// checkout's own head must have landed too, and the newest landing hold it.
 ///
-/// Unreadable in the landing's words where it answers as last fetched, and
+/// Unreadable in the landing's words where its remote does not answer, and
 /// refused where the newest landing lacks the checkout's own, since which policy
 /// is the newest is then not known
 /// (the-policy-is-read-from-a-landed-revision).
 pub fn newest_landed(seams: &Seams, history: &History, branch: &Branch) -> SeamResult<Landed> {
+    newest_asked(seams, history, branch, &APPLY)?.map_err(|away| away.not)
+}
+
+/// [`newest_landed`] for the act that `stops` names, the remote not answering
+/// apart from every other answer.
+fn newest_asked(
+    seams: &Seams,
+    history: &History,
+    branch: &Branch,
+    stops: &Stops,
+) -> SeamResult<Result<Landed, Away>> {
     let landing = seams.landing.as_ref();
     // Read before the landing is asked, so the newest landing holds it.
-    let head = history.head(branch)?;
-    let own = Landed::check(landing, branch, &head)?;
-    let newest = newest(landing, branch, &TO_APPLY)?;
-    newer(landing, history, (own, newest), APPLY)
+    let head = history.head(branch);
+    let answer = match landing.newest() {
+        Ok(answer) => answer,
+        Err(SeamError::Unreadable(unread)) => {
+            return Ok(Err(Away {
+                said: unread.said.clone().unwrap_or_default(),
+                not: SeamError::Unreadable(unread),
+            }))
+        }
+        Err(not) => return Err(not),
+    };
+    if let Read::Kept { at, said } = answer.read {
+        return Ok(Err(Away {
+            not: not_known((at, &said), branch, stops),
+            said,
+        }));
+    }
+    let head = head?;
+    let newest = landed_last(answer, branch)?;
+    let landed = match landed_now(landing, branch, &newest, stops)? {
+        Ok(landed) => landed,
+        Err(away) => return Ok(Err(away)),
+    };
+    if head != newest {
+        if let Err(away) = landed_now(landing, branch, &head, stops)? {
+            return Ok(Err(away));
+        }
+        if !history.reaches(&newest, &head)? {
+            return Err(not_held(branch, &head, &newest, stops.again));
+        }
+    }
+    Ok(Ok(landed))
+}
+
+/// `revision` as landed on `branch`, the remote going away meanwhile apart from
+/// every other answer.
+fn landed_now(
+    landing: &dyn Landing,
+    branch: &Branch,
+    revision: &Revision,
+    stops: &Stops,
+) -> SeamResult<Result<Landed, Away>> {
+    match Landed::check(landing, branch, revision) {
+        Ok(landed) => Ok(Ok(landed)),
+        Err(SeamError::Refused(Refusal {
+            why: Why::NotLandedAsFetched { fetched, .. },
+            said,
+            ..
+        })) => {
+            let said = said.unwrap_or_default();
+            Ok(Err(Away {
+                not: not_known((fetched, &said), branch, stops),
+                said,
+            }))
+        }
+        Err(not) => Err(not),
+    }
 }
 
 /// The newest landing of `ask`'s branch published, and then the policy's

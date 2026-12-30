@@ -238,10 +238,10 @@ use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
-    IsLanded, LandedResults, Landing, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed, Put,
-    RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult,
-    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
-    Upstream, Verdicts, Version, Why,
+    IsLanded, LandedResults, Landing, LastRead, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed,
+    Put, RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams,
+    SignedResult, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools,
+    Untold, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -914,6 +914,10 @@ impl Landing for InJob {
         self.0.newest()
     }
 
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        self.0.last_read(branch)
+    }
+
     fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
         self.0.naming_since(branch, since)
     }
@@ -976,6 +980,10 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
     fn newest(&self) -> SeamResult<Newest> {
+        Err(NoLanding::absent())
+    }
+
+    fn last_read(&self, _: &Branch) -> SeamResult<LastRead> {
         Err(NoLanding::absent())
     }
 

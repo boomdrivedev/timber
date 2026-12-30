@@ -120,7 +120,7 @@ fn at_head(
     history: &History,
     branch: &Branch,
 ) -> Option<(Revision, ReleaseBinding)> {
-    let landed = newest_known(&binding.seams, history, branch, APPLY)
+    let landed = newest_known(&binding.seams, history, branch, &APPLY)
         .ok()?
         .landed;
     let release = binding.seams.policy.release(landed.revision()).ok()?;

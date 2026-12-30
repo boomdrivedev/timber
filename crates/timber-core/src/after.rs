@@ -452,7 +452,7 @@ fn each_channel<S: Serializer>(
 /// channel ([`recorded`];
 /// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
-    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
     follow_at(seams, history, ask, newest.map(|known| known.landed))
 }
 

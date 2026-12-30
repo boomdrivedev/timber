@@ -255,6 +255,76 @@ fn bare_clone_whose_remote_does_not_answer_applies_by_a_typed_yes_alone() {
     assert_eq!(host.runs(), index);
 }
 
+/// A clone that a person works in, at the remote's `main`, a landing made
+/// since timber last read it, and a commit of their own that never landed.
+fn pulled(host: &Host) -> (Repo, String) {
+    let clone = host.scratch.clone_as("person");
+    reached_by_ssh(&clone.path, &host.scratch.remote, ADDRESS, "studio");
+    let (code, json) = answered(command(
+        &host.scratch.path(),
+        &clone.path,
+        &["publish", "--json"],
+    ));
+    assert_eq!(code, Some(0), "{json}");
+    host.scratch.repo.write("notes.txt", "a note");
+    let landed = host.land("chore: a note");
+    clone.git(&["pull", "-q", "origin", "main"]);
+    clone.write("own.txt", "own");
+    clone.commit("feat: never landed");
+    (clone, landed)
+}
+
+/// `args` typed at a terminal in `clone`.
+fn at_a_terminal(host: &Host, clone: &Repo, args: &[&str]) -> Terminal {
+    let mut command = command(&host.scratch.path(), &clone.path, args);
+    command.env_remove("GITHUB_ACTIONS");
+    Terminal::run(command)
+}
+
+#[test]
+fn clone_whose_remote_goes_away_after_a_pull_applies_by_the_pulled_landing() {
+    let host = computer();
+    let (clone, landed) = pulled(&host);
+    let remote = &host.scratch.remote;
+    fs::rename(remote, remote.with_extension("away")).unwrap();
+
+    let (code, shown) = at_a_terminal(&host, &clone, &["apply", "production", "--yes"]).ended();
+    assert_eq!(code, Some(3), "{shown}");
+    let mut terminal = at_a_terminal(&host, &clone, &["apply", "production"]);
+    terminal.waits_for("live? [y/N]");
+    let policy = format!("The policy and its roots are from {landed}, merged ");
+    let asked = terminal.shown();
+    assert!(asked.contains(&policy), "{asked}");
+    terminal.types("y");
+    let (code, shown) = terminal.ended();
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!host.runs().is_empty(), "{shown}");
+}
+
+/// The clone has the version's tag, whose commit no copy of the remote's `main`
+/// holds: whether it landed is not known, so nobody is asked.
+#[test]
+fn bare_clone_whose_copy_lacks_the_versions_commit_is_refused_with_the_remote_away() {
+    let host = computer();
+    let first = Runner::of(&host, "first");
+    first.publishes();
+    host.scratch.repo.write("web/more.txt", "more");
+    let landed = host.land("feat: the site grows");
+    assert_eq!(Runner::of(&host, "second").publishes().0, "0.2.0");
+    first.clone.git(&["fetch", "-q", "origin", "tag", "v0.2.0"]);
+    let remote = &host.scratch.remote;
+    fs::rename(remote, remote.with_extension("away")).unwrap();
+
+    let mut command = first.command(&["apply", "production"]);
+    command.env_remove("GITHUB_ACTIONS");
+    let (code, shown) = Terminal::run(command).ended();
+    assert_eq!(code, Some(1), "{shown}");
+    let words = format!("main had not landed {landed} as last fetched");
+    assert!(shown.contains(&words), "{shown}");
+    assert!(!shown.contains("[y/N]"), "{shown}");
+    assert!(!host.folder.exists(), "{shown}");
+}
+
 // Requirement: A move is judged by the newest landing that is known
 
 /// Another clone's landing makes `beta` manual and adds `preview`, which lists

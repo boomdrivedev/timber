@@ -102,9 +102,9 @@ pub(super) fn newest(
     branch: &Branch,
     said: &mut Vec<String>,
 ) -> SeamResult<Landed> {
-    let known = newest_known(&binding.seams, history, branch, MOVE)?;
+    let known = newest_known(&binding.seams, history, branch, &MOVE)?;
     if let Some(as_of) = &known.as_of {
-        said.extend(as_of.lines(&render::utc(as_of.at)));
+        said.extend(as_of.lines(render::utc));
     }
     Ok(known.landed)
 }

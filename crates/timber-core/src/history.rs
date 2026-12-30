@@ -24,8 +24,8 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, ComponentName, Mark, PushedRef, Read, RepositoryName, Revision, SeamError, SeamResult,
-    SharedHistory, Source, TreeMerge, Why,
+    Branch, ComponentName, Mark, PushedRef, Read, RepositoryName, Revision, Seam, SeamError,
+    SeamResult, SharedHistory, Source, TreeMerge, Why, BOUND,
 };
 
 use crate::{GitCommand, Landed};
@@ -480,20 +480,28 @@ impl History {
     /// from the landed revision; none where no history that is read holds it.
     /// Where the landed revision was read as last fetched, the remote does not
     /// answer, and the local tag is the answer where there is one, since a tag
-    /// names one revision for good. A tag that the local history lacks is read
-    /// as [`History::tags`] reads it.
+    /// names one revision for good: one whose revision that landing does not
+    /// hold is refused as not landed as last fetched. A tag that the local
+    /// history lacks is read as [`History::tags`] reads it.
     pub(crate) fn tagged(
         &self,
         landed: &Landed,
         prefix: &str,
         name: &str,
     ) -> SeamResult<Option<Revision>> {
-        if matches!(landed.read(), Read::Kept { .. }) {
-            if let Some(at) = self.tag_at(name)? {
-                if self.reaches(landed.revision(), &at)? {
-                    return Ok(Some(at));
-                }
+        if let (Read::Kept { at, said }, Some(revision)) = (landed.read(), self.tag_at(name)?) {
+            if self.reaches(landed.revision(), &revision)? {
+                return Ok(Some(revision));
             }
+            return Err(SeamError::refused(
+                &Source::new(Seam::Landing, BOUND),
+                Why::NotLandedAsFetched {
+                    branch: landed.branch().clone(),
+                    revision,
+                    fetched: *at,
+                },
+                Some(said.clone()),
+            ));
         }
         let tags = self.tags(landed, prefix)?;
         let tag = tags.into_iter().find(|tag| tag.name == name);

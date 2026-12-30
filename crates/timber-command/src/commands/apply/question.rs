@@ -133,7 +133,7 @@ pub(super) fn lines(shown: &ApplyShown, zone: &TimeZone, now: u64) -> String {
         }
     }
     if let Some(as_of) = &shown.as_of {
-        lines.extend(as_of.lines(&moment(as_of.at, zone, now)));
+        lines.extend(as_of.lines(|at| moment(at, zone, now)));
     }
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
@@ -166,7 +166,7 @@ mod tests {
     use timber_core::release::AsOf;
     use timber_core::{BuiltBy, ChangedLine};
     use timber_seams::{
-        ComponentName, InstallationName, Revision, Seam, SeamError, SignerId, Source,
+        ComponentName, InstallationName, ProvenAt, Revision, Seam, SeamError, SignerId, Source,
     };
 
     use super::*;
@@ -232,7 +232,7 @@ mod tests {
         let mut shown = shown(over("0.4.0"), PolicyShown::Changed(vec![]));
         shown.as_of = Some(AsOf {
             revision: Revision::new("4e1f0a2c"),
-            at: BUILT,
+            when: ProvenAt::Read(BUILT),
             said: "ssh: no route to host\nfatal: \u{1b}[2Kno repository\n".into(),
         });
         insta::assert_snapshot!(seen(&shown), @r"
@@ -242,6 +242,21 @@ mod tests {
         ssh: no route to host fatal: \u{1b}[2Kno repository
         The policy and its roots are from 4e1f0a2c, read 27 December 10:41 PM. A newer one may have merged.
         ");
+    }
+
+    /// git keeps no moment of its read, so the line says the commit's.
+    #[test]
+    fn a_policy_that_git_alone_read_is_said_with_the_time_it_merged() {
+        let mut shown = shown(over("0.4.0"), PolicyShown::Changed(vec![]));
+        shown.as_of = Some(AsOf {
+            revision: Revision::new("4e1f0a2c"),
+            when: ProvenAt::Merged(BUILT),
+            said: "no route to host".into(),
+        });
+        let seen = seen(&shown);
+        let line = "The policy and its roots are from 4e1f0a2c, merged 27 December 10:41 PM. A \
+                    newer one may have merged.\n";
+        assert!(seen.ends_with(line), "{seen}");
     }
 
     #[test]

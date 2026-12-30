@@ -103,7 +103,7 @@ impl Yes {
         branch: &Branch,
     ) -> SeamResult<NewestKnown> {
         match self {
-            Yes::Typed => newest_known(seams, history, branch, APPLY),
+            Yes::Typed => newest_known(seams, history, branch, &APPLY),
             Yes::Given => newest_landed(seams, history, branch).map(|landed| NewestKnown {
                 landed,
                 as_of: None,

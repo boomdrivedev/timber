@@ -67,6 +67,30 @@ No JSON SHALL hold it, since `--json` asks nobody.
 - **WHEN** the remote answers before the question, and no longer answers after the yes
 - **THEN** the person is asked again, with both lines, before anything is put live
 
+### Requirement: The newest landing last read is one that the remote gave
+
+The newest landing last read SHALL be the one of timber's copy of the remote's
+branch or of git's `refs/remotes/<remote>/<branch>`, whichever holds the other,
+and never the clone's own branch. Where neither holds the other, or the
+version's commit is in neither, the act SHALL be refused. The line SHALL say
+`read <time>` of timber's copy of that branch, and `merged <time>`, the
+commit's, where git's alone holds the landing.
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's copy lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber apply` runs at a terminal
+- **THEN** the person is asked over the policy at the pulled landing, `merged` at its commit's time
+
+#### Scenario: Copies that part
+
+- **WHEN** the remote is away, and neither timber's copy nor git's holds the other's commit
+- **THEN** the apply is refused naming both, and the person is asked nothing
+
+#### Scenario: A version that neither copy holds
+
+- **WHEN** the remote is away, and the clone has the tag of a version whose commit neither copy holds
+- **THEN** the apply is refused as not landed as last fetched, and the person is asked nothing
+
 ### Requirement: An apply by the policy as last read reads no chain so
 
 An apply that a person answers while the remote is away SHALL still be

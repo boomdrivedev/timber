@@ -13,8 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::json;
 use timber_seams::{
     canonical, AskState, AskedCheck, AsksAnswered, Branch, Check, Digest, IsLanded, LandedResult,
-    LandedResults, Landing, Newest, NewestLanding, NoAsk, Read, RecentLanding, Revision, Seam,
-    SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord, Verdict, Verdicts, Why,
+    LandedResults, Landing, LastRead, Newest, NewestLanding, NoAsk, ProvenAt, Read, RecentLanding,
+    Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadLine, UnreadRecord, Verdict,
+    Verdicts, Why,
 };
 
 use crate::{Fake, NOW};
@@ -25,6 +26,7 @@ pub enum LandingOp {
     Landed,
     VerdictsOf,
     Newest,
+    LastRead,
     NamingSince,
     ResultsOf,
     ReadResult,
@@ -79,7 +81,8 @@ impl Held {
 }
 
 /// What the landing holds; its copy, what it held when it last answered
-/// and when, by the fakes' clock, [`NOW`]; the words it answers with
+/// and when, by the fakes' clock, [`NOW`]; the head of each branch that git
+/// last read by itself, and the date of its commit; the words it answers with
 /// once unreachable; the operation whose next answer from the remote
 /// is the last, with the words it is unreachable with from then on; what
 /// each landing says of its signed results, which is in the commit and so
@@ -93,6 +96,7 @@ impl Held {
 pub struct LandingState {
     held: Held,
     copy: Option<(Held, u64)>,
+    by_git: BTreeMap<Branch, (Revision, u64)>,
     unreachable: Option<String>,
     unreachable_after: Option<(LandingOp, String)>,
     results: BTreeMap<Revision, LandedResults>,
@@ -134,6 +138,60 @@ impl LandingState {
                 },
             )),
             (Some(words), None) => Err(SeamError::unreadable(source, what, Some(words.clone()))),
+        }
+    }
+
+    /// Whether `branch` landed `revision` at git's own copy of it, whose date
+    /// is then the answer, the judging revision beside it.
+    fn landed_by_git(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+    ) -> Option<(u64, Option<Revision>)> {
+        let (head, at) = self.by_git.get(branch)?;
+        let landed = self.held.landed.get(branch)?;
+        let to = landed.iter().position(|(r, _)| r == head)?;
+        let found = landed[..=to].iter().find(|(r, _)| r == revision)?;
+        Some((*at, found.1.clone()))
+    }
+
+    /// The newer of the copy's newest landing of `branch` and git's own, by the
+    /// order landed; a head of git's that never landed holds no other.
+    fn last_read(&self, branch: &Branch, source: &Source) -> SeamResult<LastRead> {
+        let copied = self.copy.as_ref().and_then(|(copy, at)| {
+            let (revision, _) = copy.landed.get(branch)?.last()?;
+            Some(LastRead {
+                revision: revision.clone(),
+                when: ProvenAt::Read(*at),
+            })
+        });
+        let by_git = self.by_git.get(branch).map(|(revision, at)| LastRead {
+            revision: revision.clone(),
+            when: ProvenAt::Merged(*at),
+        });
+        let (copied, by_git) = match (copied, by_git) {
+            (Some(copied), Some(by_git)) => (copied, by_git),
+            (Some(one), None) | (None, Some(one)) => return Ok(one),
+            (None, None) => {
+                let what = format!("branch {branch} as last read");
+                return Err(SeamError::absent(source, what));
+            }
+        };
+        let place = |of: &LastRead| {
+            let landed = self.held.landed.get(branch).into_iter().flatten();
+            landed.map(|(r, _)| r).position(|r| *r == of.revision)
+        };
+        match (place(&copied), place(&by_git)) {
+            (Some(copy), Some(git)) if git > copy => Ok(by_git),
+            (Some(_), Some(_)) => Ok(copied),
+            _ => Err(SeamError::refused(
+                source,
+                Why::Said,
+                Some(format!(
+                    "{} and {}: neither holds the other",
+                    copied.revision, by_git.revision
+                )),
+            )),
         }
     }
 
@@ -330,6 +388,14 @@ impl FakeLanding {
         self.state().refuses = Some((because, said.map(Into::into)));
     }
 
+    /// git read `branch` from the remote by itself, as a pull does, at
+    /// `revision`, whose commit is dated `at`; the landing's copy stays as it
+    /// is.
+    pub fn read_by_git(&self, branch: &Branch, revision: &Revision, at: u64) {
+        let read = (revision.clone(), at);
+        self.state().by_git.insert(branch.clone(), read);
+    }
+
     /// The landing's remote no longer answers, for `words`, its own:
     /// every read is answered from what the landing held when it
     /// last answered, [`Read::Kept`] with the time of that answer and the
@@ -360,9 +426,23 @@ impl Landing for FakeLanding {
         let given = json!({ "branch": branch, "revision": revision });
         let what = format!("branch {branch}");
         self.ask(LandingOp::Landed, given, what.clone(), |s, source| {
-            let (landed, read) = s.read(LandingOp::Landed, source, what, |h| {
+            let answer = s.read(LandingOp::Landed, source, what, |h| {
                 h.landed(branch, revision)
-            })?;
+            });
+            let said = match &answer {
+                Ok((None, Read::Kept { said, .. })) => Some(said.clone()),
+                Err(_) => s.unreachable.clone(),
+                Ok(_) => None,
+            };
+            let by_git = said.zip(s.landed_by_git(branch, revision));
+            if let Some((said, (at, judging))) = by_git {
+                return Ok(IsLanded {
+                    landed: true,
+                    judging,
+                    read: Read::Kept { at, said },
+                });
+            }
+            let (landed, read) = answer?;
             Ok(IsLanded {
                 landed: landed.is_some(),
                 judging: landed.flatten(),
@@ -398,6 +478,14 @@ impl Landing for FakeLanding {
         self.ask(LandingOp::Newest, json!({}), what.clone(), |s, source| {
             let (landings, read) = s.read(LandingOp::Newest, source, what, Held::newest)?;
             Ok(Newest { landings, read })
+        })
+    }
+
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        let given = json!({ "branch": branch });
+        let what = format!("branch {branch} as last read");
+        self.ask(LandingOp::LastRead, given, what, |s, source| {
+            s.last_read(branch, source)
         })
     }
 

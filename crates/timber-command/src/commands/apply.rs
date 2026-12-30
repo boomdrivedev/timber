@@ -153,7 +153,7 @@ fn run_before(
             Err(not) => Err(not),
         },
     };
-    let said = as_of.map(|as_of| as_of.lines(&render::utc(as_of.at)).to_vec());
+    let said = as_of.map(|as_of| as_of.lines(render::utc).to_vec());
     let warnings = [said.unwrap_or_default(), render::warnings_of(binding)].concat();
     let _ = if args.json {
         json(out, &answer, args.start.as_deref(), drive, &warnings)

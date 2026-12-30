@@ -54,6 +54,11 @@ the move again.
 - **WHEN** the landing's remote does not answer, and `timber follow` runs, with a version or with none
 - **THEN** it goes on by the newest policy that the clone read, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
 
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber follow` runs
+- **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
+
 ### Requirement: The channels that follow each publish come from the policy seam
 
 The policy's move on a publish SHALL read, at the governed branch's
