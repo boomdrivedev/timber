@@ -844,7 +844,7 @@ among it, value for value (57).
 ### Requirement: Apply converges one installation
 
 `timber apply <installation>` SHALL ask the core's apply for that
-installation at the governed branch's landed head, taking `--branch` as
+installation by the policy that governs it, taking `--branch` as
 promote does and `--component <name>` where the repository declares
 components, and SHALL render the core's answer and nothing of its own,
 with `--json` printing it in its machine-readable form (56, 57, rule

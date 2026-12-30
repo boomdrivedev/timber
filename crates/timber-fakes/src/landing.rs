@@ -27,6 +27,7 @@ pub enum LandingOp {
     VerdictsOf,
     Newest,
     LastRead,
+    DefaultBranch,
     NamingSince,
     ResultsOf,
     ReadResult,
@@ -93,7 +94,8 @@ impl Held {
 /// cannot be read; those that a branch or a tag reaches though their own branch
 /// is deleted, and what the clone lacks where it is not whole; where it says
 /// each check asked for stands, and when it says that each runs; and why it
-/// refuses every ask, with its words, where it does.
+/// refuses every ask, with its words, where it does; and the default branch,
+/// `main` where a test names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -112,6 +114,7 @@ pub struct LandingState {
     asks: BTreeMap<Check, AskState>,
     runs: BTreeMap<Check, Runs>,
     refuses: Option<(NoAsk, Option<String>)>,
+    default: Option<Branch>,
 }
 
 impl LandingState {
@@ -285,6 +288,12 @@ impl FakeLanding {
             .entry(branch.clone())
             .or_default()
             .push((revision.clone(), judging));
+    }
+
+    /// The repository's default branch is `branch`, and `main` where a test
+    /// says nothing of it.
+    pub fn defaults_to(&self, branch: &Branch) {
+        self.state().default = Some(branch.clone());
     }
 
     /// `branch` deleted from the repository: the landing forgets what it
@@ -507,6 +516,13 @@ impl Landing for FakeLanding {
         let what = format!("branch {branch} as last read");
         self.ask(LandingOp::LastRead, given, what, |s, source| {
             s.last_read(branch, source)
+        })
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        let what = "the default branch";
+        self.ask(LandingOp::DefaultBranch, json!({}), what, |s, _| {
+            Ok(s.default.clone().unwrap_or_else(|| Branch::new("main")))
         })
     }
 

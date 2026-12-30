@@ -17,7 +17,7 @@ use timber_seams::{
 
 use crate::actions::{credentials_of, Credentials};
 use crate::place::{address_of, joined_name, one_of_each_joined_name};
-use crate::{declared, History, Landed, Targets};
+use crate::{declared, Governed, History, Landed, Targets};
 
 /// What the setup is asked: the branch whose landed head holds the policy
 /// it reads.
@@ -57,7 +57,9 @@ pub struct SetupInstallations {
 /// Every installation of the policy at `ask.branch`'s head, asked in the
 /// order the workflow is: the head, once the landing says the branch landed
 /// it, refused naming the branch and the revision before the policy is
-/// asked where it has not; the installations; the components declared;
+/// asked where it has not; that the branch is the default one, whose policy
+/// alone names each installation, refused for another ([`Governed`]); the
+/// installations; the components declared;
 /// where the keys are; the tools told of each deploy; and the credentials
 /// each installation's target answers. A refused, unreadable or absent
 /// answer of the landing or the policy is the answer, and nothing after it
@@ -67,6 +69,7 @@ pub struct SetupInstallations {
 pub fn setup(seams: &Seams, history: &History, ask: &SetupAsk) -> SeamResult<SetupInstallations> {
     let head = history.head(&ask.branch)?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    Governed::of(seams, &ask.branch)?.every_installation()?;
     let mut installations = seams.policy.installations(landed.revision())?;
     declared(seams.policy.as_ref(), &landed)?;
     installations

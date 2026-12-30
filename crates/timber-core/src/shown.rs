@@ -17,7 +17,9 @@ use crate::check::{self, Gathered, Subject};
 use crate::names;
 use crate::promotion::{head_move, held};
 use crate::release::{newest_known, newest_landed, AsOf, NewestKnown, APPLY};
-use crate::{is_of_notes, newest, reporters, tell, History, Landed, Newest, Provenance, LOCAL};
+use crate::{
+    is_of_notes, newest, reporters, tell, Governed, History, Landed, Newest, Provenance, LOCAL,
+};
 
 /// One apply as a person is shown it before it is made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,6 +122,8 @@ pub(crate) struct Agreed {
     /// The claim of the move at the channel's head.
     head: Digest,
     policy: PolicyDigests,
+    /// The default branch's, where the branch is another.
+    placed_by: Option<PolicyDigests>,
     /// The newest report that counts.
     reported: Option<Digest>,
 }
@@ -130,6 +134,8 @@ pub(crate) struct Checked<'a, 'g> {
     pub(crate) history: &'a History,
     pub(crate) branch: &'a Branch,
     pub(crate) at_head: &'a Landed,
+    /// What the branch may reach, and where that is placed.
+    pub(crate) governed: &'a Governed,
     /// As of when the policy there is known, where the remote does not answer.
     pub(crate) as_of: Option<&'a AsOf>,
     pub(crate) yes: Yes,
@@ -158,7 +164,10 @@ impl Checked<'_, '_> {
             ),
             None => {
                 let policy = self.seams.policy.as_ref();
-                let tables = policy.written_for(head, self.channel, self.installation)?;
+                let (at_head, installation) = (self.at_head, self.installation);
+                let tables =
+                    self.governed
+                        .written_for(policy, at_head, self.channel, installation)?;
                 let before = match self.runs {
                     true => RunsBefore::Unreported,
                     false => RunsBefore::Nothing,
@@ -181,6 +190,7 @@ impl Checked<'_, '_> {
             },
             head: self.head.clone(),
             policy: self.seams.policy.signed_over(head)?.digests(),
+            placed_by: self.governed.placed_by(self.seams.policy.as_ref())?,
             reported: newest.map(|newest| newest.claim),
         })
     }
@@ -195,7 +205,10 @@ impl Checked<'_, '_> {
             let told = |shown: &&AsOf| now.newer.is_none() || shown.newer == now.newer;
             self.as_of.filter(told).is_some()
         });
-        if !told || known.landed.revision() != self.at_head.revision() {
+        if !told
+            || known.landed.revision() != self.at_head.revision()
+            || self.governed.moved(self.seams)?
+        {
             return Ok(true);
         }
         let chain = held(self.seams.drive_store.as_ref(), self.channel)?;

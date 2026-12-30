@@ -33,7 +33,8 @@ use timber_seams::{
 use crate::counted::{self, Counted};
 use crate::landed::Judging;
 use crate::{
-    answer_json, as_of, policy_at, policy_channels_at, At, History, Landed, Names, SignerEntries,
+    answer_json, as_of, policy_at, policy_channels_at, At, Governed, History, Landed, Names,
+    SignerEntries,
 };
 
 /// What the policy in force is asked: the branch whose landed head holds
@@ -162,7 +163,8 @@ fn the_binding<S: Serializer>(
 /// a-channel-is-its-component-and-its-name). Acceptance is asked at the
 /// head's judging revision ([`accepted`]). A layout, the
 /// keeping time of cache entries, the trust domains pinned, the channels
-/// with the givens held off, and each channel's policy are each asked of
+/// with the givens held off, of another branch than the default one its own
+/// alone ([`Governed`]), and each channel's policy are each asked of
 /// the policy seam at the landed revision and answered as it answers
 /// them; each channel's counted policy is worked out from them and the
 /// drive store's signed policies, read once and as last read where the
@@ -172,10 +174,12 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
     let policy = seams.policy.as_ref();
     let signed = counted::signed_policies(seams);
+    let governed = Governed::of(seams, &ask.branch)?;
     let channels = policy_channels_at(policy, &landed).map(|answer| ChannelsInForce {
         in_force: answer
             .in_force
             .into_iter()
+            .filter(|channel| governed.governs(&channel.channel))
             .map(|channel| {
                 let required =
                     policy_at(policy, &landed, &Audience::Channel(channel.channel.clone()));
@@ -196,7 +200,11 @@ pub fn in_force(seams: &Seams, history: &History, ask: &InForceAsk) -> SeamResul
                 }
             })
             .collect(),
-        held: answer.held,
+        held: answer
+            .held
+            .into_iter()
+            .filter(|held| governed.governs(&held.channel.channel))
+            .collect(),
     });
     let judging = landed.judging();
     let (acceptance, unknown_keys) = match accepted(policy, &landed, &judging) {

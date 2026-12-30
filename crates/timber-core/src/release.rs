@@ -352,6 +352,40 @@ pub fn newest_landed(seams: &Seams, history: &History, branch: &Branch) -> SeamR
     newest_asked(seams, history, branch, &APPLY)?.map_err(|away| away.not)
 }
 
+/// The newest landing of `branch`, another than the one that an act goes by,
+/// `stops` naming the act; as last read where the landing's remote does not
+/// answer and `as_read` has the act go on so. The checkout need not hold the
+/// branch.
+pub(crate) fn newest_elsewhere(
+    landing: &dyn Landing,
+    branch: &Branch,
+    stops: &Stops,
+    as_read: bool,
+) -> SeamResult<Landed> {
+    let not = match landing.newest() {
+        Ok(answer) => match answer.read.away() {
+            Some(away) => not_known(away, branch, stops),
+            None => {
+                let newest = landed_last(answer, branch)?;
+                match landed_now(landing, branch, &newest, stops)? {
+                    Ok(landed) => return Ok(landed),
+                    Err(away) => away.not,
+                }
+            }
+        },
+        Err(not @ SeamError::Unreadable(_)) => not,
+        Err(not) => return Err(not),
+    };
+    if !as_read {
+        return Err(not);
+    }
+    match landing.last_read(branch) {
+        Ok(last) => Landed::check(landing, branch, &last.revision),
+        Err(SeamError::Absent(_)) => Err(not),
+        Err(other) => Err(other),
+    }
+}
+
 /// [`newest_landed`] for the act that `stops` names, the remote not answering
 /// apart from every other answer.
 fn newest_asked(

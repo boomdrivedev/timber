@@ -59,6 +59,19 @@ the move again.
 - **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber follow` runs
 - **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
 
+### Requirement: A branch's move moves that branch's own channel alone
+
+Where `timber follow` goes by another branch than the default one, with a version
+or with none, and where a publish of that branch moves channels, it SHALL move the
+branch's own channel alone
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). Any other
+channel that the branch's policy names SHALL be left out of the answer.
+
+#### Scenario: A bolt whose policy moves beta
+
+- **WHEN** `bolt/x`'s policy has `beta` and `alpha/x` follow each publish, and 0.3.0 is published on `bolt/x`
+- **THEN** `alpha/x` moves to 0.3.0, and `beta` stays where it is
+
 ### Requirement: The channels that follow each publish come from the policy seam
 
 The policy's move on a publish SHALL read, at the governed branch's

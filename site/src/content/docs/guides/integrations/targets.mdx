@@ -1668,8 +1668,17 @@ that system.
 
 `timber apply <installation>` converges the installation on its channel's
 head, with `--component <name>` where the repository declares
-components, `--branch` for a governed branch other than `main`, and
-`--json` for the answer as one document. It reads the policy at the
+components, `--branch` for a bolt's own preview, and
+`--json` for the answer as one document. The default branch's policy
+governs every installation. A bolt puts out its own preview and nothing
+else, and the default branch's policy says where previews go and where
+their keys are. So for any other installation, timber refuses:
+
+```text
+live follows main's beta. bolt/x may only put out its own preview.
+```
+
+It reads the policy at the
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the

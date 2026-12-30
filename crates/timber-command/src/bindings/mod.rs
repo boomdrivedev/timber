@@ -918,6 +918,10 @@ impl Landing for InJob {
         self.0.last_read(branch)
     }
 
+    fn default_branch(&self) -> SeamResult<Branch> {
+        self.0.default_branch()
+    }
+
     fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
         self.0.naming_since(branch, since)
     }
@@ -994,6 +998,10 @@ impl Landing for NoLanding {
     }
 
     fn last_read(&self, _: &Branch) -> SeamResult<LastRead> {
+        Err(NoLanding::absent())
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
         Err(NoLanding::absent())
     }
 

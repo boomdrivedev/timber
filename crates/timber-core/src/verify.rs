@@ -18,8 +18,8 @@ use timber_seams::{
 use crate::promotion::listed;
 use crate::{
     also, answer_json, as_of, channels_at, check, counted, declared, landed, merged, names, stored,
-    tell_carried, At, History, Landed, Names, Provenance, SignerEntries, Told, Vouchers, Vouching,
-    BOUND, LOCAL, NOTES,
+    tell_carried, At, Governed, History, Landed, Names, Provenance, SignerEntries, Told, Vouchers,
+    Vouching, BOUND, LOCAL, NOTES,
 };
 
 /// What verify is asked: the version, of the one component named or the
@@ -132,16 +132,18 @@ pub fn verify(seams: &Seams, history: &History, ask: &VerifyAsk) -> SeamResult<V
         .ok_or_else(|| SeamError::absent(&local(), format!("tag {tag} reached from {head}")))?;
     let landed = Landed::check(seams.landing.as_ref(), &ask.branch, &revision)?;
     // The audience's policy: a channel's at the head, a channel asked by its
-    // name alone being the version's component's as the head lists it, and
+    // name alone being the version's component's as the head lists it, and one
+    // that the branch's policy governs ([`Governed`]), and
     // any other's at the judging revision
     // (each-check-of-a-move-works-out-the-acceptance,
     // a-channel-is-its-component-and-its-name).
     let judging = landed.judging();
     let (audience, read_at): (Audience, &dyn At) = match &ask.audience {
-        Audience::Channel(asked) => (
-            Audience::Channel(listed(seams, &at_head, &asked.name, &component.name)?.channel),
-            &at_head,
-        ),
+        Audience::Channel(asked) => {
+            let channel = listed(seams, &at_head, &asked.name, &component.name)?.channel;
+            Governed::of(seams, &ask.branch)?.channel(&channel)?;
+            (Audience::Channel(channel), &at_head)
+        }
         other => (other.clone(), &judging),
     };
     let policy_at = read_at.revision().clone();

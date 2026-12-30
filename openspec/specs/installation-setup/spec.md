@@ -25,6 +25,17 @@ nothing (`timbers-setup-makes-each-installations-github-environment`). <!-- boom
 - **WHEN** the landing answers that `main` has not landed its head
 - **THEN** the setup is refused naming the branch and the revision, and nothing is read from or written to a place, GitHub or the host
 
+### Requirement: The setup goes by the default branch's policy
+
+`timber init` for another branch than the default one SHALL be refused before any
+place is asked, since the default branch's policy alone names each installation
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's setup
+
+- **WHEN** `timber init --branch bolt/x` runs
+- **THEN** it is refused, no target and no place is asked, and nothing is made or removed
+
 ### Requirement: An installation's keys are those its target and its tools name
 
 An installation's keys SHALL be the credentials that its target names and

@@ -78,7 +78,8 @@ use crate::promotion::{channel_and_head, HeadMove};
 use crate::waiting::{self, Unversioned};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
-    reporters, Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
+    reporters, Channel, Governed, History, Landed, Noted, RepositoryName, SignerEntries, Tag,
+    BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -372,6 +373,8 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 pub(crate) struct Heads {
     head: Revision,
     landed: Landed,
+    /// What the branch may reach.
+    governed: Governed,
     listed: Vec<Listed>,
 }
 
@@ -410,7 +413,8 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
 }
 
 /// The channels that the policy at the branch's head, `landed`, declares,
-/// of `component` where it names one, each with its chain ([`heads`]).
+/// of `component` where it names one, each with its chain ([`heads`]); of
+/// another branch than the default one, its own channel alone ([`Governed`]).
 pub(crate) fn listing(
     seams: &Seams,
     history: &History,
@@ -421,8 +425,10 @@ pub(crate) fn listing(
     // versions names; a record that cannot be read leaves it reading the
     // bound root alone, and status answers what it reads.
     let _ = crate::carry::hand_roots(seams, history, &landed);
+    let governed = Governed::of(seams, landed.branch())?;
     let listed = channels_at(seams.policy.as_ref(), &landed)?
         .into_iter()
+        .filter(|c| governed.governs(&c.channel))
         .filter(|c| component.is_none_or(|named| c.channel.component_name() == *named))
         .map(|declared| {
             let read = channel_and_head(seams.drive_store.as_ref(), &declared.channel);
@@ -436,6 +442,7 @@ pub(crate) fn listing(
     Ok(Heads {
         head: landed.revision().clone(),
         landed,
+        governed,
         listed,
     })
 }
@@ -1268,9 +1275,9 @@ fn installations(
     heads: &Heads,
     changelog: &mut Changelog<'_>,
 ) -> SeamResult<Installations> {
-    let declared: Vec<DeclaredInstallation> = seams
-        .policy
-        .installations(heads.landed.revision())?
+    let declared: Vec<DeclaredInstallation> = heads
+        .governed
+        .installations(seams.policy.as_ref(), &heads.landed)?
         .into_iter()
         .filter(|e| {
             ask.component

@@ -46,6 +46,17 @@ audience and the revision.
 - **WHEN** the fake policy declares nothing for the audience asked
 - **THEN** the answer is absent naming the audience and the revision, and no claim is reported as counted
 
+### Requirement: Verify for a channel goes by the policy that governs it
+
+Where verify is asked under a channel's policy for another branch than the default
+one, any channel but the branch's own SHALL be refused, naming whose it is
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's verify for beta
+
+- **WHEN** 0.2.0 is verified for the channel `beta` on `bolt/x`
+- **THEN** it is refused with `beta is main's channel. bolt/x may only put out its own preview.`
+
 ### Requirement: Each attestation is told by the signer that made it
 
 For each attestation attached to the index and to each artifact, and for

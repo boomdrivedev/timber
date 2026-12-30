@@ -70,7 +70,7 @@ use timber_seams::{
 };
 
 use super::copy::{self, Refs, HEADS};
-use super::remote::Remote;
+use super::remote::{self, Remote};
 use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
@@ -405,6 +405,10 @@ impl Landing for Sluice {
     /// git's own copy's ([`Sluice::newest_last_read`]).
     fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
         self.newest_last_read(branch)
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        remote::default_branch(&self.git, &self.repository, self.remote.as_deref())
     }
 
     /// The landing commits dated after `since` that name results, among the

@@ -64,8 +64,8 @@ use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
 use crate::After;
 use crate::{
-    also, answer_json, chosen, declared, policy_at, recorded, Followed, History, Landed, Refusing,
-    BOUND,
+    also, answer_json, chosen, declared, policy_at, recorded, Followed, Governed, History, Landed,
+    Refusing, BOUND,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -877,7 +877,8 @@ fn recording(
 /// (the-policy-is-read-from-a-landed-revision), the component it declares
 /// named or the only one, the channel among those the policy lists for
 /// the component, absent naming both where it lists none
-/// (a-channel-is-its-component-and-its-name), and its policy at the
+/// (a-channel-is-its-component-and-its-name), refused where the branch's
+/// policy does not govern it ([`Governed`]), and its policy at the
 /// head, absent where none is declared for it.
 pub(crate) struct Found {
     pub at_head: Landed,
@@ -896,6 +897,7 @@ pub(crate) fn found(
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
+    Governed::of(seams, at_head.branch())?.channel(&listed.channel)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {

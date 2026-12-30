@@ -57,6 +57,18 @@ index, or that it is empty (31, 101).
 - **WHEN** the local branch's head is a revision the landing has not landed
 - **THEN** the channels' part is refused naming the branch and the revision, and the record's part still answers
 
+### Requirement: Status of a branch shows its own channel and preview
+
+Where status is asked of another branch than the default one, it SHALL show the
+branch's own channel and preview alone, and `timber policy` the branch's own
+channel alone
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's status
+
+- **WHEN** `bolt/x`'s policy names `beta` and `alpha/x`, and `timber status --branch bolt/x` runs
+- **THEN** it shows `alpha/x` and the preview of `bolt/x`, and neither `beta` nor what follows it
+
 ### Requirement: Each channel shows the chain that put it there
 
 Beside a channel's version, status SHALL show every promotion of its
