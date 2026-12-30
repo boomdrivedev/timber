@@ -165,6 +165,16 @@ bolt, and for the default branch none of any
 - **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` merges it with the same files
 - **THEN** `main`'s version is 1.3.0
 
+#### Scenario: A squash of a bolt
+
+- **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` takes its files as one commit of its own
+- **THEN** `main`'s version is 1.3.0
+
+#### Scenario: Two bolts of one spelling
+
+- **WHEN** `bolt/a_b` published 1.2.4-bolt.a-b.1, and `bolt/a-b` lands a fix
+- **THEN** the version of `bolt/a-b` is 1.2.4-bolt.a-b.2
+
 #### Scenario: Main at the bolt's own commit
 
 - **WHEN** `main` lands the commit that the tag 1.3.0-bolt.x.1 names

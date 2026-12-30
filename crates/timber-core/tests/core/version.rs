@@ -388,6 +388,49 @@ fn mains_next_version_is_free_whatever_a_bolt_published() {
     }
 }
 
+/// A squash holds none of the bolt's commits, so the tag that the bolt's
+/// version took is not in `main`'s history: `main` takes the number all the
+/// same, by its own commit.
+#[test]
+fn mains_next_version_is_free_after_a_squash_of_a_bolt() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let feat = repo.touch("feat: a call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+    repo.checkout("main");
+    let tree = repo.tree_merging(&feat, &[]);
+    let squash = repo.commit_tree("feat: a call, squashed", &tree, None);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!((v.name.as_str(), v.kind), ("lib-v1.3.0", Kind::Release));
+    assert_eq!(since(&v), [squash]);
+
+    // The bolt cut again from the squash's release comes after it.
+    repo.tag(&v.name, &repo.head());
+    repo.checkout("main");
+    repo.branch("again", None);
+    repo.touch("fix: a bug", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.1-bolt.x.1");
+}
+
+/// Two bolts whose names a version spells alike count on one count, since every
+/// tag counts, so no version is ever both of theirs.
+#[test]
+fn two_bolts_of_one_spelling_never_share_a_version() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/a_b", None);
+    repo.touch("fix: of the first", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.1");
+    repo.checkout("main");
+    repo.branch("bolt/a-b", None);
+    repo.touch("fix: of the second", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a-b"), "lib-v1.2.4-bolt.a-b.2");
+    repo.checkout("bolt/a_b");
+    repo.touch("fix: of the first again", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.3");
+}
+
 /// A release's plain number that a bolt's tag holds outside `main`'s history is
 /// refused at every landing, until a merge takes that history in without its
 /// files: the next version then comes after it.
