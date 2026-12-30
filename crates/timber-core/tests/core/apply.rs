@@ -6122,6 +6122,37 @@ fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides(
     }
 }
 
+/// What a bolt's version carries is the bolt's to say: each setting that names
+/// outputs is read at the revision whose gate judged the bolt's landing, and
+/// every other one at `main`'s
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn a_bolts_preview_takes_its_output_names_from_the_bolts_judging_revision() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.names_outputs("files", true);
+    let judging = Revision::new(JUDGING);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&bolt.ask.branch, &bolt.head, &judging);
+    for (revision, channel, at, file) in [
+        (&world.head, "alpha/*", "the previews", "lib-new"),
+        (&bolt.head, "alpha/x", "the bolt's", "lib-newer"),
+        (&judging, "alpha/x", "the bolt's", "lib-pack"),
+    ] {
+        let mut declared = preview_on(channel, "fake", at);
+        let settings = json!({ "at": at, "files": [file] });
+        declared.target.as_mut().unwrap().settings = settings;
+        world.fakes.policy.declares_at(revision, declared);
+    }
+    assert!(bolt.applied(preview()).unwrap().applied);
+    let calls = bolt.it.target.calls();
+    let handed = calls.iter().rfind(|c| c.op == TargetOp::Apply).unwrap();
+    assert_eq!(
+        handed.given["installation"]["settings"],
+        json!({ "at": "the previews", "files": ["lib-pack"] })
+    );
+}
+
 /// `main` lands another place for the previews while a person answers: nothing
 /// goes to the place that its policy named before.
 #[test]
