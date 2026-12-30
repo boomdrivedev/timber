@@ -106,20 +106,19 @@ model {
     command -[calls]-> cloudflare 'deploys sites to'
     command -[calls]-> cachix 'pushes builds to'
     command -[calls]-> boomdrive.sluice 'asks for checks'
-    command -[calls]-> boomdrive.weir 'keeps keys and stores with'
+    command -[calls]-> boomdrive.weir 'builds in'
     command -[calls]-> boomdrive.cloud 'syncs with, in a job'
     serve -[calls]-> versions 'reads, adds public packages'
     serve -[calls]-> records 'reads and writes'
     serve -[calls]-> ledger 'reads and writes'
     serve -[calls]-> github 'fetches from'
     serve -[calls]-> registries 'takes public packages from'
-    serve -[calls]-> boomdrive.weir 'keeps keys and stores with'
     serve -[calls]-> boomdrive.cloud 'syncs with'
     pane -[calls]-> serve 'starts, asks'
     guard -[calls]-> claude 'runs inside'
     module -[calls]-> command 'installs'
     site -[calls]-> cloudflare 'is served by'
-    site -[calls]-> boomdrive.site-theme 'takes its look from'
+    site -[calls]-> boomdrive.site-theme 'builds in'
   }
 
   // From what has no code.
