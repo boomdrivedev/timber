@@ -164,9 +164,10 @@ impl Host {
         git(&self.repo, &["commit", "-q", "-m", message]);
     }
 
-    /// The built binary run in the repository with no terminal: its exit
-    /// and what it printed, both streams, which hold no value.
-    fn timber(&self, args: &[&str]) -> (i32, String) {
+    /// The built binary run in the repository with no terminal and outside
+    /// a CI job: its exit, its standard output and its standard error, each
+    /// of which holds no value.
+    fn timber(&self, args: &[&str]) -> (i32, String, String) {
         let mut command = Command::new(crate::program::timber());
         command.args(args).current_dir(&self.repo);
         for (name, dir) in HOME_ENV {
@@ -181,18 +182,17 @@ impl Host {
             .env("GH_STAND_IN", self.root.path().join("gh"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env_remove("GITHUB_ACTIONS")
             .stdin(Stdio::null())
             .output()
             .expect("the binary runs");
-        let printed = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+        let said = String::from_utf8_lossy(&out.stderr).into_owned();
         for value in [VALUE.to_string(), self.fingerprint_key()] {
             assert!(!printed.contains(&value), "{printed}");
+            assert!(!said.contains(&value), "{said}");
         }
-        (out.status.code().unwrap_or(-1), printed)
+        (out.status.code().unwrap_or(-1), printed, said)
     }
 
     /// What GitHub holds at `path` of the installation's place.
@@ -218,8 +218,8 @@ impl Host {
 fn init_setup_makes_keeps_and_removes_an_installations_place() {
     let host = Host::new();
 
-    let (code, printed) = host.timber(&["init", "--drive", "d1"]);
-    assert_eq!(code, 1, "{printed}");
+    let (code, printed, said) = host.timber(&["init", "--drive", "d1"]);
+    assert_eq!(code, 1, "{printed}{said}");
     for line in [
         "repository/live runs in github-actions: its place holds 0 of 1 key, it needs no sign-in, and its address is in the GitHub environment repository-live", // boom: allow environment
         "CACHIX_KEY for repository/live is missing",
@@ -250,15 +250,17 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     held.push_str(&format!("\nCACHIX_KEY={VALUE}\n"));
     fs::write(host.keys(), &held).unwrap();
     let writes = host.writes();
-    let (code, printed) = host.timber(&["init", "--drive", "d1"]);
-    assert_eq!(code, 0, "{printed}");
+    let (code, printed, said) = host.timber(&["init", "--drive", "d1"]);
+    assert_eq!(code, 0, "{printed}{said}");
     assert!(printed.contains("its place holds 1 of 1 key"), "{printed}");
     assert_eq!(host.writes(), writes, "the second run wrote on GitHub");
     assert_eq!(fs::read_to_string(host.keys()).unwrap(), held);
 
     host.land("", "chore: the policy declares no installation");
-    let (code, printed) = host.timber(&["init", "--drive", "d1", "--json"]);
-    assert_eq!(code, 0, "{printed}");
+    let (code, printed, said) = host.timber(&["init", "--drive", "d1", "--json"]);
+    assert_eq!(code, 0, "{printed}{said}");
+    let drive = "drive d1, which --drive names";
+    assert!(said.lines().any(|line| line == drive), "{said}");
     let answer: serde_json::Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(
         answer["value"]["removed"],
