@@ -1615,3 +1615,82 @@ fn a_last_head_that_cannot_be_kept_is_told_and_fails_nothing() {
         assert!(told[0].contains("could not be kept"), "{told:?}");
     });
 }
+
+/// A ledger that is there, beside a state folder where no last head can lie,
+/// is one with no last head kept: each read and an append take it, and the
+/// person hears both that none was kept and that it could not be.
+#[test]
+fn a_ledger_beside_a_state_folder_that_cannot_be_used_is_taken_and_told() {
+    in_kit(|scratch| {
+        let at = apart(&scratch);
+        let one = LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let folder = at.state.join("ledger");
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "a file in the folder's place").unwrap();
+        let (ledger, told) = telling(&at);
+        assert_eq!(ledger.entries().unwrap(), std::slice::from_ref(&one));
+        {
+            let told = told.lock().unwrap();
+            assert!(told[0].contains("timber kept no word"), "{told:?}");
+            assert!(told[1].contains("could not be kept"), "{told:?}");
+        }
+        let event = later(&one, &one.head(), 2);
+        let two = ledger.append(Some(&one.head()), &event).unwrap();
+        assert_eq!(ledger.entries().unwrap(), [one, two]);
+    });
+}
+
+/// With what `made` puts in the place of a last head that was kept, the ledger
+/// is refused naming the file, while it is there and once it is gone, and no
+/// new one begins, for the act that begins a ledger either.
+fn refused_with_a_last_head(made: fn(&Path)) {
+    in_kit(move |scratch| {
+        let at = apart(&scratch);
+        let one = LocalLedger::at(&at).append(None, &first(1)).unwrap();
+        let (folder, kept) = (open::backed_up(&at.data), open::last_head(&at.state));
+        made(&kept);
+        let refused = |said: &str| {
+            let named = format!("{} keeps how far", kept.display());
+            assert!(said.contains(&named), "{said}");
+            assert!(said.contains("does not read"), "{said}");
+        };
+        let second = later(&one, &one.head(), 2);
+        refused(&refused_at(&at, |ledger| ledger.entries()));
+        refused(&refused_at(&at, |ledger| {
+            ledger.append(Some(&one.head()), &second)
+        }));
+        std::fs::remove_dir_all(&folder).unwrap();
+        refused(&refused_at(&at, |ledger| ledger.entries()));
+        refused(&refused_at(&at, |ledger| ledger.append(None, &first(2))));
+        let begins = LocalLedger::at(&at).beginning();
+        refused(&unreadable(begins.append(None, &first(2))));
+        assert!(!folder.exists(), "{} was made", folder.display());
+    });
+}
+
+/// A last head that timber may not read is not read as none.
+#[test]
+fn a_last_head_with_no_permission_refuses_the_ledger() {
+    use std::os::unix::fs::PermissionsExt;
+    refused_with_a_last_head(|kept| {
+        std::fs::set_permissions(kept, std::fs::Permissions::from_mode(0o000)).unwrap();
+    });
+}
+
+/// A folder in the last head's place is not read as none.
+#[test]
+fn a_folder_in_the_last_heads_place_refuses_the_ledger() {
+    refused_with_a_last_head(|kept| {
+        std::fs::remove_file(kept).unwrap();
+        std::fs::create_dir(kept).unwrap();
+    });
+}
+
+/// A link that leads to itself in the last head's place is not read as none.
+#[test]
+fn a_link_to_itself_in_the_last_heads_place_refuses_the_ledger() {
+    refused_with_a_last_head(|kept| {
+        std::fs::remove_file(kept).unwrap();
+        std::os::unix::fs::symlink(kept, kept).unwrap();
+    });
+}

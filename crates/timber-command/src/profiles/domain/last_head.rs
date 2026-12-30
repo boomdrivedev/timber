@@ -25,12 +25,14 @@
 //! its state folder emptied, has nothing to hold its ledger to: it says so
 //! once, keeps the head that it finds, and goes on. Where nobody hears it, as
 //! in a layout that the serving process serves, it keeps no head, so the next
-//! read that someone hears says it. A file that does not read
-//! is no file that is not there, and refuses the ledger
+//! read that someone hears says it. Where a file stands in the place of a
+//! folder on the way to the head, none can lie there, so none is kept. A head
+//! that does not read for any other reason is no head that is not there, and
+//! refuses the ledger
 //! (absent-refused-and-unreadable-are-three-answers).
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::ErrorKind::{NotADirectory, NotFound};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -163,8 +165,10 @@ impl LastHead<'_> {
         }
     }
 
-    /// The head that the file keeps, none where it is not there; the words why
-    /// it does not read, with the way on for a ledger that is `there` or is not.
+    /// The head that the file keeps; none where it is not there, or where a
+    /// part of the path to it is a file, below which nothing lies. The words why
+    /// it does not read otherwise, with the way on for a ledger that is `there`
+    /// or is not.
     fn read(&self, there: bool) -> Result<Option<Kept>, String> {
         let unread = |why: String| {
             let way = if there {
@@ -184,7 +188,7 @@ impl LastHead<'_> {
         };
         let text = match fs::read(self.kept) {
             Ok(text) => text,
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(error) if matches!(error.kind(), NotFound | NotADirectory) => return Ok(None),
             Err(error) => return Err(unread(error.to_string())),
         };
         let kept: Kept =

@@ -360,6 +360,29 @@ A ledger that goes on from there SHALL be taken, and its head kept
 - **WHEN** `last-head.json` is there and does not read
 - **THEN** the ledger is `unreadable`, naming the file
 
+### Requirement: Only a last head that is not there counts as none kept
+
+timber SHALL hold that no last head is kept only where `last-head.json` is not
+there, or where a file stands in the place of a folder on the way to it, below
+which nothing can lie. For every other error of the read, such as a missing
+permission or a folder in the file's place, the ledger SHALL be `unreadable`,
+naming the file, whether the ledger is there or gone.
+
+#### Scenario: A first ledger beside a state folder that cannot be used
+
+- **WHEN** a file stands in the place of the folder `ledger/` of the state folder, the computer has no ledger, and a first entry is appended
+- **THEN** the ledger begins, and the append says that the last head could not be kept
+
+#### Scenario: A ledger beside a state folder that cannot be used
+
+- **WHEN** the ledger holds an entry, a file stands in the place of the folder `ledger/` of the state folder, and the ledger is read
+- **THEN** its entry is read, and the read says that no head was kept and that the last head could not be kept
+
+#### Scenario: A last head that may not be read
+
+- **WHEN** `last-head.json` is there and timber has no permission to read it, or a folder stands in its place
+- **THEN** each read and each append is `unreadable`, naming the file, and no ledger begins
+
 ### Requirement: A last head is kept once each entry up to it is taken
 
 timber SHALL keep a head of `ledger_local` as its last only where each entry up
