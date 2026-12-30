@@ -139,6 +139,7 @@ fn two_recorded_in(first: &str, second: &str) -> Two {
         timber_seams::Source::new(Seam::Store, second),
     );
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,

@@ -58,6 +58,7 @@ use crate::counted::{self, Counted, Waits};
 use crate::heads;
 use crate::moves::{dropped, Counting, Moves};
 use crate::names;
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::repair::brought;
 use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
@@ -446,9 +447,22 @@ pub(crate) fn held(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamRes
 /// through the drive store as a refusal of the act `promote`, the one write an
 /// ask makes ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Asked> {
+    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    promote_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`promote`] by the policy at `newest`, which the caller read as the newest
+/// landing of the branch that is known, to say as of when it is
+/// ([`crate::release::newest_known`]).
+pub fn promote_at(
+    seams: &Seams,
+    history: &History,
+    ask: &PromoteAsk,
+    newest: SeamResult<Landed>,
+) -> SeamResult<Asked> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
+        revision: judged_at(&newest, history, &ask.branch),
         component: ask.component.clone(),
         version: match &ask.to {
             To::Version(version) => Some(version.clone()),
@@ -457,7 +471,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
         channel: Some(ask.channel.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = asking(seams, history, ask, &mut refusing);
+    let answer = newest.and_then(|at_head| asking(seams, history, ask, at_head, &mut refusing));
     recorded(seams, answer, refusing)
 }
 
@@ -467,15 +481,10 @@ fn asking(
     seams: &Seams,
     history: &History,
     ask: &PromoteAsk,
+    at_head: Landed,
     refusing: &mut Refusing,
 ) -> SeamResult<Asked> {
-    let found = found(
-        seams,
-        history,
-        &ask.branch,
-        ask.component.as_ref(),
-        &ask.channel,
-    )?;
+    let found = found(seams, at_head, ask.component.as_ref(), &ask.channel)?;
     refusing.component = Some(found.component.name.clone());
     let m = Move {
         branch: &ask.branch,
@@ -608,19 +617,30 @@ fn asking(
 /// that promotion and the head, and the appends before it stand
 /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
+    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    record_signed_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`record_signed`] by the policy at `newest`, as [`promote_at`] takes it.
+pub fn record_signed_at(
+    seams: &Seams,
+    history: &History,
+    ask: &RecordAsk,
+    newest: SeamResult<Landed>,
+) -> SeamResult<Promoted> {
     let signed = Claim::from_envelope(&ask.envelope)
         .and_then(|claim| Some((Promotion::of(&claim)?, claim.revision)));
     let promotion = signed.as_ref().map(|(promotion, _)| promotion);
     let refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
+        revision: judged_at(&newest, history, &ask.branch),
         component: promotion.as_ref().map(|p| p.component.clone()),
         version: promotion.as_ref().map(|p| p.to.version.clone()),
         channel: promotion.as_ref().map(|p| p.channel.clone()),
         index: promotion.as_ref().map(|p| p.to.index.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = recording(seams, history, ask, signed);
+    let answer = recording(seams, history, ask, signed, newest);
     recorded(seams, answer, refusing)
 }
 
@@ -631,6 +651,7 @@ fn recording(
     history: &History,
     ask: &RecordAsk,
     signed: Option<(Promotion, Revision)>,
+    newest: SeamResult<Landed>,
 ) -> SeamResult<Promoted> {
     let envelope = &ask.envelope;
     let Some((promotion, revision)) = signed else {
@@ -664,14 +685,13 @@ fn recording(
     }
     let found = found(
         seams,
-        history,
-        &ask.branch,
+        newest?,
         Some(&promotion.component),
         &promotion.channel,
     )?;
     let channel = &found.listed.channel;
     let counted = counted::counted(seams, history, &found.at_head, channel, &found.required)?;
-    carry::hand_roots(seams, history, &found.at_head)?;
+    carry::hand_known_roots(seams, history, &found.at_head)?;
     let kept = kept(
         seams,
         history,
@@ -853,7 +873,7 @@ fn recording(
     })
 }
 
-/// A channel found for a move: the branch's head, landed
+/// A channel found for a move: the landed head that the caller read
 /// (the-policy-is-read-from-a-landed-revision), the component it declares
 /// named or the only one, the channel among those the policy lists for
 /// the component, absent naming both where it lists none
@@ -868,13 +888,11 @@ pub(crate) struct Found {
 
 pub(crate) fn found(
     seams: &Seams,
-    history: &History,
-    branch: &Branch,
+    at_head: Landed,
     component: Option<&ComponentName>,
     channel: &ChannelName,
 ) -> SeamResult<Found> {
-    let head = history.head(branch)?;
-    let at_head = Landed::check(seams.landing.as_ref(), branch, &head)?;
+    let head = at_head.revision().clone();
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
@@ -1068,7 +1086,7 @@ fn prepare(
     // store names an index, the chain the claims attached there project,
     // brought into the drive store with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
-    carry::hand_roots(seams, history, m.at_head)?;
+    carry::hand_known_roots(seams, history, m.at_head)?;
     let mut kept = kept(seams, history, m.at_head, m.listed, m.required, counted)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),

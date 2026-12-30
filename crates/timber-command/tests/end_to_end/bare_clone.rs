@@ -8,6 +8,7 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::process::Command;
 
 use serde_json::Value;
 
@@ -49,10 +50,18 @@ impl<'h> Runner<'h> {
         Runner { host, clone, place }
     }
 
+    /// The built binary to run in the place with `args`, on a clock that git
+    /// reads too: a fixed date would say that timber's copy of the remote was
+    /// fetched long ago.
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = command(&self.host.scratch.path(), &self.place, args);
+        command.env_remove("GIT_COMMITTER_DATE");
+        command
+    }
+
     /// The built binary run in the place with `args` and `--json`.
     fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
-        let args = [args, &["--json"]].concat();
-        answered(command(&self.host.scratch.path(), &self.place, &args))
+        answered(self.command(&[args, &["--json"]].concat()))
     }
 
     /// `timber publish`, which must end well: the version and its index.
@@ -64,6 +73,15 @@ impl<'h> Runner<'h> {
         let text = |name: &str| version[name].as_str().unwrap().to_string();
         (text("version"), text("index"))
     }
+}
+
+/// The bindings file's `[landing]` names no remote.
+fn names_no_remote(host: &Host) {
+    let file = host.scratch.path().join("config/timber/config.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let unnamed = text.replace("branch = { remote = \"origin\" }", "branch = {}");
+    assert_ne!(unnamed, text);
+    fs::write(&file, unnamed).unwrap();
 }
 
 /// The version tags that the remote holds, each with the commit it names.
@@ -133,11 +151,7 @@ fn bare_clone_whose_remote_refuses_the_tag_publishes_nothing() {
 #[test]
 fn bare_clone_with_no_remote_named_anywhere_publishes_nothing_and_says_what_to_write() {
     let host = computer();
-    let file = host.scratch.path().join("config/timber/config.toml");
-    let text = fs::read_to_string(&file).unwrap();
-    let unnamed = text.replace("branch = { remote = \"origin\" }", "branch = {}");
-    assert_ne!(unnamed, text);
-    fs::write(&file, unnamed).unwrap();
+    names_no_remote(&host);
 
     let runner = Runner::of(&host, "runner");
     let (code, json) = runner.timber(&["publish"]);
@@ -203,4 +217,46 @@ fn bare_clone_whose_remote_does_not_answer_applies_nothing() {
     assert_eq!(json["error"]["kind"], "unreadable", "{json}");
     assert!(json["error"].to_string().contains("landing"), "{json}");
     assert!(!host.folder.exists(), "the site was put in place");
+}
+
+// Requirement: A move is judged by the newest landing that is known
+
+/// Another clone's landing makes `beta` manual and adds `preview`, which lists
+/// no one: the first clone, whose own `main` holds neither, answers both by it.
+#[test]
+fn bare_clone_follows_and_promotes_by_the_policy_that_another_clone_landed() {
+    let host = computer();
+    let first = Runner::of(&host, "first");
+    let (version, _) = first.publishes();
+    let policy = host.scratch.repo.path.join(".config/timber.toml");
+    let before = fs::read_to_string(&policy).unwrap();
+    let channels = "\n[channels.beta]\npolicy = \"manual\"\n\n[channels.preview]\n";
+    fs::write(&policy, before + channels).unwrap();
+    let landed = host.land("chore: beta waits for a person");
+    assert_ne!(first.clone.git(&["rev-parse", "main"]), landed);
+
+    let (code, json) = first.timber(&["follow", &version]);
+    assert_eq!(code, Some(1), "{json}");
+    assert_eq!(json["value"]["policy_at"], landed.as_str(), "{json}");
+    let channels = json["value"]["channels"].as_array().unwrap();
+    let names: Vec<&Value> = channels.iter().map(|c| &c["channel"]["name"]).collect();
+    assert_eq!(names, ["preview"], "{json}");
+
+    // The same while the remote does not answer, and as of when.
+    let remote = &host.scratch.remote;
+    let away = remote.with_extension("away");
+    fs::rename(remote, &away).unwrap();
+    let (code, json) = first.timber(&["follow", &version]);
+    assert_eq!(code, Some(1), "{json}");
+    assert_eq!(json["value"]["policy_at"], landed.as_str(), "{json}");
+    let policy = format!("The policy is from {landed}, read ");
+    let said = json["warnings"][1].as_str().unwrap();
+    assert!(said.starts_with(&policy), "{json}");
+    fs::rename(&away, remote).unwrap();
+
+    // No member is listed, so the ask is refused for that, and not as one of
+    // a channel that the policy does not have.
+    let (code, json) = first.timber(&["promote", &version, "--to", "preview"]);
+    assert_eq!(code, Some(1), "{json}");
+    assert_eq!(json["error"]["kind"], "refused", "{json}");
 }

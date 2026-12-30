@@ -584,10 +584,7 @@ pub fn locate<'a>(
     };
     let head = at_head.revision();
     let revision = history
-        .tags(at_head, &component.prefix)?
-        .into_iter()
-        .find(|t| t.name == tag)
-        .map(|t| t.revision)
+        .tagged(at_head, &component.prefix, &tag)?
         .ok_or_else(|| {
             SeamError::absent(
                 &Source::history(LOCAL),

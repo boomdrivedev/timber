@@ -162,6 +162,15 @@ impl Host {
         config.set_str("branch.main.remote", "origin").unwrap();
     }
 
+    /// The checkout's `main` at its first commit, as a clone's is once
+    /// another clone's merge landed.
+    pub(super) fn falls_behind(&self) {
+        let repo = git2::Repository::open(&self.repo).unwrap();
+        let first = git2::Oid::from_str(self.head.as_str()).unwrap();
+        repo.reference("refs/heads/main", first, true, "behind")
+            .unwrap();
+    }
+
     /// [`Host::run`] with a landing bound to no remote.
     pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
         let mut binding = self.binding();
@@ -1656,6 +1665,52 @@ fn published_head(host: &Host) -> Digest {
     .unwrap()
 }
 
+// Requirement: A move is judged by the newest landing that is known
+
+/// Another clone's merge makes `beta` manual, which this checkout's `main` does
+/// not hold: the move on a publish and the move on the reports read it there,
+/// with the remote's answer and, as of when, without it.
+#[test]
+fn follow_behind_another_clones_merge_reads_the_policy_there() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    published_head(&host);
+    let newest = grown(&host);
+    host.fakes.landing.land(&Branch::new("main"), &newest);
+    host.falls_behind();
+    let (code, printed) = host.run(&["follow", "0.1.0", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["value"]["policy_at"], newest.as_str(), "{printed}");
+    assert_eq!(printed.get("warnings"), None, "{printed}");
+
+    host.fakes.landing.unreachable(UNREACHABLE);
+    let lines = as_last_read(&newest);
+    for args in [&["follow", "0.1.0"][..], &["follow"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        for line in &lines {
+            let line = format!("warning: {line}\n");
+            assert_eq!(printed.matches(&line).count(), 1, "{args:?}: {printed}");
+        }
+        let (code, printed) = host.run(&[args, &["--json"]].concat());
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], json!(lines), "{args:?}: {printed}");
+    }
+}
+
+/// The two lines of an act that goes on by the policy at `revision` while the
+/// remote answers [`UNREACHABLE`].
+pub(super) fn as_last_read(revision: &Revision) -> [String; 2] {
+    let at = crate::render::utc(timber_fakes::NOW);
+    [
+        UNREACHABLE.trim_end().replace('\n', " "),
+        format!("The policy is from {revision}, read {at}. A newer one may have merged."),
+    ]
+}
+
 #[test]
 fn follow_of_a_publish_moves_beta_naming_its_index_and_claim_in_json_and_exits_0() {
     let host = Host::new();
@@ -3126,7 +3181,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
 
 /// What the fake landing's remote says once it is cut off: git's words
 /// over two lines, as a remote that cannot be reached answers.
-const UNREACHABLE: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
+pub(super) const UNREACHABLE: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
                            Could not resolve host: forge.example\n\
                            fatal: Could not read from remote repository.\n";
 

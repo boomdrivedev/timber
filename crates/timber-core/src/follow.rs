@@ -38,14 +38,15 @@ use crate::after::promotions;
 use crate::check::{self, Subject};
 use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
     answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
     Landed, Refusing,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
-/// component named or the only one declared, on the branch whose landed
-/// head holds the policy; the identity of the host running it, which
+/// component named or the only one declared, on the branch whose newest
+/// landing holds the policy; the identity of the host running it, which
 /// signs each move as one of its channel's promoters and is recorded as who asked; and the
 /// moment of the act, in seconds since the Unix epoch, so the core reads
 /// no clock.
@@ -160,7 +161,20 @@ pub fn follow_publish(
     history: &History,
     ask: &FollowPublish,
 ) -> SeamResult<PublishFollowed> {
-    follow_as(seams, history, ask, Start::Asked, history.head(&ask.branch))
+    let newest = newest_known(seams, history, &ask.branch, MOVE);
+    follow_publish_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`follow_publish`] by the policy at `newest`, which the caller read as the
+/// newest landing of the branch that is known, to say as of when it is
+/// ([`crate::release::newest_known`]).
+pub fn follow_publish_at(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowPublish,
+    newest: SeamResult<Landed>,
+) -> SeamResult<PublishFollowed> {
+    follow_as(seams, history, ask, Start::Asked, newest)
 }
 
 /// [`follow_publish`] for a publish that a clock may start again at one
@@ -173,7 +187,7 @@ pub(crate) fn follow_once(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
-    newest: &Revision,
+    newest: &Landed,
 ) -> SeamResult<PublishFollowed> {
     follow_as(seams, history, ask, Start::Again, Ok(newest.clone()))
 }
@@ -191,11 +205,11 @@ fn follow_as(
     history: &History,
     ask: &FollowPublish,
     start: Start,
-    head: SeamResult<Revision>,
+    head: SeamResult<Landed>,
 ) -> SeamResult<PublishFollowed> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: head.clone().ok(),
+        revision: judged_at(&head, history, &ask.branch),
         component: ask.component.clone(),
         version: Some(ask.version.clone()),
         ..Refusing::of(Act::Promote, ask.at)
@@ -220,20 +234,20 @@ struct Found {
     revision: Revision,
 }
 
-/// The policy's move `ask` names, under the policy at `head`, its refusals of
+/// The policy's move `ask` names, under the policy at `at_head`, its refusals of
 /// the whole act unrecorded, `refusing` naming the component and the index it resolved;
 /// each channel's refusal recorded on its own.
 fn publish_followed(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
-    (start, head): (Start, Revision),
+    (start, at_head): (Start, Landed),
     refusing: &mut Refusing,
 ) -> SeamResult<PublishFollowed> {
     // The head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares (a-version-belongs-to-a-declared-component).
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let head = at_head.revision().clone();
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());

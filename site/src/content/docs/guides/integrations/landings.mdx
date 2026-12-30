@@ -85,9 +85,17 @@ A version's tag is pushed to that same remote, so every clone of the
 repository builds on it, a bare clone among them. Where `[landing]` names no
 remote, git's `branch.<name>.remote` is the one, and where neither names one,
 `timber publish` is refused before it makes anything, since the tag would stay
-in that clone. `timber apply` reads the policy at the newest landing that the
-remote answers, whatever the clone's own branch holds, and applies nothing
-where the remote does not answer.
+in that clone.
+
+`timber apply`, `timber promote` and `timber follow` read the policy at the
+newest landing that the remote answers, whatever the clone's own branch holds.
+Where the remote does not answer, an apply applies nothing. A promote and a
+follow go on, since each apply judges the move again, and say the remote's
+words and which policy they have:
+
+```text
+The policy is from 4f1c9ae, read 2026-12-30T10:45:51Z. A newer one may have merged.
+```
 
 A host with no file, or a file with no `[landing]`, binds sluice where
 the repository is set up for it, its `HEAD` commit holding

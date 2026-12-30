@@ -29,8 +29,8 @@
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use timber_seams::{
-    Act, Branch, ChannelId, ComponentName, Landing, Mark, Revision, Seam, SeamError, SeamResult,
-    Seams, SignerId, Source, Version, Why,
+    printable, utc_text, Act, Branch, ChannelId, ComponentName, Landing, Mark, Newest, Read,
+    Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source, Version, Why,
 };
 
 use crate::after::follow_at;
@@ -171,17 +171,36 @@ const PUBLISH: Stops = Stops {
     again: "the publish",
 };
 
-const APPLY: Stops = Stops {
+const TO_APPLY: Stops = Stops {
     nothing: "nothing is applied",
-    again: "the apply",
+    again: APPLY,
 };
+
+/// An apply, as the act to start again.
+pub const APPLY: &str = "the apply";
+
+/// A move of a channel, as the act to start again.
+pub const MOVE: &str = "the move";
+
+/// The revision that a refusal of an act names: the one that its policy was
+/// read at, and where that could not be read, the checkout's own head.
+pub(crate) fn judged_at(
+    newest: &SeamResult<Landed>,
+    history: &History,
+    branch: &Branch,
+) -> Option<Revision> {
+    match newest {
+        Ok(landed) => Some(landed.revision().clone()),
+        Err(_) => history.head(branch).ok(),
+    }
+}
 
 /// The commit that `branch`'s newest landing landed; absent, naming the
 /// branch, where the landing has none, and unreadable in the landing's words
 /// where it answers as last fetched, since a newer one may have landed.
 fn newest(landing: &dyn Landing, branch: &Branch, stops: &Stops) -> SeamResult<Revision> {
     let answer = landing.newest()?;
-    let what = || format!("the newest landing of {branch}");
+    let what = || newest_of(branch);
     from_the_source(&answer.read, what).map_err(|not| match not {
         SeamError::Unreadable(mut unread) => {
             unread.what.push_str(&format!(
@@ -193,12 +212,114 @@ fn newest(landing: &dyn Landing, branch: &Branch, stops: &Stops) -> SeamResult<R
         }
         other => other,
     })?;
-    answer
-        .landings
-        .into_iter()
+    landed_last(answer, branch)
+}
+
+fn newest_of(branch: &Branch) -> String {
+    format!("the newest landing of {branch}")
+}
+
+/// The commit that `branch`'s newest landing landed, as `answer` gives it;
+/// absent, naming the branch, where it gives none.
+fn landed_last(answer: Newest, branch: &Branch) -> SeamResult<Revision> {
+    let mut landings = answer.landings.into_iter();
+    landings
         .find(|landing| landing.branch == *branch)
         .map(|landing| landing.revision)
-        .ok_or_else(|| SeamError::absent(&Source::new(Seam::Landing, BOUND), what()))
+        .ok_or_else(|| SeamError::absent(&Source::new(Seam::Landing, BOUND), newest_of(branch)))
+}
+
+/// A policy read while the landing's remote does not answer: the landed
+/// revision that it is from, when that was last read from the remote, in
+/// seconds since the Unix epoch, and the remote's own words. A newer one may
+/// have merged since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct AsOf {
+    pub revision: Revision,
+    #[serde(rename = "read_at", with = "utc_text")]
+    pub at: u64,
+    pub said: String,
+}
+
+impl AsOf {
+    /// The two lines that say so, `read` the time as the reader is shown one:
+    /// the remote's words, on their one line, and where the policy is from.
+    pub fn lines(&self, read: &str) -> [String; 2] {
+        let said: Vec<String> = self
+            .said
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(printable)
+            .collect();
+        let said = match said.is_empty() {
+            true => "the landing's remote does not answer".into(),
+            false => said.join(" "),
+        };
+        let policy = format!(
+            "The policy is from {}, read {read}. A newer one may have merged.",
+            self.revision
+        );
+        [said, policy]
+    }
+}
+
+/// The newest landing of a branch that is known here, and, where the landing's
+/// remote does not answer, as of when.
+#[derive(Clone, Debug)]
+pub struct NewestKnown {
+    pub landed: Landed,
+    pub as_of: Option<AsOf>,
+}
+
+/// The newest landing of `branch` as [`newest_landed`] reads it, but where the
+/// landing answers as last fetched, the newest that it answered then, or the
+/// checkout's own landed head where that holds it, with when and the remote's
+/// words: for an act that goes on and says so. `again` names the act in a
+/// refusal, as the one to start again.
+pub fn newest_known(
+    seams: &Seams,
+    history: &History,
+    branch: &Branch,
+    again: &'static str,
+) -> SeamResult<NewestKnown> {
+    let landing = seams.landing.as_ref();
+    let head = history.head(branch)?;
+    let own = Landed::check(landing, branch, &head)?;
+    let answer = landing.newest()?;
+    let read = answer.read.clone();
+    let newest = landed_last(answer, branch)?;
+    let landed = match &read {
+        Read::Kept { .. } if history.reaches(&head, &newest)? => own,
+        _ => newer(landing, history, (own, newest), again)?,
+    };
+    let as_of = match read {
+        Read::Source => None,
+        Read::Kept { at, said } => Some(AsOf {
+            revision: landed.revision().clone(),
+            at,
+            said,
+        }),
+    };
+    Ok(NewestKnown { landed, as_of })
+}
+
+/// `newest`, landed and brought into the checkout, which must hold the
+/// checkout's own landed head, `own`.
+fn newer(
+    landing: &dyn Landing,
+    history: &History,
+    (own, newest): (Landed, Revision),
+    again: &'static str,
+) -> SeamResult<Landed> {
+    if *own.revision() == newest {
+        return Ok(own);
+    }
+    let landed = Landed::check(landing, own.branch(), &newest)?;
+    if history.reaches(&newest, own.revision())? {
+        return Ok(landed);
+    }
+    Err(not_held(own.branch(), own.revision(), &newest, again))
 }
 
 /// The newest landing of `branch`, as an apply reads it: asked of the landing's
@@ -215,15 +336,8 @@ pub fn newest_landed(seams: &Seams, history: &History, branch: &Branch) -> SeamR
     // Read before the landing is asked, so the newest landing holds it.
     let head = history.head(branch)?;
     let own = Landed::check(landing, branch, &head)?;
-    let newest = newest(landing, branch, &APPLY)?;
-    if head == newest {
-        return Ok(own);
-    }
-    let landed = Landed::check(landing, branch, &newest)?;
-    if history.reaches(&newest, &head)? {
-        return Ok(landed);
-    }
-    Err(not_held(branch, &head, &newest, &APPLY))
+    let newest = newest(landing, branch, &TO_APPLY)?;
+    newer(landing, history, (own, newest), APPLY)
 }
 
 /// The newest landing of `ask`'s branch published, and then the policy's
@@ -276,7 +390,7 @@ fn published(
         // The check brings a landing that the checkout does not hold yet.
         landed = check(&revision)?;
         if !history.reaches(&revision, &head)? {
-            let not = not_held(&ask.branch, &head, &revision, &PUBLISH);
+            let not = not_held(&ask.branch, &head, &revision, PUBLISH.again);
             return recorded(seams, Err(not), refusing(&head));
         }
     }
@@ -288,15 +402,14 @@ fn published(
 /// The refusal of a checkout whose `branch` landed `head`, which `newest`, the
 /// newest landing as the landing answers it, does not hold: which of the two
 /// policies is the newer is not known.
-fn not_held(branch: &Branch, head: &Revision, newest: &Revision, stops: &Stops) -> SeamError {
+fn not_held(branch: &Branch, head: &Revision, newest: &Revision, again: &str) -> SeamError {
     SeamError::refused(
         &Source::new(Seam::Landing, BOUND),
         Why::Said,
         Some(format!(
             "the checkout's {branch} is at {head}, which {newest}, the newest landing of \
              {branch}, does not hold, so which policy is the newest is not known: bring the \
-             checkout's {branch} to the landing's, and start {} again",
-            stops.again
+             checkout's {branch} to the landing's, and start {again} again"
         )),
     )
 }
@@ -344,7 +457,7 @@ fn moves(
                     signer: ask.signer.clone(),
                     at: caller.now(),
                 },
-                landed.revision(),
+                landed,
             )
         });
         follow_all.push(Follow {
@@ -380,7 +493,7 @@ fn moves(
                     signer: ask.signer.clone(),
                     at: caller.now(),
                 },
-                Ok(landed.revision().clone()),
+                Ok(landed.clone()),
             )
         });
         Follow {

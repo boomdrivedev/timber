@@ -130,7 +130,7 @@ pub use copy::*;
 pub use counted::{Counted, Waits};
 pub use declared::*;
 pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVerified};
-pub use follow::{follow_publish, following, FollowPublish, PublishFollowed};
+pub use follow::{follow_publish, follow_publish_at, following, FollowPublish, PublishFollowed};
 pub use history::*;
 pub use in_force::*;
 pub use moved::{Moved, MovedEntry};

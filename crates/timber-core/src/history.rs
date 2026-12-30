@@ -24,7 +24,7 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, SeamError, SeamResult,
+    Branch, ComponentName, Mark, PushedRef, Read, RepositoryName, Revision, SeamError, SeamResult,
     SharedHistory, Source, TreeMerge, Why,
 };
 
@@ -476,6 +476,30 @@ impl History {
         Ok(tags)
     }
 
+    /// The revision that the tag `name`, which carries `prefix`, names, reached
+    /// from the landed revision; none where no history that is read holds it.
+    /// Where the landed revision was read as last fetched, the remote does not
+    /// answer, and the local tag is the answer where there is one, since a tag
+    /// names one revision for good. A tag that the local history lacks is read
+    /// as [`History::tags`] reads it.
+    pub(crate) fn tagged(
+        &self,
+        landed: &Landed,
+        prefix: &str,
+        name: &str,
+    ) -> SeamResult<Option<Revision>> {
+        if matches!(landed.read(), Read::Kept { .. }) {
+            if let Some(at) = self.tag_at(name)? {
+                if self.reaches(landed.revision(), &at)? {
+                    return Ok(Some(at));
+                }
+            }
+        }
+        let tags = self.tags(landed, prefix)?;
+        let tag = tags.into_iter().find(|tag| tag.name == name);
+        Ok(tag.map(|tag| tag.revision))
+    }
+
     /// Whether `later` is `earlier` or a descendant of it, read from the
     /// local history alone; absent naming a revision the history lacks
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -721,6 +745,12 @@ impl History {
     /// empty list where neither holds it.
     pub fn roots(&self, landed: &Landed) -> SeamResult<Vec<RepositoryName>> {
         Ok(self.root_record(landed)?.roots)
+    }
+
+    /// The roots as [`History::roots`] last read them, from the repository's
+    /// copy alone; empty where it holds none.
+    pub(crate) fn roots_as_last_read(&self) -> SeamResult<Vec<RepositoryName>> {
+        self.walk_roots(self.root_copy()?, &local())
     }
 
     /// `root`, lowercased, recorded after the record as read: a commit
