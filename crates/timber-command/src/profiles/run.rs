@@ -5,7 +5,8 @@
 //! a run of an adapter's apply, where timber runs in a terminal, has that
 //! terminal instead, so a person sees what it shows and answers what it
 //! asks. A run that tells a tool of a deploy has a limit, at which it is
-//! ended with each process it started.
+//! ended with each process it started, and each run that an apply makes after
+//! its begin is ended at that run's hour ([`hour`]).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -13,6 +14,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use timber_seams::{Ended, SeamError, SeamResult, Source};
+
+pub(crate) mod hour;
 
 /// The variables that point git at another repository, work tree or
 /// index than the one a profile names, as a hook or a gate running
@@ -228,15 +231,15 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
 /// Ends each process of the group that `child`, not yet waited for, leads,
 /// and waits for `child`.
 fn end_group(child: &mut std::process::Child) -> std::io::Result<()> {
-    signal_group(child)?;
+    signal_group(child, libc::SIGKILL)?;
     child.wait().map(|_| ())
 }
 
-fn signal_group(child: &std::process::Child) -> std::io::Result<()> {
+fn signal_group(child: &std::process::Child, signal: libc::c_int) -> std::io::Result<()> {
     let group = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
     // SAFETY: `kill` takes two integers and touches no memory. The child is
     // not reaped, so its id names no other process's group.
-    if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+    if unsafe { libc::kill(-group, signal) } == 0 {
         return Ok(());
     }
     match std::io::Error::last_os_error() {
@@ -280,6 +283,9 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         Some(limit) if call.input.is_some() => return fed_within(call, limit),
         Some(limit) => return within(call, limit),
         None => {}
+    }
+    if let Some(hour) = hour::of_the_run() {
+        return hour::within_the_hour(call, hour);
     }
     let mut command = command(call);
     if call.terminal {

@@ -192,6 +192,15 @@ impl DriveStore for DriveRig {
     fn record(&self, r: &Record) -> SeamResult<()> {
         self.alone(|alone| alone.record(r))
     }
+    fn record_apply(&self, r: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.alone(|alone| alone.record_apply(r))
+    }
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.alone(|alone| alone.apply_events(of))
+    }
     fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.alone(|alone| alone.published(c))
     }
@@ -338,6 +347,7 @@ fn the_drive_stores_group_over_timber_local() {
             "a drive store never read from its source",
             "a policy recorded as last read",
             "signed policies as last read",
+            "a begin that waits",
         ],
         "{report:?}"
     );

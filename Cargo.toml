@@ -188,6 +188,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # https URL with a host, which the crate's graph locks already
 # (an-installations-address-is-declared-in-its-policy).
 url = "2"
+# The id of a start, a run and an ask, a UUID version 7, as the store's events
+# write each (timber-records-each-apply-start-in-its-own-store).
+uuid = { version = "1", features = ["v7"] }
 toml_edit = "0.25"
 # timber's store for each drive, opened through weir's one way for a tool
 # to open its store for a drive (a-tool-opens-its-store-for-a-drive-through-weir-resident),

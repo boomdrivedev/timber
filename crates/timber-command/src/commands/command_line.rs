@@ -1535,6 +1535,10 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
             },
         );
     }
+    let (component, channel) = (stable().component_name(), stable().name);
+    let names: Vec<InstallationName> = declared.iter().map(|n| InstallationName::new(*n)).collect();
+    let follows: Vec<_> = names.iter().map(|n| (&component, n, &channel)).collect();
+    host.fakes.drive_store.declares(&follows);
     let after: Vec<InstallationName> = after.iter().map(|e| InstallationName::new(*e)).collect();
     host.fakes.policy.after(
         &second(),

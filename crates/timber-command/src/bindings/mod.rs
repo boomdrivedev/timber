@@ -1188,6 +1188,15 @@ impl DriveStore for NoDriveStore {
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
         Err(self.absent())
     }
+    fn record_apply(&self, _: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        Err(self.absent())
+    }
+    fn apply_events(
+        &self,
+        _: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        Err(self.absent())
+    }
     fn published(
         &self,
         _: Option<&timber_seams::ComponentName>,

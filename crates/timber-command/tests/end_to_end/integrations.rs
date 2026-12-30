@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 use timber_command::profiles::policy::file::PolicyFile;
-use timber_seams::{InstallationName, Policy, Revision};
+use timber_seams::{DriveStore as _, InstallationName, Policy, Revision};
 
 use crate::credentials::{World, FILES, NAME, VALUE};
 use crate::scratch::{Scratch, MAIN, POLICY_FILE};
@@ -340,6 +340,22 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         {
             wrong.push(format!("{name}: {why:?}, {}", last["description"]));
         }
+    }
+    // Nor does the store, whose ends and refusals the cloud and a status show.
+    let store = world.store();
+    let events = store.apply_events(None).unwrap().events;
+    let ends = events.iter().filter(|e| e.name == "v1.ApplyFinished");
+    let refusals = store.refusals().unwrap();
+    let said: Vec<String> = ends
+        .map(|end| end.args["answer"]["words"].to_string())
+        .chain(refusals.into_iter().map(|refused| refused.words))
+        .collect();
+    assert!(said.len() >= TARGETS.len(), "{said:?}");
+    for words in &said {
+        assert!(
+            !words.contains(VALUE) && !words.contains(ENCODED),
+            "{words}"
+        );
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let installer = world.read("installer");

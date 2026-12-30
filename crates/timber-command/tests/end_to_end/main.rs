@@ -78,6 +78,7 @@ mod registry_store;
 mod serve;
 mod shared_history;
 mod signed_results;
+mod starts;
 mod status_across_machines;
 mod surfaces;
 

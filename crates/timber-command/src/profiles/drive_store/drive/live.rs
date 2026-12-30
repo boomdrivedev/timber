@@ -49,14 +49,15 @@ use serde_json::{Map, Value};
 use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
 use timber_seams::{
-    utc, utc_seconds, AccessTime, Act, ActRefused, AgentRules, AppliedBy, Branch, Chain, ChangeOf,
-    ChannelId, ChannelName, Check, Claim, ClaimKind, CloudSync, ComponentName, DeclaredPolicy,
-    Digest, Ecosystem, EcosystemName, Envelope, HeldReport, HeldReports, HeldSignedPolicies,
-    InstallationAddress, InstallationId, InstallationName, LineValues, NotesFrom, Placed,
+    utc, utc_seconds, AccessTime, Act, ActRefused, AgentRules, AppliedBy, AppliedTo, ApplyAnswer,
+    ApplyEvents, ApplyRecord, Branch, Chain, ChangeOf, ChannelId, ChannelName, Check, Claim,
+    ClaimKind, CloudSync, ComponentName, DeclaredPolicy, Digest, Ecosystem, EcosystemName,
+    EndsWith, Envelope, HeldReport, HeldReports, HeldSignedPolicies, InstallationAddress,
+    InstallationId, InstallationName, InstallationReport, LineValues, NotesFrom, Placed,
     PolicyChannel, PolicyClaim, PolicyInstallation, Promotion, PromotionPolicy, Publish,
     PushRefusal, Read, Record, RepositoryName, Revision, Seam, SeamError, SeamResult, SignedPolicy,
-    SignerId, SoakTime, Source, StartedBy, StoreSync, Suite, SyncFailure, Team, Version,
-    VersionNotes, VersionOutput, WaitingChange, WaitingLine, Why,
+    SignerId, SoakTime, Source, StartedBy, Stood, StoreEvent, StoreSync, Suite, SyncFailure, Team,
+    Version, VersionNotes, VersionOutput, WaitingChange, WaitingLine, Why,
 };
 use timber_seams::{Taken, Took, REPOSITORY_COMPONENT};
 use timber_verify::export::{self, chain_of, Document, TreeHash};
@@ -559,30 +560,10 @@ impl<'a> LiveDriveStore<'a> {
                     at: utc(now()),
                 })
             }
-            Record::Report(report) => {
-                let digest = report.envelope.digest();
-                let what = format!("the report {digest}");
-                let held = self.rows(
-                    &format!(
-                        "select seq from reports where repository = {} and digest = {}",
-                        literal(self.keeping.bound()),
-                        literal(digest.as_str())
-                    ),
-                    &what,
-                )?;
-                if !held.is_empty() {
-                    return Ok(());
-                }
-                Event::Reported(v1::Reported {
-                    repository: bound,
-                    component: v1::Component(report.component.to_string()),
-                    installation: v1::Installation(report.installation.to_string()),
-                    channel: v1::Channel(report.channel.to_string()),
-                    index: v1::Digest(report.index.to_string()),
-                    digest: v1::Digest(digest.to_string()),
-                    envelope: v1::Envelope(encoded(&report.envelope)),
-                })
-            }
+            Record::Report(report) => match self.report_event(report)? {
+                Some(event) => event,
+                None => return Ok(()),
+            },
             Record::SignedPolicy(signed) => {
                 let digest = signed.envelope.digest();
                 let what = format!("the signed policy {digest}");
@@ -651,29 +632,7 @@ impl<'a> LiveDriveStore<'a> {
                         .map_err(|said| self.unreadable(&what, said))?,
                 )
             }
-            Record::Refusal(refused) => Event::Refused(v1::Refused {
-                repository: v1::Repository(self.keeping.bound().to_string()),
-                act: match refused.act {
-                    Act::Publish => v1::RefusedAct::Publish,
-                    Act::Promote => v1::RefusedAct::Promote,
-                    Act::Apply => v1::RefusedAct::Apply,
-                    Act::Policy => v1::RefusedAct::Policy,
-                },
-                branch: refused.branch.as_ref().map(ToString::to_string),
-                revision: refused.revision.as_ref().map(ToString::to_string),
-                component: refused.component.as_ref().map(ToString::to_string),
-                version: refused.version.as_ref().map(ToString::to_string),
-                channel: refused.channel.as_ref().map(ToString::to_string),
-                installation: refused.installation.as_ref().map(ToString::to_string),
-                index: refused.index.as_ref().map(ToString::to_string),
-                source: v1::Source {
-                    seam: source_seam(refused.source.seam),
-                    profile: recorded_words(&refused.source.profile),
-                },
-                words: recorded_words(&refused.words),
-                offer: None,
-                at: utc(refused.at),
-            }),
+            Record::Refusal(refused) => self.refusal_event(refused),
         };
         let what = match &event {
             Event::Published(_) => "the record of a publish",
@@ -686,13 +645,212 @@ impl<'a> LiveDriveStore<'a> {
             | Event::ApplyJobStarted(_)
             | Event::ApplyFinished(_)
             | Event::ApplyTimedOut(_)
-            | Event::ApplyRetryRequested(_) => "the record of an apply's start",
+            | Event::ApplyRetryRequested(_) => "the record of an apply's run",
             Event::ChannelClosed(_)
             | Event::PolicyLanded(_)
             | Event::RunCarried(_)
             | Event::SignedPolicyOffered(_) => "an event that the cloud writes",
         };
         self.commit(vec![event], what).await
+    }
+
+    /// The event of `report`, or none where the store holds it already, by
+    /// its envelope's digest.
+    fn report_event(&self, report: &InstallationReport) -> SeamResult<Option<Event>> {
+        let digest = report.envelope.digest();
+        let what = format!("the report {digest}");
+        let held = self.rows(
+            &format!(
+                "select seq from reports where repository = {} and digest = {}",
+                literal(self.keeping.bound()),
+                literal(digest.as_str())
+            ),
+            &what,
+        )?;
+        if !held.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Event::Reported(v1::Reported {
+            repository: v1::Repository(self.keeping.bound().to_string()),
+            component: v1::Component(report.component.to_string()),
+            installation: v1::Installation(report.installation.to_string()),
+            channel: v1::Channel(report.channel.to_string()),
+            index: v1::Digest(report.index.to_string()),
+            digest: v1::Digest(digest.to_string()),
+            envelope: v1::Envelope(encoded(&report.envelope)),
+        })))
+    }
+
+    /// The event of `refused`.
+    fn refusal_event(&self, refused: &ActRefused) -> Event {
+        Event::Refused(v1::Refused {
+            repository: v1::Repository(self.keeping.bound().to_string()),
+            act: match refused.act {
+                Act::Publish => v1::RefusedAct::Publish,
+                Act::Promote => v1::RefusedAct::Promote,
+                Act::Apply => v1::RefusedAct::Apply,
+                Act::Policy => v1::RefusedAct::Policy,
+            },
+            branch: refused.branch.as_ref().map(ToString::to_string),
+            revision: refused.revision.as_ref().map(ToString::to_string),
+            component: refused.component.as_ref().map(ToString::to_string),
+            version: refused.version.as_ref().map(ToString::to_string),
+            channel: refused.channel.as_ref().map(ToString::to_string),
+            installation: refused.installation.as_ref().map(ToString::to_string),
+            index: refused.index.as_ref().map(ToString::to_string),
+            source: source_written(&refused.source),
+            words: recorded_words(&refused.words),
+            offer: None,
+            at: utc(refused.at),
+        })
+    }
+
+    /// `record` of an apply held as one commit, whatever the read, an end
+    /// after the report or the refusal of its run, and where it stands then:
+    /// held once the store is read from its source with nothing waiting, and
+    /// else waiting, with the sync's words
+    /// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    pub async fn record_apply(&self, record: &ApplyRecord) -> SeamResult<Stood> {
+        let mut events = Vec::new();
+        if let ApplyRecord::End {
+            with: Some(with), ..
+        } = record
+        {
+            match with.as_ref() {
+                EndsWith::Report(report) => events.extend(self.report_event(report)?),
+                EndsWith::Refusal(refused) => events.push(self.refusal_event(refused)),
+            }
+        }
+        let what = record.what();
+        events.push(
+            self.apply_event(record)
+                .map_err(|said| self.unreadable(&what, said))?,
+        );
+        self.commit(events, &what).await?;
+        Ok(match self.read() {
+            Ok(read) => match read.away() {
+                None => Stood::Held,
+                Some((_, said)) => Stood::Waits(said.to_string()),
+            },
+            Err(said) => Stood::Waits(said),
+        })
+    }
+
+    /// The event of `record`, each field of its published form given.
+    fn apply_event(&self, record: &ApplyRecord) -> Result<Event, String> {
+        let of = record.of();
+        let repository = v1::Repository(self.keeping.bound().to_string());
+        let component = v1::Component(of.component.to_string());
+        let installation = v1::Installation(of.installation.to_string());
+        Ok(match record {
+            ApplyRecord::Start(start) => Event::ApplyStarted(v1::ApplyStarted {
+                asked: start.asked.as_ref().map(ToString::to_string),
+                at: utc(start.at),
+                by: v1::ApplyStartedBy::CommandLine,
+                channel: v1::Channel(start.channel.to_string()),
+                component,
+                id: v1::Start(start.id.to_string()),
+                index: v1::Digest(start.index.to_string()),
+                installation,
+                replaces: start.replaces.as_ref().map(ToString::to_string),
+                repository,
+                try_: i64::try_from(start.try_).map_err(|e| e.to_string())?,
+                wait_until: utc(start.wait_until),
+            }),
+            ApplyRecord::Begin(begin) => Event::ApplyJobStarted(v1::ApplyJobStarted {
+                at: utc(begin.at),
+                component,
+                installation,
+                repository,
+                run: v1::Run(begin.run.to_string()),
+                start: v1::Start(begin.start.to_string()),
+            }),
+            ApplyRecord::End { end, .. } => Event::ApplyFinished(v1::ApplyFinished {
+                answer: answer_written(&end.answer),
+                at: utc(end.at),
+                component,
+                installation,
+                repository,
+                run: v1::Run(end.run.to_string()),
+                start: v1::Start(end.start.to_string()),
+            }),
+            ApplyRecord::Lapse(lapse) => Event::ApplyTimedOut(v1::ApplyTimedOut {
+                at: utc(lapse.at),
+                component,
+                installation,
+                repository,
+                run: lapse.run.as_ref().map(ToString::to_string),
+                start: v1::Start(lapse.start.to_string()),
+            }),
+            ApplyRecord::Again(ask) => Event::ApplyRetryRequested(v1::ApplyRetryRequested {
+                at: utc(ask.at),
+                component,
+                id: ask.id.to_string(),
+                installation,
+                member: None,
+                repository,
+                start: v1::Start(ask.start.to_string()),
+            }),
+        })
+    }
+
+    /// Each event of the store's log that timber's rule of when reads of the
+    /// bound root, in the log's order: of the installation `of`, or of each
+    /// where none is given, with each move and close of a channel of its
+    /// component and each policy; and each event whose name the pinned set
+    /// lacks, wherever it is of, since a reader stops at it
+    /// (each-event-is-critical-unless-its-schema-marks-it-skippable). They are
+    /// read from the log, since no table holds a close or an unknown event;
+    /// unreadable with the sync's words where the store was never read from
+    /// its source.
+    pub fn apply_events(&self, of: Option<&AppliedTo>) -> SeamResult<ApplyEvents> {
+        let what = match of {
+            Some(of) => format!("the events of {of}"),
+            None => "the events of each installation".into(),
+        };
+        let read = self.read().map_err(|said| self.unreadable(&what, said))?;
+        let events = logged(self.store, i64::MAX.unsigned_abs())
+            .map_err(|said| self.unreadable(&what, said))?
+            .into_iter()
+            .filter(|event| self.is_read_by_the_rule(event, of))
+            .map(|event| StoreEvent {
+                skippable: super::events::SKIPPABLE.contains(&event.name.as_str()),
+                name: event.name,
+                args: event.args,
+            })
+            .collect();
+        Ok(ApplyEvents {
+            repository: self.keeping.bound().to_string(),
+            events,
+            read,
+        })
+    }
+
+    /// Whether the rule of when reads `event` for `of`
+    /// ([`LiveDriveStore::apply_events`]).
+    fn is_read_by_the_rule(&self, event: &export::Event, of: Option<&AppliedTo>) -> bool {
+        if !super::SPOKEN.contains(&event.name.as_str()) {
+            return true;
+        }
+        let is =
+            |key: &str, named: &str| event.args.get(key).and_then(Value::as_str) == Some(named);
+        if !is("repository", self.keeping.bound()) {
+            return false;
+        }
+        let of_component = of.is_none_or(|of| is("component", of.component.as_str()));
+        match event.name.as_str() {
+            "v1.Declared" => true,
+            "v1.Promoted" | "v1.ChannelClosed" => of_component,
+            "v1.Reported"
+            | "v1.ApplyStarted"
+            | "v1.ApplyJobStarted"
+            | "v1.ApplyFinished"
+            | "v1.ApplyTimedOut"
+            | "v1.ApplyRetryRequested" => {
+                of_component && of.is_none_or(|of| is("installation", of.installation.as_str()))
+            }
+            _ => false,
+        }
     }
 
     /// How the store is read now, by design 5's rule: from the source, or
@@ -1844,6 +2002,36 @@ fn named_of<'r>(row: &'r Map<String, Value>, column: &str) -> Result<Option<&'r 
 }
 
 /// The store's word for a refusal's seam, the seam's own.
+/// A source as an event holds it, its profile with no path and no secret.
+fn source_written(source: &Source) -> v1::Source {
+    v1::Source {
+        seam: source_seam(source.seam),
+        profile: recorded_words(&source.profile),
+    }
+}
+
+/// A run's answer as its end holds it, each source's words with no path and
+/// no secret, as a refusal's are.
+fn answer_written(answer: &ApplyAnswer) -> v1::ApplyFinishedAnswer {
+    match answer {
+        ApplyAnswer::Converged { index } => v1::ApplyFinishedAnswer::Converged {
+            index: v1::Digest(index.to_string()),
+        },
+        ApplyAnswer::Refused { source, words } => v1::ApplyFinishedAnswer::Refused {
+            source: source_written(source),
+            words: recorded_words(words),
+        },
+        ApplyAnswer::Unreadable { source, words } => v1::ApplyFinishedAnswer::Unreadable {
+            source: source_written(source),
+            words: recorded_words(words),
+        },
+        ApplyAnswer::Absent { source, words } => v1::ApplyFinishedAnswer::Absent {
+            source: source_written(source),
+            words: recorded_words(words),
+        },
+    }
+}
+
 fn source_seam(seam: Seam) -> v1::SourceSeam {
     match seam {
         Seam::Store => v1::SourceSeam::Store,
@@ -2102,6 +2290,184 @@ mod tests {
         assert_eq!(number_of(7), Ok(7));
         let said = number_of(-1).unwrap_err();
         assert!(said.contains("-1"), "{said}");
+    }
+
+    fn id(n: u32) -> timber_seams::ActId {
+        timber_seams::ActId::parse(&format!("019b2f1e-7c40-7a11-9e2d-{n:012x}")).unwrap()
+    }
+
+    /// `live` of `site`.
+    fn live_of_site() -> AppliedTo {
+        AppliedTo {
+            component: ComponentName::new("site"),
+            installation: InstallationName::new("live"),
+        }
+    }
+
+    /// The end of the run 2 under the start 1 with `answer`.
+    fn ended(answer: ApplyAnswer, with: Option<EndsWith>) -> ApplyRecord {
+        ApplyRecord::End {
+            end: timber_seams::ApplyEnd {
+                of: live_of_site(),
+                start: id(1),
+                run: id(2),
+                answer,
+                at: 1_767_226_000,
+            },
+            with: with.map(Box::new),
+        }
+    }
+
+    fn unreadable(words: &str) -> ApplyAnswer {
+        ApplyAnswer::Unreadable {
+            source: Source::new(Seam::Host, "keys"),
+            words: words.into(),
+        }
+    }
+
+    /// The rows of the table `table`, in the order of the store's log.
+    fn all_rows(store: &OpenStore, table: &str) -> Vec<Map<String, Value>> {
+        let tables = store.tables().expect("the store is open");
+        let sql = format!("select * from {table} order by seq");
+        tables.rows(&sql, &[]).unwrap()
+    }
+
+    // Requirement: The table of starts keeps each of the five events
+
+    /// Each of the five is a row that names its start, with the event as the
+    /// store holds it, whole by its published form.
+    #[test]
+    fn the_table_of_starts_keeps_each_of_the_five_events() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let app = Keeping::new(&repository("App"), &[]);
+            let app = LiveDriveStore::new(&store, &app, &reading);
+            let of = live_of_site;
+            let start = |n: u32, asked: Option<u32>| {
+                ApplyRecord::Start(timber_seams::ApplyStart {
+                    of: of(),
+                    id: id(n),
+                    channel: ChannelName::new("beta"),
+                    index: Digest::of(b"0.4.0's index"),
+                    try_: 1,
+                    wait_until: 1_767_226_500,
+                    replaces: None,
+                    asked: asked.map(id),
+                    at: 1_767_225_600,
+                })
+            };
+            let records = [
+                start(1, None),
+                ApplyRecord::Begin(timber_seams::ApplyBegin {
+                    of: of(),
+                    start: id(1),
+                    run: id(2),
+                    at: 1_767_225_700,
+                }),
+                ended(unreadable("the keys' store is locked"), None),
+                ApplyRecord::Again(timber_seams::ApplyAgain {
+                    of: of(),
+                    id: id(3),
+                    start: id(1),
+                    at: 1_767_226_100,
+                }),
+                start(4, Some(3)),
+                ApplyRecord::Lapse(timber_seams::ApplyLapse {
+                    of: of(),
+                    start: id(4),
+                    run: None,
+                    at: 1_767_230_000,
+                }),
+            ];
+            for record in &records {
+                assert_eq!(app.record_apply(record).await.unwrap(), Stood::Held);
+            }
+            let rows = all_rows(&store, "starts");
+            let held: Vec<(&str, &str)> = rows
+                .iter()
+                .map(|row| {
+                    (
+                        row["name"].as_str().unwrap(),
+                        row["start"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            let (first, second) = (id(1), id(4));
+            let (first, second) = (first.as_str(), second.as_str());
+            assert_eq!(
+                held,
+                [
+                    ("v1.ApplyStarted", first),
+                    ("v1.ApplyJobStarted", first),
+                    ("v1.ApplyFinished", first),
+                    ("v1.ApplyRetryRequested", first),
+                    ("v1.ApplyStarted", second),
+                    ("v1.ApplyTimedOut", second),
+                ]
+            );
+            let event = |n: usize| match &rows[n]["event"] {
+                Value::String(text) => serde_json::from_str(text).unwrap(),
+                other => other.clone(),
+            };
+            for (n, row) in rows.iter().enumerate() {
+                assert_eq!(row["seq"], n + 1);
+                assert_eq!(row["repository"], "acme/app");
+                assert_eq!(
+                    (&row["component"], &row["installation"]),
+                    (&Value::from("site"), &Value::from("live"),)
+                );
+            }
+            assert_eq!(event(0)["by"], "command-line");
+            assert_eq!(event(1)["run"], id(2).as_str());
+            assert_eq!(
+                event(2)["answer"],
+                serde_json::json!({
+                    "type": "unreadable",
+                    "source": { "seam": "host", "profile": "keys" },
+                    "words": "the keys' store is locked",
+                })
+            );
+            assert_eq!(event(3)["member"], Value::Null);
+            assert_eq!(event(4)["asked"], id(3).as_str());
+        });
+    }
+
+    // Requirement: What ends a run together is one commit
+
+    #[test]
+    fn a_report_and_its_end_are_one_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let reading = Reading::new(kit.state(), &local(), false);
+            let app = Keeping::new(&repository("App"), &[]);
+            let app = LiveDriveStore::new(&store, &app, &reading);
+            let index = Digest::of(b"0.4.0's index");
+            let report = InstallationReport {
+                installation: InstallationName::new("live"),
+                component: ComponentName::new("site"),
+                channel: ChannelName::new("beta"),
+                index: index.clone(),
+                envelope: signed("a").envelope,
+            };
+            // The store refuses an end that says nothing, and holds neither.
+            let bad = ended(unreadable(""), Some(EndsWith::Report(report.clone())));
+            let refused = app.record_apply(&bad).await;
+            assert!(
+                matches!(refused, Err(SeamError::Unreadable(_))),
+                "{refused:?}"
+            );
+            assert!(all_rows(&store, "reports").is_empty());
+            assert!(all_rows(&store, "starts").is_empty());
+
+            let converged = ApplyAnswer::Converged { index };
+            let good = ended(converged, Some(EndsWith::Report(report)));
+            assert_eq!(app.record_apply(&good).await.unwrap(), Stood::Held);
+            let (reports, starts) = (all_rows(&store, "reports"), all_rows(&store, "starts"));
+            assert_eq!((reports.len(), starts.len()), (1, 1));
+            assert_eq!(reports[0]["seq"].as_i64(), Some(1));
+            assert_eq!(starts[0]["seq"].as_i64(), Some(2));
+        });
     }
 
     /// A signed policy recorded twice is held once, by its envelope's

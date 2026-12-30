@@ -121,6 +121,17 @@ impl DriveStore for Alone {
         self.with_drive_store(|drive_store| self.block_on(drive_store.record(record)))
     }
 
+    fn record_apply(&self, record: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.with_drive_store(|drive_store| self.block_on(drive_store.record_apply(record)))
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.with_drive_store(|drive_store| drive_store.apply_events(of))
+    }
+
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.with_drive_store(|drive_store| drive_store.published(component))
     }

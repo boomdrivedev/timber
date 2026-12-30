@@ -687,6 +687,22 @@ impl DriveStore for Client {
         )
     }
 
+    fn record_apply(&self, record: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.ask(
+            true,
+            Ask::RecordApply {
+                record: record.clone(),
+            },
+        )
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.ask(false, Ask::ApplyEvents { of: of.cloned() })
+    }
+
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.ask(
             false,
