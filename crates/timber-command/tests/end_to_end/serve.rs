@@ -191,15 +191,7 @@ fn the_page_is_named_and_the_process_started_where_none_answers() {
         "[landing]\nbranch = { remote = \"origin\" }\n",
     )
     .unwrap();
-    // The remote's address names the repository; git reads it from the
-    // scratch remote.
-    let address_of = "https://example.com/o/r.git";
-    repo.git(&["remote", "set-url", "origin", address_of]);
-    repo.git(&[
-        "config",
-        &format!("url.{}.insteadOf", scratch.remote.display()),
-        address_of,
-    ]);
+    scratch.named("o/r");
     let address = free();
     let started = host.clone();
     let answered = page(

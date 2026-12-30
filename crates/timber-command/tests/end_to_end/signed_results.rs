@@ -113,6 +113,7 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let repo = &scratch.repo;
     repo.git(&["config", "branch.main.remote", "origin"]);
     repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
+    scratch.named("acme/site");
     let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
     let pool = StandIn::start();
     let outputs = build_outputs(&[("site", CHECK)]);
@@ -135,7 +136,7 @@ fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let archive = archive();
     let made = Digest::of(&archive);
     let ran = Ran::made(CHECK, BUILD, &made);
-    let run = pool.signs(&Recorder::statement("c0ffee", SYSTEM, &[ran]), "pool");
+    let run = pool.signs(&recorder.statement("c0ffee", SYSTEM, &[ran]), "pool");
     let folder = scratch.path().join("run");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join(format!("{BUILD}.tar.gz")), &archive).unwrap();

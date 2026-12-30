@@ -7,7 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
-import { faults } from "./pages.mjs";
+import { faults, namesOf } from "./pages.mjs";
 
 const pricing = '<a href="https://app.timber.dev/pricing">Pricing</a>';
 const signUp = '<a href="https://app.timber.dev/auth/sign-in">Sign up</a>';
@@ -88,6 +88,50 @@ const table = (rows) =>
     .join("")}</tbody></table>`;
 const errorsPage = (kindRows, codeRows) =>
   page({ actions: "", body: `${table(kindRows)}${table(codeRows)}` });
+
+// The page of the stores, and the names that timber writes in a registry,
+// written out here.
+const storesPath = "guides/integrations/stores/index.html";
+const names = [
+  "application/vnd.timber.index.v1",
+  "application/vnd.timber.artifact.&lt;ecosystem&gt;.v1",
+  "application/vnd.timber.meta.v1+json",
+  "application/vnd.dsse.envelope.v1+json",
+  "application/vnd.timber.claim.v1",
+  "application/vnd.timber.cache.v1",
+  "dev.timber.component",
+  "dev.timber.ecosystem",
+  "dev.timber.name",
+  "dev.timber.repository",
+  "dev.timber.mark",
+  "dev.timber.previous",
+  "dev.timber.causes",
+  "dev.timber.private",
+  "dev.timber.breaking",
+  "dev.timber.subject",
+  "dev.timber.store-name",
+];
+const storesPage = (names) =>
+  page({ actions: "", body: table(names.map((name) => [name, "what it is for"])) });
+
+describe("namesOf", () => {
+  test("reads each constant of the module, and none outside it", () => {
+    const code = [
+      'pub const OTHER: &str = "org.example.other";',
+      "pub mod names {",
+      "    /// A type; its ecosystem stands in the middle.",
+      '    const TYPE: (&str, &str) = ("a.", ".v1");',
+      "    pub const LONG: &str =",
+      '        "b.v1";',
+      "    pub fn made() -> String {",
+      '        String::from("c")',
+      "    }",
+      "}",
+      'pub const AFTER: &str = "org.example.after";',
+    ].join("\n");
+    expect(namesOf(code)).toEqual(["a.<ecosystem>.v1", "b.v1"]);
+  });
+});
 
 describe("faults", () => {
   test("a page with no fault has none", () => {
@@ -294,6 +338,25 @@ describe("faults", () => {
     expect(faults("design/index.html", errorsPage([], []))).toEqual([]);
   });
 
+  test("the stores page with each name that timber writes has no fault", () => {
+    expect(faults(storesPath, storesPage(names))).toEqual([]);
+  });
+
+  test("a stores page that lacks a name is names, naming the page and the name", () => {
+    for (const name of ["dev.timber.causes", "application/vnd.dsse.envelope.v1+json"]) {
+      const found = faults(storesPath, storesPage(names.filter((held) => held !== name)));
+      expect(kinds(found)).toEqual(["names"]);
+      expect(found[0].message).toContain(storesPath);
+      expect(found[0].message).toContain(name);
+    }
+  });
+
+  test("a stores page with a name that timber does not write is names, naming it", () => {
+    const found = faults(storesPath, storesPage([...names, "dev.timber.colour"]));
+    expect(kinds(found)).toEqual(["names"]);
+    expect(found[0].message).toContain("dev.timber.colour");
+  });
+
   test("an amount of money in a page's words is a price, naming the page and the amount", () => {
     const body = "<p>Each runner costs $9 a seat a month.</p>";
     expect(faults("pricing/index.html", page({ body }))).toEqual([
@@ -417,6 +480,11 @@ describe("the built site", () => {
     expect(existsSync(join(dist, errorsPath))).toBe(true);
     expect(builtFaults("errors")).toEqual([]);
     expect(hrefs("overview/index.html", "nav.sidebar a[href]")).toContain("/reference/errors/");
+  });
+
+  test("holds each name that timber writes in a registry", () => {
+    expect(existsSync(join(dist, storesPath))).toBe(true);
+    expect(builtFaults("names")).toEqual([]);
   });
 
   test("links the overview from the start page", () => {

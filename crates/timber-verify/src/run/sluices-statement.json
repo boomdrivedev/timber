@@ -69,7 +69,8 @@
           "confined": true,
           "memory_bytes": 8589934592,
           "network": "localhost",
-          "at": "2026-12-22T12:00:00Z"
+          "at": "2026-12-22T12:00:00Z",
+          "repository": "https://github.com/acme/app"
         }
       }
     ],

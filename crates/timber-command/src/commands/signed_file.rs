@@ -17,16 +17,18 @@ use timber_seams::{Envelope, Seam, SeamError, SeamResult, Signature, SignerId, S
 /// `ssh-keygen -Y sign` writes one.
 const LINE: usize = 70;
 
-/// The file at `path` read as DSSE's JSON with one signature, the standard
-/// base64 of a key's `SSHSIG` blob, into timber's envelope. The key is taken
-/// from the signature, which names the envelope's signer and its key id by
-/// the key's fingerprint, and a `keyid` of another key is refused; the
-/// signature is held in the armored form `ssh-keygen` writes. So one signed
-/// act is one envelope, whatever the file leaves out or how it is laid out,
-/// and its digest is the same on each read. Nothing is verified: the name
-/// decides nothing at any check (core.7). Unreadable naming the path, with
-/// the reader's or the parser's words, where the file cannot be read or
-/// holds no such envelope, a Sigstore bundle told by name.
+/// The file at `path` read as DSSE's JSON with one signature into timber's
+/// envelope. Its `sig` is the base64 of the text of the `.sig` file, as
+/// `ssh-keygen -Y sign` writes one and as every record of timber's holds an
+/// SSH signature, and the envelope keeps those bytes. Any other form of a
+/// signature is refused. The key is taken from the signature, which names the
+/// envelope's signer and its key id by the key's fingerprint, and a `keyid` of
+/// another key is refused. So one signed act is one envelope, whatever the
+/// file leaves out or how its JSON is laid out, and its digest is the same on
+/// each read. Nothing is verified: the name decides nothing at any check
+/// (core.7). Unreadable naming the path, with the reader's or the parser's
+/// words, where the file cannot be read or holds no such envelope, a Sigstore
+/// bundle told by name.
 pub fn read(path: &Path) -> SeamResult<Envelope> {
     let unreadable = |words: String| {
         SeamError::unreadable(
@@ -61,8 +63,11 @@ fn envelope(dsse: &Value) -> Result<Envelope, String> {
             signatures.len()
         ));
     };
-    let sig = armored(&decoded(held, "sig")?);
-    let key = weir_sign::signing_key(&sig).ok_or("the DSSE envelope's sig is no SSH signature")?;
+    let sig = decoded(held, "sig")?;
+    let sig = as_written(&sig).ok_or(
+        "the DSSE envelope's sig is not the text of a .sig file as ssh-keygen writes it, in base64",
+    )?;
+    let key = weir_sign::signing_key(sig).ok_or("the DSSE envelope's sig is no SSH signature")?;
     let key = weir_sign::fingerprint(&key);
     match held.get("keyid") {
         None | Some(Value::Null) => {}
@@ -80,7 +85,7 @@ fn envelope(dsse: &Value) -> Result<Envelope, String> {
         Signature {
             signer: SignerId::new(&key),
             keyid: key,
-            sig: sig.into_bytes(),
+            sig: sig.as_bytes().to_vec(),
             material: None,
         },
     ))
@@ -99,6 +104,19 @@ fn decoded(value: &Value, what: &str) -> Result<Vec<u8>, String> {
     STANDARD
         .decode(field(value, what)?)
         .map_err(|e| format!("the DSSE envelope's {what} is no base64: {e}"))
+}
+
+/// `sig` as text, where it is an armored signature byte for byte as
+/// `ssh-keygen` writes that one: in lines of another length it would be
+/// another envelope of the same act.
+fn as_written(sig: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(sig).ok()?;
+    let body: String = text
+        .lines()
+        .filter(|line| !line.starts_with("-----"))
+        .collect();
+    let blob = STANDARD.decode(body).ok()?;
+    (armored(&blob) == text).then_some(text)
 }
 
 /// The `SSHSIG` `blob` in the armored form `ssh-keygen -Y sign` writes
@@ -128,7 +146,7 @@ mod tests {
     /// A committed vector: a person's answer signed by a plain key, its
     /// statement, its key's fingerprint, the armored signature that
     /// `ssh-keygen -Y sign` wrote in `timber-claim`, and the envelope of
-    /// them, laid out as the cloud's page writes one.
+    /// them, whose `sig` is that armored text in base64.
     fn vector() -> Value {
         serde_json::from_str(include_str!("fixtures/a-persons-answer.json")).unwrap()
     }
@@ -199,6 +217,29 @@ mod tests {
         );
     }
 
+    /// One form alone: neither the signature's bare bytes, nor its text with
+    /// lines of another length, or with no last line break.
+    #[test]
+    fn a_signature_in_another_form_than_ssh_keygens_file_is_unreadable() {
+        let written = vector()["armored"].as_str().unwrap().to_string();
+        let body: String = written.lines().filter(|l| !l.starts_with("--")).collect();
+        let (begin, end) = (
+            "-----BEGIN SSH SIGNATURE-----",
+            "-----END SSH SIGNATURE-----",
+        );
+        for sig in [
+            body.clone(),
+            STANDARD.encode(format!("{begin}\n{body}\n{end}\n")),
+            STANDARD.encode(written.trim_end()),
+            STANDARD.encode(written.replace('\n', "\r\n")),
+        ] {
+            let words = unread(&changed(|envelope| {
+                envelope["signatures"][0]["sig"] = json!(sig);
+            }));
+            assert!(words.contains("as ssh-keygen writes it"), "{words}");
+        }
+    }
+
     #[test]
     fn a_key_id_of_another_key_is_unreadable_naming_both() {
         let words = unread(&changed(|envelope| {
@@ -238,7 +279,10 @@ mod tests {
         }
         for (sig, said) in [
             (json!("%"), "sig is no base64"),
-            (json!("bm8gc2lnbmF0dXJl"), "sig is no SSH signature"),
+            (
+                json!(STANDARD.encode(armored(b"no signature"))),
+                "sig is no SSH signature",
+            ),
         ] {
             let words = unread(&changed(|envelope| {
                 envelope["signatures"][0]["sig"] = sig.clone();

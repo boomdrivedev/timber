@@ -27,6 +27,9 @@
 //! [`LocalLedger`] is the seam's profile: a command holds the store from
 //! its first read to its last append, waiting up to 30 seconds while
 //! another holds it, and appends only after the head it read.
+//! Each read holds the ledger to the last head that timber read of it, which
+//! [`last_head`] keeps in the state folder, and [`telling`] says who hears
+//! what it tells a person.
 
 // The Rust that `weir schema gen "$TIMBER_PUBLISHED_SCHEMAS/stores/ledger"
 // --rust crates/timber-command/src/profiles/domain/events` writes.
@@ -35,11 +38,13 @@
 #[rustfmt::skip]
 pub mod events;
 pub mod fields;
+mod last_head;
 pub mod local;
 pub mod map;
 pub mod moved;
 pub mod open;
 pub mod signing;
+pub mod telling;
 
 #[cfg(test)]
 mod conformance;

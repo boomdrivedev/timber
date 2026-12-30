@@ -31,7 +31,7 @@ use weir_resident::store::DriveId;
 
 use super::Bind;
 use crate::bindings::{self, For};
-use crate::profiles::domain::LocalLedger;
+use crate::profiles::domain::{telling, LocalLedger};
 use crate::profiles::drive_store::drive::open::local;
 use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::profiles::signer;
@@ -432,8 +432,13 @@ pub fn drive_for(host: &Host, checkout: &Path) -> DriveId {
 /// be bound, or a file that cannot be read, holds none, so removing a
 /// worktree or its layout lets the process end. It reads files and opens
 /// no connection
-/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target).
+/// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). No one asked,
+/// so what the host's ledger tells a person waits for an answer.
 pub fn serves_a_layout(host: &Host, bind: Bind<'_>) -> bool {
+    telling::with_no_words(|| holds_a_served_layout(host, bind))
+}
+
+fn holds_a_served_layout(host: &Host, bind: Bind<'_>) -> bool {
     let Ok(named) = named(host) else {
         return false;
     };

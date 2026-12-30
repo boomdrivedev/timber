@@ -5,7 +5,7 @@
 use proptest::prelude::*;
 use serde_json::json;
 use ssh_key::rand_core::OsRng;
-use ssh_key::{Algorithm, HashAlg, LineEnding, PrivateKey};
+use ssh_key::{Algorithm, PrivateKey};
 use timber_fakes::form::ran;
 use timber_fakes::FakeSigner;
 use timber_seams::{
@@ -250,6 +250,38 @@ fn another_profiles_envelope_is_refused_never_unreadable() {
         &["host"],
     );
     assert_eq!(said, "the signature is not an SSH signature");
+}
+
+/// A signature counts in one form alone, the file that `ssh-keygen` writes:
+/// with Windows line ends the key is not told either.
+#[test]
+fn a_signature_with_other_line_ends_is_refused() {
+    let key = new_key();
+    let as_written = signed_by(&key);
+    let signers = [listing("host", &key, None)];
+    assert_eq!(
+        verifier().verify(&as_written, &signers, SignedAs::Claim),
+        made("host", false)
+    );
+    let held = as_written.sole().unwrap();
+    let text = String::from_utf8(held.sig.clone()).unwrap();
+    let crlf = text.replace('\n', "\r\n");
+    assert!(SshSig::from_pem(&crlf).is_ok());
+    let changed = Envelope::signed(
+        IN_TOTO,
+        as_written.payload.clone(),
+        Signature {
+            sig: crlf.into_bytes(),
+            ..held.clone()
+        },
+    );
+    let said = none_of(
+        verifier().verify(&changed, &signers, SignedAs::Claim),
+        &["host"],
+    );
+    let words = "the signature is not the text of a .sig file as ssh-keygen writes it";
+    assert_eq!(said, words);
+    assert_eq!(verifier().listing_of(&changed, SignedAs::Claim), None);
 }
 
 #[test]

@@ -124,6 +124,14 @@ pub trait Roots {
             Some("this binding does not answer it".into()),
         ))
     }
+    /// The public half of the key by which this computer's own merge queue
+    /// signs its results, the one key that a result with no address counts by
+    /// in a repository with none; none where it signs by none, and on a
+    /// binding that is not taught it, so no such result counts
+    /// (each-claim-that-timber-signs-names-its-repository-and-its-component).
+    fn results_key(&self) -> SeamResult<Option<crate::domain::KeyLine>> {
+        Ok(None)
+    }
 }
 
 /// A root the repository left, bound: its store, which reads past the mark

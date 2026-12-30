@@ -29,7 +29,7 @@ use timber_core::{
     PolicyOf, Provenance, PublicPolicy, Publisher, Refresh, RenderAsk, RepositoryName, Under,
     CACHE,
 };
-use timber_fakes::form::{ran, signed_by};
+use timber_fakes::form::{ran, ran_for, signed_by};
 use timber_fakes::{
     FakeProjection, FakeSigner, Fakes, Fault, PolicyOp, ProjectionOp, StoreOp, Times,
 };
@@ -550,11 +550,18 @@ fn verdict(check: &str) -> RequiredClaim {
 /// The host's provenance of the artifact at `located`, carrying the
 /// landing's verdicts of `checks` as the landing made them.
 fn provenance_of(located: &Located, checks: &[&str]) -> Envelope {
+    provenance_with(located, crate::world::APP, checks)
+}
+
+/// [`provenance_of`], each verdict made for the repository at `address`.
+fn provenance_with(located: &Located, address: &str, checks: &[&str]) -> Envelope {
     let build = BuildId::new("b7e1");
+    let address = timber_seams::Address::parse(address);
     let carried = checks
         .iter()
         .map(|check| {
-            let run = ran("p1b11s4", build.as_str(), &[(check, Outcome::Pass)]);
+            let passed = [(*check, Outcome::Pass)];
+            let run = ran_for(address.as_ref(), "p1b11s4", build.as_str(), &passed);
             let envelope = signed_by(LANDING, run);
             Carried::from_landing(
                 &Verdict {
@@ -643,6 +650,34 @@ fn every_required_claim_satisfied_on_the_index_or_the_artifact_holds_the_version
         &Publisher::of(&fakes.seams(), &located.index),
     );
     assert_eq!(wanting(answer.unwrap()).0, verdict("test"));
+}
+
+/// A build record of the version's own repository holds no layout where the
+/// result that it carries is another repository's.
+#[test]
+fn a_carried_result_of_another_repository_holds_no_layout() {
+    let (fakes, located, moves) = promoted_by_ci();
+    for (address, holds) in [(crate::world::APP, true), (crate::world::SITE, false)] {
+        let mut on_artifact = own_claims(&fakes, &located);
+        on_artifact.push(provenance_with(&located, address, &["test"]));
+        let answer = judge(
+            &fakes.seams(),
+            (&governed(), None),
+            (&[provenance(), verdict("test")], &provenance().signers),
+            &located,
+            std::slice::from_ref(&moves),
+            &on_artifact,
+            &Publisher::of(&fakes.seams(), &located.index),
+        );
+        let answer = answer.unwrap();
+        if holds {
+            assert_eq!(answer, Ok(vec![]));
+            continue;
+        }
+        let said = answer.clone().unwrap_err().to_string();
+        assert!(said.contains(address), "{said}");
+        assert_eq!(wanting(answer).0, verdict("test"));
+    }
 }
 
 /// The signers a property draws from; a claim by the fourth is a

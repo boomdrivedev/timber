@@ -371,7 +371,12 @@ fn a_verdict_under_a_key_services_key_is_unreadable_naming_the_key() {
     let one = world.publishes("0.1.0", 1);
     let build = BuildId::new("build of 0.1.0");
     let passed = [("cli:test", Outcome::Pass)];
-    let payload = timber_fakes::form::ran(one.revision.as_str(), build.as_str(), &passed);
+    let payload = timber_fakes::form::ran_for(
+        timber_seams::Address::parse(super::super::world::SHOP).as_ref(),
+        one.revision.as_str(),
+        build.as_str(),
+        &passed,
+    );
     let key = p256::ecdsa::SigningKey::from_bytes(&[7; 32].into()).unwrap();
     let sig: p256::ecdsa::Signature = key.sign(&pae(IN_TOTO, &payload));
     let envelope = Envelope::signed(

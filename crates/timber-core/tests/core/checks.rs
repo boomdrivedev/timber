@@ -91,6 +91,7 @@ fn judged_over(
         signers: &seams.signers,
         entries: &SignerEntries::at_head(seams.policy.as_ref(), &head, &head)?,
         policy: seams.policy.as_ref(),
+        repository: &timber_core::names::own(seams),
         required,
         read_at: &head,
         revision: &revision(),

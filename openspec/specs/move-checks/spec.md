@@ -1387,11 +1387,17 @@ the move names an older policy.
 
 ### Requirement: A claim counts only for the artifact its statement names
 
-Every claim of timber's SHALL count only on the digest that its signed
-statement names as its subject, whatever it is attached to: a provenance, a
-test, a rebuild, a report and a build record alike. How an artifact was made
+Every claim of timber's SHALL count only on a digest that its signed
+statement names as a subject, whatever it is attached to: a provenance, a
+test, a rebuild, a report and a build record alike. A claim of several
+subjects SHALL be read for the one that is asked about. How an artifact was made
 SHALL be told only from a provenance that is about it
 (`a-claim-counts-only-through-a-signer-the-policy-names`).
+
+#### Scenario: A build record of two files
+
+- **WHEN** the policy's signer signed one build record whose subjects are a file of another version and the version's own
+- **THEN** it counts for the version's own file
 
 #### Scenario: A test of another artifact
 
@@ -1568,6 +1574,11 @@ the version's notes. The test SHALL be the same for each promoter.
 
 - **WHEN** the provenance carries the result at `sha256:4be1…` and names a file whose digest that result does not hold
 - **THEN** the move is refused naming the artifact, `site:release` and the file's digest
+
+#### Scenario: A result of another repository
+
+- **WHEN** the provenance carries the result at `sha256:4be1…`, whose signed statement names `https://github.com/acme/site`, and the version is read for `https://github.com/acme/shop` (`claim-names`)
+- **THEN** the move is refused naming the result and both addresses
 
 #### Scenario: A provenance that names no result
 

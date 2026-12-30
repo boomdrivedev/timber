@@ -68,6 +68,7 @@ use super::host::Host;
 use super::resident::Resident;
 use super::versions;
 use crate::commands::of_host;
+use crate::profiles::domain::telling;
 use crate::profiles::drive_store::drive::job::{cloud_of, TIMBER_CLOUD};
 use crate::profiles::drive_store::drive::live::{Keeping, LiveDriveStore, Reading};
 use crate::profiles::drive_store::drive::open::{self, Accounts, HostCredentials, SyncBy};
@@ -78,6 +79,7 @@ use crate::profiles::drive_store::drive::protocol::{
 };
 use crate::profiles::keys::account::{self, Copy};
 use crate::profiles::keys::{no_copy, of_no_account};
+use crate::render;
 
 /// How long the serving process waits for a store a command holds alone
 /// before it answers that store unreadable.
@@ -772,11 +774,14 @@ impl Leading {
                 if let Some(read) = OfHost::read(asked) {
                     return line(&of_host::answered(read, &host.ledger())).map(Some);
                 }
-                let answer = self.answered(asked, host, Instant::now());
+                let (answer, words) =
+                    telling::with_words(|| self.answered(asked, host, Instant::now()));
                 if answer.as_ref().err() == Some(&given_up) {
                     return Ok(None);
                 }
-                line(&answer_json(&answer))?
+                let mut value = answer_json(&answer);
+                render::with_warnings(&mut value, &words);
+                line(&value)?
             }
             ToAnswer::Head(asked) => line(&of_host::took(OfStore::read(asked), host))?,
             ToAnswer::Ask(asked) => {
@@ -2144,6 +2149,41 @@ pub(super) mod tests {
         let answer = put(&mut connection, r#"{"store_head":{},"drive":"d1"}"#);
         assert_eq!(answer["error"]["kind"], "unreadable", "{answer}");
         assert_eq!(answer["version"], 1, "{answer}");
+    }
+
+    /// Whoever asks first where no last head of the ledger was kept, for its
+    /// entries, for the key that signs or with a head, is told so with the
+    /// answer, and no later asker is.
+    #[test]
+    fn an_asker_on_the_socket_is_told_once_that_no_last_head_was_kept() {
+        use crate::commands::of_host::tests::{host_with_a_machine, tools_head};
+        use crate::profiles::domain::open::last_head;
+
+        let at = TempDir::new().unwrap();
+        let host = host_with_a_machine(at.path());
+        let leading = Arc::new(Leading::new(&host.state, None).unwrap());
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let (served, of) = (Arc::clone(&leading), host.clone());
+        std::thread::spawn(move || served.serve(theirs, &of));
+        let mut connection = (BufReader::new(ours.try_clone().unwrap()), ours);
+        let mut hello = String::new();
+        connection.0.read_line(&mut hello).unwrap();
+        let given = json!({ "store_head": tools_head("rollway", 2, None) }).to_string();
+        for line in [
+            r#"{"question":"ledger"}"#,
+            r#"{"question":"signing_key"}"#,
+            &given,
+        ] {
+            std::fs::remove_file(last_head(&host.state)).unwrap();
+            let answer = put(&mut connection, line);
+            let warnings = answer["warnings"].as_array().expect("warnings");
+            assert_eq!(warnings.len(), 1, "{answer}");
+            let said = warnings[0].as_str().unwrap();
+            assert!(said.contains("the 2 entries that the ledger"), "{said}");
+            assert!(said.contains(timber_core::domain::ONCE_BACK), "{said}");
+            let again = put(&mut connection, line);
+            assert_eq!(again.get("warnings"), None, "{again}");
+        }
     }
 
     #[test]

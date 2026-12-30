@@ -261,6 +261,11 @@ that `.config/sluice.toml` names, `[cache] push = "timber push {folder}"`
 - **WHEN** a fresh session with the plugin is asked how each run's cache entries reach the store
 - **THEN** it writes `[cache] push = "timber push {folder}"` into `.config/sluice.toml`, and no `[tests] release` command that fetches main
 
+#### Scenario: Asked for the push where landings name no signed result
+
+- **WHEN** the same is asked where the newest landing commit has no `Sluice-Signed-Result` line
+- **THEN** it says that an older sluice made the landing and that timber needs a sluice later than 0.150.1, and writes no `[tests] release` command that pushes
+
 ### Requirement: setting-up-timber teaches what --strict-workflows is for
 
 `setting-up-timber` SHALL say that `timber check --strict-workflows` is for
