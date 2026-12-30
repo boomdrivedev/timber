@@ -10,6 +10,23 @@ but the host's copy (36, 56, 58 to 60, 134, core.31).
 
 ## Requirements
 
+### Requirement: Status names the merges that wait for a version
+
+Status SHALL show, under each component that the policy at the branch's landed
+head declares, each merge of the branch that changed it since its newest
+version, the newest first, and nothing where none did. Merges that cannot be
+read SHALL be that component's answer and stop no other part.
+
+#### Scenario: Two merges with no version
+
+- **WHEN** two merges changed `lib` since its newest version, and a page of documents merged after them
+- **THEN** status shows under `lib` that 2 merges wait for the next version, by name, and `--json` holds them under `waiting`
+
+#### Scenario: The next version is made
+
+- **WHEN** a later merge of `lib` is published
+- **THEN** status shows no merge that waits for `lib`
+
 ### Requirement: Status shows every channel the policy declares
 
 Status SHALL answer, for the branch asked (by default `main`), the

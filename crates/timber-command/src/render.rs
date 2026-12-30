@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{printable, Keeping, SeamError, SeamResult, UnknownKey};
+use timber_seams::{printable, Keeping, Revision, SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -53,6 +53,30 @@ pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
         _ => 0,
     };
     codes.into_iter().max_by_key(|c| rank(*c)).unwrap_or(OK)
+}
+
+/// The most merges that a line of text names.
+const MOST_NAMED: usize = 10;
+
+/// `merges`, the newest first, as those that wait for a component's next
+/// version: `3 earlier merges wait for the next version: d580a763ce, ...`,
+/// `which` before the word where it is not empty; the first ten named, and how
+/// many more there are.
+pub fn merges_waiting(merges: &[Revision], which: &str) -> String {
+    let names: Vec<&str> = merges
+        .iter()
+        .take(MOST_NAMED)
+        .map(|merge| merge.as_str().get(..10).unwrap_or(merge.as_str()))
+        .collect();
+    let more = match merges.len() - names.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let wait = match merges.len() {
+        1 => format!("1 {which}merge waits"),
+        n => format!("{n} {which}merges wait"),
+    };
+    format!("{wait} for the next version: {}{more}", names.join(", "))
 }
 
 /// How long cache entries are kept from their push, as the policy file

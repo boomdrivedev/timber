@@ -75,6 +75,7 @@ use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
 use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
+use crate::waiting::{self, Unversioned};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
     reporters, Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
@@ -266,6 +267,11 @@ pub struct Overview {
     pub installations: SeamResult<Installations>,
     #[serde(serialize_with = "one_answer")]
     pub published: SeamResult<Status>,
+    /// The merges that changed each component the policy at the head declares
+    /// since its newest version, each component with one or more; empty too
+    /// where the channels are not answered, whose answer says why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Unversioned>,
     /// Each key that timber does not know and that an older policy was read
     /// without: at a version's own revision, for its notes, or at the one a
     /// channel's move names, for the check results that move counted
@@ -897,13 +903,14 @@ pub(crate) fn never_absent(what: &str, not: SeamError) -> SeamError {
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
 pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
-    let (channels, installations, unknown_keys) = match heads(seams, history, ask) {
-        Err(not) => (Err(not.clone()), Err(not), Vec::new()),
+    let (channels, installations, waiting, unknown_keys) = match heads(seams, history, ask) {
+        Err(not) => (Err(not.clone()), Err(not), Vec::new(), Vec::new()),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(seams, history, &heads, &mut changelog);
             let installations = installations(seams, ask, &heads, &mut changelog);
-            (Ok(channels), installations, changelog.unknown_keys)
+            let waiting = unversioned(seams, history, ask, &heads.landed);
+            (Ok(channels), installations, waiting, changelog.unknown_keys)
         }
     };
     let published = published_beside(seams.drive_store.as_ref(), history, ask, &installations);
@@ -914,8 +921,43 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         sync: seams.drive_store.sync(),
         installations,
         published,
+        waiting,
         unknown_keys,
     }
+}
+
+/// The merges that wait for the next version of each component, of the one
+/// `ask` names or of every one, that the policy at `landed`, the branch's head,
+/// declares; a component that none waits for is left out, and one whose merges
+/// cannot be read is there with why
+/// (a-stopped-publish-is-finished-by-its-own-run-or-passed-by-the-next-version).
+/// Declarations that cannot be read name no component: that answer is the one
+/// for the component asked about, or for the repository.
+fn unversioned(
+    seams: &Seams,
+    history: &History,
+    ask: &OverviewAsk,
+    landed: &Landed,
+) -> Vec<Unversioned> {
+    let declared = match crate::declared(seams.policy.as_ref(), landed) {
+        Ok(declared) => declared,
+        Err(not) => {
+            let named = ask.component.clone();
+            return vec![Unversioned {
+                component: named.unwrap_or_else(|| ComponentName::new(crate::REPOSITORY)),
+                merges: Err(not),
+            }];
+        }
+    };
+    let asked = |c: &&Component| ask.component.as_ref().is_none_or(|name| c.name == *name);
+    let components = declared.components.iter().filter(asked);
+    components
+        .map(|component| Unversioned {
+            component: component.name.clone(),
+            merges: waiting::line(history, landed, component).map(|line| line.merges()),
+        })
+        .filter(|waits| waits.merges != Ok(Vec::new()))
+        .collect()
 }
 
 /// The versions part of [`overview`] alone: the versions the drive store
@@ -1009,6 +1051,7 @@ pub fn overview_kept(
         sync: drive_store.sync(),
         installations,
         published,
+        waiting: Vec::new(),
         unknown_keys: Vec::new(),
     }
 }
@@ -1023,6 +1066,7 @@ pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
         sync: Err(not.clone()),
         installations: Err(not.clone()),
         published: Err(not),
+        waiting: Vec::new(),
         unknown_keys: Vec::new(),
     }
 }

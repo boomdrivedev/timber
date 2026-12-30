@@ -33,7 +33,7 @@ use serde_json::Value;
 use timber_core::{
     overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
     Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
-    Logged, MovesOn, Overview, OverviewAsk, State, Status,
+    Logged, MovesOn, Overview, OverviewAsk, State, Status, Unversioned,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
@@ -294,7 +294,7 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
                 overview.branch, channels.revision
             )?;
             landing(out, &channels.landing)?;
-            self::channels(out, channels)?;
+            self::channels(out, channels, &overview.waiting)?;
         }
         Err(not) => {
             writeln!(out, "{}, as of {asked}", overview.branch)?;
@@ -347,13 +347,18 @@ pub(super) fn landing_read(when: ProvenAt) -> String {
 
 /// Each component's channels in a block of its own, in the order the
 /// policy declares them.
-fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
+fn channels(out: &mut dyn Write, channels: &Channels, waiting: &[Unversioned]) -> io::Result<()> {
     let mut components: Vec<(ComponentName, Vec<&ChannelStatus>)> = Vec::new();
     for channel in &channels.channels {
         let component = channel.declared.channel.component_name();
         match components.iter_mut().find(|(c, _)| *c == component) {
             Some((_, of)) => of.push(channel),
             None => components.push((component, vec![channel])),
+        }
+    }
+    for waits in waiting {
+        if !components.iter().any(|(c, _)| *c == waits.component) {
+            components.push((waits.component.clone(), Vec::new()));
         }
     }
     for (component, of) in components {
@@ -366,6 +371,12 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
             .unwrap_or(0);
         for channel in of {
             self::channel(out, channel, width)?;
+        }
+        for waits in waiting.iter().filter(|w| w.component == component) {
+            match &waits.merges {
+                Ok(merges) => writeln!(out, "  {}", render::merges_waiting(merges, ""))?,
+                Err(not) => render::not(out, "  ", not)?,
+            }
         }
     }
     Ok(())

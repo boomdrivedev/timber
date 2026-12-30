@@ -93,7 +93,7 @@ fn rule_failed(component: &Component, said: String) -> SeamError {
 
 /// The highest of `tags` by semantic version precedence, never by time,
 /// spelling or the order git lists them.
-fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
+pub(crate) fn highest<'a>(tags: impl Iterator<Item = &'a Tag>) -> Option<&'a Tag> {
     tags.max_by(|a, b| a.version.cmp_precedence(&b.version))
 }
 

@@ -13,13 +13,13 @@ use std::fmt::Write as _;
 use timber_core::{
     AskedMove, Between, Channel, ChannelStatus, Channels, Direction, HeadAt, InstallationCounts,
     InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
-    Row, State, Status,
+    Row, State, Status, Unversioned,
 };
 use timber_seams::{ComponentName, Digest, Promotion, Read, SeamError, SeamResult, StoreSync};
 use weir_resident::store::DriveId;
 
 use crate::commands::status::{landing_read, satisfied};
-use crate::render::utc;
+use crate::render::{merges_waiting, utc};
 
 /// `text` with every character HTML gives a meaning escaped.
 pub fn escape(text: &str) -> String {
@@ -202,6 +202,7 @@ fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>
             );
             landing_html(body, &channels.landing);
             channels_html(body, channels);
+            waiting_html(body, &overview.waiting);
         }
         Err(not) => {
             let _ = writeln!(
@@ -216,6 +217,19 @@ fn overview_html(body: &mut String, overview: &Overview, drive: Option<&DriveId>
     installations_html(body, &overview.installations);
     body.push_str("<h2>Published from this host</h2>\n");
     published(body, &overview.published);
+}
+
+/// The merges that wait for the next version of each component, as the command
+/// line says them, or why they are not known; nothing where none waits.
+fn waiting_html(body: &mut String, waiting: &[Unversioned]) {
+    for waits in waiting {
+        let said = match &waits.merges {
+            Ok(merges) => escape(&merges_waiting(merges, "")),
+            Err(not) => self::not(not),
+        };
+        let component = escape(waits.component.as_str());
+        let _ = writeln!(body, "<p>{component}: {said}</p>");
+    }
 }
 
 /// The drive status read, its store, and the store's sync as the drive store

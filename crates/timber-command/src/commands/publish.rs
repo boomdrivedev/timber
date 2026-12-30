@@ -54,8 +54,10 @@
 //! of its own and each version it took, and, where one could not be read
 //! or the index names no cause, why and what follows
 //! (each-version-carries-the-path-of-what-caused-it).
-//! The exit is the worst of the components' answers, the policy's and the
-//! declarations'; a revision that declares no component fails nothing.
+//! Where the newest merge that changed a component has no version, a line names
+//! the merges that wait for the next one ([`waiting`]).
+//! The exit is the worst of the components' answers, of the files that the
+//! merge should have and lacks, the policy's and the declarations'; a revision that declares no component fails nothing.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -65,8 +67,8 @@ use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::release::{self, Acting, Caller, Follow, ReleaseAsk, Released};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry, Publish,
-    Published, Said, Unsaid, LOCAL,
+    answer_json, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry, NotBuilt, Publish,
+    Published, Said, Unsaid, Waiting, LOCAL,
 };
 use timber_seams::{
     printable, without_secrets, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId,
@@ -215,8 +217,9 @@ fn rendered(
     }
 }
 
-/// The exit of a publish: the worst of its components' answers, its
-/// policy's and its declarations', or its whole refusal's.
+/// The exit of a publish: the worst of its components' answers, of what each
+/// merge that waits should have and lacks, its policy's and its declarations',
+/// or its whole refusal's.
 fn exit(answer: &SeamResult<Publish>) -> i32 {
     match answer {
         Ok(publish) => render::worst(
@@ -224,6 +227,12 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
                 .components
                 .iter()
                 .map(|(_, a)| render::exit(a))
+                .chain(
+                    publish
+                        .waiting
+                        .iter()
+                        .filter_map(|w| w.fault().map(render::code)),
+                )
                 .chain([
                     render::exit(&publish.policy),
                     render::exit(&publish.declarations),
@@ -631,6 +640,42 @@ fn caused(out: &mut dyn Write, said: &Said) -> io::Result<()> {
     Ok(())
 }
 
+/// The one line of a component whose newest merge has no version, which names
+/// the merges that wait for the next one, and beneath it why the newest has
+/// none.
+fn waiting(out: &mut dyn Write, waits: &Waiting) -> io::Result<()> {
+    let (nothing, earlier) = if waits.by_this_merge {
+        ("", "")
+    } else {
+        (", it changed nothing there", "earlier ")
+    };
+    let mut line = format!("{}: no version from this merge{nothing}.", waits.component);
+    if waits.first {
+        line.push_str(" Its first version waits for a file that is not built.");
+    }
+    if !waits.merges.is_empty() {
+        let merges = render::merges_waiting(&waits.merges, earlier);
+        line.push_str(&format!(" {merges}."));
+    }
+    writeln!(out, "{line}")?;
+    if waits.not_built.is_empty() {
+        return render::not(out, "  ", &waits.missing);
+    }
+    for not_built in &waits.not_built {
+        match not_built {
+            NotBuilt::NoCheck { output, check } => writeln!(
+                out,
+                "  the branch's policy names no check {check}, which makes {output}"
+            )?,
+            NotBuilt::NotEnded { output, check } => writeln!(
+                out,
+                "  {check}, which makes {output}, runs after the merge and has not ended"
+            )?,
+        }
+    }
+    Ok(())
+}
+
 fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     let publish = match answer {
         Ok(publish) => publish,
@@ -664,6 +709,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
         writeln!(out, "no component was touched since its last release")?;
     }
     for (component, answer) in &publish.components {
+        let waits = publish.waiting.iter().find(|w| w.component == *component);
         match answer {
             Ok(Published::Version {
                 version,
@@ -716,14 +762,30 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                         writeln!(out, "{}", format!("    {line}").trim_end())?;
                     }
                 }
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
+            }
+            Ok(Published::Waiting { .. }) => {
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
             }
             Ok(Published::Unchanged { last, .. }) => match last {
                 Some(last) => writeln!(out, "{component} unchanged since {last}")?,
                 None => writeln!(out, "{component} unchanged, and never released")?,
             },
             Err(not) => {
-                writeln!(out, "{component}:")?;
-                render::not(out, "  ", not)?;
+                // A merge that waits says its own fault, which this answer is
+                // where the publish made nothing of an earlier one.
+                let said = waits.is_some_and(|w| w.fault() == Some(not));
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
+                if !said {
+                    writeln!(out, "{component}:")?;
+                    render::not(out, "  ", not)?;
+                }
             }
         }
     }
@@ -784,6 +846,7 @@ mod tests {
             moved: None,
             policy: Ok(nothing()),
             components: if declared { vec![unchanged()] } else { vec![] },
+            waiting: vec![],
             declarations,
             unknown_keys: vec![],
         }
@@ -803,6 +866,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![],
+            waiting: vec![],
         })
     }
 
@@ -815,6 +879,99 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    /// `lib` at a publish of a merge that changed it or did not, two merges of
+    /// it waiting: the newest lacks its file, for `not_built`.
+    fn waits(by_this_merge: bool, not_built: Vec<NotBuilt>) -> Publish {
+        let waiting = Waiting {
+            component: ComponentName::new("lib"),
+            by_this_merge,
+            first: false,
+            merges: vec![Revision::new("d580a763ce11"), Revision::new("88d9b8263122")],
+            missing: SeamError::refused(
+                &Source::new(Seam::Landing, BOUND),
+                Why::Said,
+                Some("no result".into()),
+            ),
+            not_built,
+        };
+        let answer = match waiting.fault() {
+            Some(fault) => Err(fault.clone()),
+            None => Ok(Published::Waiting {
+                component: ComponentName::new("lib"),
+                last: None,
+            }),
+        };
+        Publish {
+            components: vec![(ComponentName::new("lib"), answer)],
+            waiting: vec![waiting],
+            ..under(Ok(declared_at(false)))
+        }
+    }
+
+    // Requirement: A publish exits not 0 only for a file that should be there
+
+    #[test]
+    fn a_merge_that_changed_nothing_exits_0_and_names_the_merges_that_wait() {
+        let publish = waits(false, vec![]);
+        assert_eq!(exit(&Ok(publish.clone())), 0);
+        let text = written(publish);
+        let line = "lib: no version from this merge, it changed nothing there. 2 earlier merges \
+                    wait for the next version: d580a763ce, 88d9b82631.\n  ";
+        assert!(text.contains(line), "{text}");
+        assert_eq!(text.matches("no result").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn a_merge_whose_file_no_check_was_to_build_exits_0_and_says_which() {
+        let output = timber_seams::OutputName::new("pack");
+        let check = timber_seams::Check::new("lib:pack");
+        for (why, says) in [
+            (
+                NotBuilt::NoCheck {
+                    output: output.clone(),
+                    check: check.clone(),
+                },
+                "the branch's policy names no check lib:pack, which makes pack",
+            ),
+            (
+                NotBuilt::NotEnded { output, check },
+                "lib:pack, which makes pack, runs after the merge and has not ended",
+            ),
+        ] {
+            let publish = waits(true, vec![why]);
+            assert_eq!(exit(&Ok(publish.clone())), 0);
+            let text = written(publish);
+            let line = "lib: no version from this merge. 2 merges wait for the next version: ";
+            assert!(text.contains(line) && text.contains(says), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_component_with_no_version_says_that_its_first_one_waits() {
+        let mut publish = waits(false, vec![]);
+        publish.waiting[0].first = true;
+        let text = written(publish);
+        let line = "lib: no version from this merge, it changed nothing there. Its first version \
+                    waits for a file that is not built. 2 earlier merges wait for the next \
+                    version: d580a763ce, 88d9b82631.\n";
+        assert!(text.contains(line), "{text}");
+    }
+
+    /// The fault is said once, and is the exit too where the version of an
+    /// earlier merge was made.
+    #[test]
+    fn a_merge_that_lacks_a_file_that_should_be_there_exits_not_0() {
+        let publish = waits(true, vec![]);
+        assert_eq!(exit(&Ok(publish.clone())), render::REFUSED);
+        let text = written(publish.clone());
+        assert_eq!(text.matches("no result").count(), 1, "{text}");
+        let beside = Publish {
+            components: vec![unchanged()],
+            ..publish
+        };
+        assert_eq!(exit(&Ok(beside)), render::REFUSED);
     }
 
     /// A publish whose head was left out of the ledger warns of it after
@@ -831,6 +988,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>";
         let drive = weir_resident::store::DriveId::new("local").unwrap();
@@ -910,6 +1068,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![(ComponentName::new("lib"), Ok(published))],
+            waiting: vec![],
         };
         let lines: Vec<String> = written(publish.clone())
             .lines()
@@ -1061,6 +1220,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         assert_eq!(
             written(publish.clone()),
@@ -1127,6 +1287,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let text = written(publish.clone());
         let mut beneath = Vec::new();
@@ -1159,6 +1320,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let text = written(publish.clone());
         for named in [
@@ -1259,6 +1421,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         assert_eq!(
             written(publish.clone()),

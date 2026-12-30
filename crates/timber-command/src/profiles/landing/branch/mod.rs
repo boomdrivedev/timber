@@ -33,8 +33,8 @@ use std::path::PathBuf;
 
 use timber_seams::{
     AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, LastRead, Newest, NewestLanding,
-    NoAsk, ProvenAt, Read, RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult,
-    Source, Verdicts, Why,
+    NoAsk, ProvenAt, Read, RecentLanding, Revision, Runs, Seam, SeamError, SeamResult,
+    SignedResult, Source, Verdicts, Why,
 };
 
 use super::copy::{Refs, HEADS};
@@ -405,6 +405,11 @@ impl Landing for PlainBranch {
     /// branch records no result at a revision.
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
         self.verdicts_of(revision)
+    }
+
+    /// Absent: a plain branch has no policy that names a check.
+    fn runs(&self, _: &Branch, _: &Revision, _: &Revision, _: &Check) -> SeamResult<Runs> {
+        Err(SeamError::absent(self.source(), "policy of checks"))
     }
 
     /// Refused, naming each check, and nothing read: a plain branch has

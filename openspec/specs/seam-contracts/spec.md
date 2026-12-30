@@ -270,6 +270,29 @@ where the landing found it, in the landing's own words (12, 78).
 - **WHEN** landed or verdicts-of is answered while the landing's remote does not answer, from a copy the host fetched before
 - **THEN** the answer says it was read from the copy, with the time the copy was fetched and the remote's words verbatim, and it is neither refused nor unreadable
 
+### Requirement: The landing says when a merge runs a check
+
+The landing SHALL answer, for a branch, the revision that judged a merge, the
+merged revision and a check, that the check runs before the merge, after it, or
+never, by its own policy of checks at the revision that judged it. A policy or
+a task that it cannot read SHALL be unreadable, never a check that does not
+run. A landing with no such policy SHALL answer absent.
+
+#### Scenario: A gate that names the check, or a tag of its task
+
+- **WHEN** the gate of `main` requires `web:dist`, or a tag that moon's files give that task
+- **THEN** the check runs before the merge
+
+#### Scenario: A gate that names neither
+
+- **WHEN** the gate of `main` requires `web:lint` alone, or no table gives the branch a gate
+- **THEN** `web:dist` never runs
+
+#### Scenario: A policy in a form that the reader does not know
+
+- **WHEN** sluice's policy holds a key that the reader of this timber refuses
+- **THEN** the answer is unreadable in the reader's words
+
 ### Requirement: The signer's contract
 
 The signer SHALL answer sign with the claim signed in the identity of
