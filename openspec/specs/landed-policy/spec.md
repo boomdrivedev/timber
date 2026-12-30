@@ -330,6 +330,25 @@ takes prereleases (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 - **WHEN** the channels in force are read at `main`'s head, with the same file
 - **THEN** no channel that the pattern makes is among them
 
+### Requirement: A branch whose name a shell could run gets no channel
+
+Where a pattern names a branch, and the channel that it would give holds more
+than ASCII letters, digits, `.`, `_`, `-` and `/`, no channel SHALL be made. Each
+act that goes by the branch's channels SHALL be refused, naming the branch, the
+channel, the signs allowed and the way on. The name SHALL never be cleaned or
+quoted, since an adapter's run may hand the channel to a shell
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A command in a branch's name
+
+- **WHEN** `main`'s policy has `bolt/*` move `alpha/*`, and `timber follow` or `timber apply preview` runs for the branch `bolt/x$(id);id|sh`
+- **THEN** it is refused naming that branch and the signs allowed, no channel moves, and no program is run
+
+#### Scenario: A plain name
+
+- **WHEN** the branch is `bolt/Reads_its-store/1.2`
+- **THEN** its own channel is `alpha/Reads_its-store/1.2`
+
 ### Requirement: A bolt whose policy lacks the pattern is told
 
 Where the default branch's policy gives a branch a channel of its own and the

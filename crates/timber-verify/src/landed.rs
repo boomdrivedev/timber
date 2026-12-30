@@ -10,9 +10,10 @@
 //! or one that a landed revision names, and at no other.
 
 use timber_seams::{
-    Audience, Branch, ChannelName, ChannelPattern, Component, ComponentName, Declarations,
-    DeclaredChannel, IsLanded, LandedResult, LandedResults, Landing, Policy, PolicyChannels, Read,
-    Required, Revision, Seam, SeamError, SeamResult, SignerId, Source, UnknownKey, Why, BOUND,
+    Audience, Branch, ChannelId, ChannelName, ChannelPattern, Component, ComponentName,
+    Declarations, DeclaredChannel, IsLanded, LandedResult, LandedResults, Landing, Policy,
+    PolicyChannels, Read, Required, Revision, Seam, SeamError, SeamResult, SignerId, Source,
+    UnknownKey, Why, BOUND,
 };
 
 /// A revision the repository may be read at, on its branch: one the
@@ -264,14 +265,17 @@ pub fn policy_at(policy: &dyn Policy, at: &dyn At, audience: &Audience) -> SeamR
 /// a-channel-is-its-component-and-its-name); and in force beside them the own
 /// channel that each pattern gives the branch, where no table of the file
 /// declares it, which no file has to name
-/// (each-bolt-moves-an-alpha-channel-of-its-own).
+/// (each-bolt-moves-an-alpha-channel-of-its-own). Refused where the branch's name
+/// gives none ([`ChannelPattern::own_of`]).
 pub fn policy_channels_at(policy: &dyn Policy, at: &dyn At) -> SeamResult<PolicyChannels> {
     let mut channels = policy.channels(at.revision())?;
-    for own in channels
+    let own_of = |pattern: &ChannelPattern| pattern.own_of(at.branch()).transpose();
+    let own: Vec<ChannelId> = channels
         .patterns
         .iter()
-        .filter_map(|p| p.own_of(at.branch()))
-    {
+        .filter_map(own_of)
+        .collect::<SeamResult<_>>()?;
+    for own in own {
         let place = channels.in_force.binary_search_by(|c| c.channel.cmp(&own));
         if let Err(place) = place {
             channels.in_force.insert(place, ChannelPattern::made(own));
@@ -341,7 +345,7 @@ pub fn chosen<'d>(
 #[cfg(test)]
 mod tests {
     use timber_fakes::{FakeLanding, FakePolicy};
-    use timber_seams::{Approvers, BranchPattern, ChannelId, PromotionPolicy};
+    use timber_seams::{Approvers, BranchPattern, PromotionPolicy};
 
     use super::*;
 

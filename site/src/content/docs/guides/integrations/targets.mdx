@@ -1731,6 +1731,10 @@ site/preview follows alpha/*, and cloudflare_workers puts every channel at one p
 timber cannot judge the runs of an adapter that you define, so it applies them,
 and whoever writes the definition answers for a place of its own for each bolt.
 
+- The branch's name becomes the channel's, and a run may hand that to a shell. So
+  a pattern makes a channel of ASCII letters, digits, `.`, `_`, `-` and `/` alone.
+  For a branch of any other name, timber refuses the follow and the apply, and
+  says to rename the branch.
 - A bolt reads the pattern in its own policy file. One that was cut before the
   pattern landed moves nothing, and `timber follow` says to merge the default
   branch into it.

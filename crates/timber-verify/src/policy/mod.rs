@@ -480,10 +480,10 @@ use jiff::tz::TimeZoneDatabase;
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, CodeBuild,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
+    given_upstream, plain_name, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
+    AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
+    CodeBuild, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
+    HeldChannel, InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
     PinnedDomain, Policy, PolicyChannels, PromotionPolicy, ReleaseBinding, Required, RequiredClaim,
     Revision, RootFile, Seam, SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId,
     SoakTime, Source, StartedBy, Suite, TargetProfile, TargetTable, Team, ToolTold, UnknownKey,
@@ -2537,17 +2537,7 @@ fn gate_key(keys: &ChannelTable) -> Option<&'static str> {
 /// one or more segments of ASCII letters, digits, `-`, `_` and `.`, none
 /// `.` or `..`, joined by `/`, and then `/*`.
 fn branch_pattern(text: &str) -> bool {
-    let Some(prefix) = text.strip_suffix(PATTERN_END) else {
-        return false;
-    };
-    prefix.split('/').all(|segment| {
-        !segment.is_empty()
-            && segment != "."
-            && segment != ".."
-            && segment
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    })
+    text.strip_suffix(PATTERN_END).is_some_and(plain_name)
 }
 
 /// The form an installation's `target` takes, as an answer that refuses

@@ -37,14 +37,18 @@ pub struct Governed {
 #[derive(Clone, Debug)]
 struct ByDefault {
     landed: Landed,
-    patterns: Vec<ChannelPattern>,
+    /// Each pattern that the branch moves, as the channel that an installation
+    /// which follows it names, and the branch's own channel by it.
+    own: Vec<(ChannelId, ChannelId)>,
     installations: Vec<DeclaredInstallation>,
 }
 
 impl Governed {
     /// What an act that puts nothing live may reach by `branch`: where the
     /// landing's remote does not answer, by the default branch's policy as last
-    /// read, as the act reads the branch's own.
+    /// read, as the act reads the branch's own. Refused, as every act by the
+    /// branch then is, where the branch's name gives no channel
+    /// ([`ChannelPattern::own_of`]).
     pub fn of(seams: &Seams, branch: &Branch) -> SeamResult<Governed> {
         Governed::by(seams, branch, &MOVE, true)
     }
@@ -61,8 +65,9 @@ impl Governed {
             None
         } else {
             let landed = newest_elsewhere(seams.landing.as_ref(), &default, stops, as_read)?;
+            let patterns = seams.policy.channels(landed.revision())?.patterns;
             Some(ByDefault {
-                patterns: seams.policy.channels(landed.revision())?.patterns,
+                own: own(&patterns, branch)?,
                 installations: seams.policy.installations(landed.revision())?,
                 landed,
             })
@@ -83,7 +88,7 @@ impl Governed {
     pub fn governs(&self, channel: &ChannelId) -> bool {
         self.by_default
             .as_ref()
-            .is_none_or(|by| by.own(&self.branch).any(|(_, own)| own == *channel))
+            .is_none_or(|by| by.own.iter().any(|(_, own)| own == channel))
     }
 
     /// Refused, naming whose `channel` is, where the branch's policy does not
@@ -127,7 +132,7 @@ impl Governed {
             declared.name == *name
                 && component.is_none_or(|c| declared.channel.component_name() == *c)
         };
-        if by.previews(&self.branch).iter().any(|it| is_asked(&it)) {
+        if by.previews().iter().any(|it| is_asked(&it)) {
             return Ok(());
         }
         let default = by.landed.branch();
@@ -178,7 +183,7 @@ impl Governed {
         at_head: &Landed,
     ) -> SeamResult<Vec<DeclaredInstallation>> {
         match &self.by_default {
-            Some(by) => Ok(by.previews(&self.branch)),
+            Some(by) => Ok(by.previews()),
             None => policy.installations(at_head.revision()),
         }
     }
@@ -196,7 +201,7 @@ impl Governed {
         let mut stated = Stated::at(policy, at_head.revision());
         if let Some(by) = &self.by_default {
             let default = by.landed.revision();
-            stated.installations = Ok(by.previews(&self.branch));
+            stated.installations = Ok(by.previews());
             stated.channels = followed(&stated.installations)
                 .into_iter()
                 .map(|own| policy.policy_for(at_head.revision(), &Audience::Channel(own)))
@@ -266,8 +271,8 @@ impl Governed {
     pub(crate) fn lacks(&self, listed: &[DeclaredChannel]) -> Option<String> {
         let by = self.by_default.as_ref()?;
         let is_lacking =
-            |(_, own): &(ChannelId, ChannelId)| !listed.iter().any(|c| c.channel == *own);
-        let (pattern, own) = by.own(&self.branch).find(is_lacking)?;
+            |(_, own): &&(ChannelId, ChannelId)| !listed.iter().any(|c| c.channel == *own);
+        let (pattern, own) = by.own.iter().find(is_lacking)?;
         let (default, branch) = (by.landed.branch(), &self.branch);
         Some(format!(
             "{default}'s policy gives {branch} the channel {} by {}, and the policy of {branch} \
@@ -284,7 +289,7 @@ impl Governed {
     pub(crate) fn advice(&self) -> Option<String> {
         let by = self.by_default.as_ref()?;
         let branch = &self.branch;
-        if branch.bolt().is_some() || by.own(branch).next().is_some() {
+        if branch.bolt().is_some() || !by.own.is_empty() {
             return None;
         }
         Some(default_decides(by.landed.branch(), branch))
@@ -338,25 +343,16 @@ pub fn takes_a_bolts_version(
 }
 
 impl ByDefault {
-    /// Each pattern that `branch` moves, as the channel that an installation
-    /// which follows it names, and `branch`'s own channel by it.
-    fn own<'a>(&'a self, branch: &'a Branch) -> impl Iterator<Item = (ChannelId, ChannelId)> + 'a {
-        self.patterns
-            .iter()
-            .filter_map(|pattern| Some((pattern.followed(), pattern.own_of(branch)?)))
-    }
-
-    /// The previews of `branch`: each installation that follows a pattern which
-    /// `branch` moves, or `branch`'s own channel, on that channel.
-    fn previews(&self, branch: &Branch) -> Vec<DeclaredInstallation> {
-        let own: Vec<(ChannelId, ChannelId)> = self.own(branch).collect();
+    /// The previews of the branch: each installation that follows a pattern which
+    /// the branch moves, or the branch's own channel, on that channel.
+    fn previews(&self) -> Vec<DeclaredInstallation> {
         self.installations
             .iter()
             .filter_map(|declared| {
                 let follows = |(pattern, own): &&(ChannelId, ChannelId)| {
                     declared.channel == *pattern || declared.channel == *own
                 };
-                let (_, channel) = own.iter().find(follows)?;
+                let (_, channel) = self.own.iter().find(follows)?;
                 Some(DeclaredInstallation {
                     channel: channel.clone(),
                     ..declared.clone()
@@ -364,6 +360,18 @@ impl ByDefault {
             })
             .collect()
     }
+}
+
+/// Each of `patterns` that `branch` moves, as the channel that an installation
+/// which follows it names, and `branch`'s own channel by it.
+fn own(patterns: &[ChannelPattern], branch: &Branch) -> SeamResult<Vec<(ChannelId, ChannelId)>> {
+    let mut own = Vec::new();
+    for pattern in patterns {
+        if let Some(channel) = pattern.own_of(branch)? {
+            own.push((pattern.followed(), channel));
+        }
+    }
+    Ok(own)
 }
 
 fn policy() -> Source {

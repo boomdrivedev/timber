@@ -67,11 +67,20 @@ pub fn previews(
     if let Err(not) = crate::carry::hand_known_roots(seams, history, &landed) {
         return Some(Err(not));
     }
+    // A branch whose name gives no channel has no version on one, so it stops no
+    // other's preview; it is told where no other has one.
+    let mut unnamed = None;
     let of: Vec<PreviewOf> = newest
         .landings
         .iter()
         .filter_map(|landing| {
-            let channel = pattern.own_of(&landing.branch)?;
+            let channel = match pattern.own_of(&landing.branch) {
+                Ok(own) => own?,
+                Err(not) => {
+                    unnamed.get_or_insert(not);
+                    return None;
+                }
+            };
             // A chain that cannot be read is told by that branch's own apply.
             let chain = held(seams.drive_store.as_ref(), &channel);
             let moved = chain.map_or(true, |chain| !chain.is_empty());
@@ -81,6 +90,9 @@ pub fn previews(
             })
         })
         .collect();
+    if let (true, Some(not)) = (of.is_empty(), unnamed) {
+        return Some(Err(not));
+    }
     if of.is_empty() {
         let what = format!(
             "a channel of {}, which installation {installation} follows: no branch of {} that \

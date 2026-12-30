@@ -11,8 +11,8 @@ use weir_duration::{parse_duration, DurationError, DurationOptions};
 
 use crate::{
     Branch, ChannelId, ChannelName, Check, ClaimKind, ComponentName, Declarations, Digest,
-    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, SeamResult, Secrets,
-    ToolTold,
+    InstallationName, NamedSigner, PolicyDigests, Revision, RootFile, Seam, SeamError, SeamResult,
+    Secrets, Source, ToolTold, Why, BOUND,
 };
 
 /// Whom a policy is for: the claims each version requires, which every
@@ -599,10 +599,27 @@ impl ChannelPattern {
 
     /// The own channel that the pattern gives `branch`: `alpha/x` of `bolt/x`,
     /// where `bolt/*` moves `alpha/*`; none where the pattern does not name the
-    /// branch.
-    pub fn own_of(&self, branch: &Branch) -> Option<ChannelId> {
-        let name = under(self.branches.prefix(), branch.as_str())?;
-        Some(self.channel(&format!("{}/{name}", self.stem()?)))
+    /// branch. Refused where the name holds more than [`plain_name`] allows: git takes
+    /// `bolt/x$(id)` for a branch, whoever pushes a branch names it, and an
+    /// adapter's run may hand the channel to a shell beside the keys of a deploy,
+    /// so no channel of such a name is made.
+    pub fn own_of(&self, branch: &Branch) -> SeamResult<Option<ChannelId>> {
+        let under = under(self.branches.prefix(), branch.as_str());
+        let (Some(name), Some(stem)) = (under, self.stem()) else {
+            return Ok(None);
+        };
+        let own = format!("{stem}/{name}");
+        if plain_name(&own) {
+            return Ok(Some(self.channel(&own)));
+        }
+        let said = format!(
+            "{} gives {branch} the channel {own}, and timber makes no channel of that name, since \
+             a shell could read it as a command: a channel that a pattern makes holds ASCII \
+             letters, digits, ., _, - and / alone. Rename the branch",
+            self.name
+        );
+        let policy = Source::new(Seam::Policy, BOUND);
+        Err(SeamError::refused(&policy, Why::Said, Some(said)))
     }
 
     /// Whether the pattern gives some branch `channel`.
@@ -636,6 +653,18 @@ impl ChannelPattern {
     fn channel(&self, name: &str) -> ChannelId {
         ChannelId::new(self.component.clone(), ChannelName::new(name))
     }
+}
+
+/// Whether `name` is one or more segments of ASCII letters, digits, `-`, `_` and
+/// `.`, none `.` or `..`, joined by `/`: a name that no shell reads as more than
+/// one word, and that leads out of no folder.
+pub fn plain_name(name: &str) -> bool {
+    name.split('/').all(|segment| {
+        !matches!(segment, "" | "." | "..")
+            && segment
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    })
 }
 
 /// What `named` holds after `prefix` and a `/`, where it holds more.
@@ -2026,13 +2055,37 @@ mod tests {
 
     #[test]
     fn a_pattern_gives_each_branch_that_it_names_a_channel_of_its_own() {
-        let own = |branches: &str, branch: &str| alpha(branches).own_of(&Branch::new(branch));
+        let own = |branches: &str, branch: &str| {
+            let own = alpha(branches).own_of(&Branch::new(branch));
+            own.unwrap()
+        };
         assert_eq!(own("bolt/*", "bolt/x"), Some(of("web", "alpha/x")));
         assert_eq!(own("bolt/web/*", "bolt/web/x"), Some(of("web", "alpha/x")));
         for branch in ["main", "bolt", "bolt/", "bolts/x", "fix/bolt/x"] {
             assert_eq!(own("bolt/*", branch), None, "{branch}");
         }
         assert_eq!(own("bolt/web/*", "bolt/x"), None);
+    }
+
+    // Requirement: A branch whose name a shell could run gets no channel
+
+    #[test]
+    fn a_name_of_other_signs_than_the_allowed_ones_is_refused_and_never_cleaned() {
+        let own = |branch: &str| alpha("bolt/*").own_of(&Branch::new(branch));
+        for branch in [
+            "bolt/x;id",
+            "bolt/x$HOME",
+            "bolt/x y",
+            "bolt/../x",
+            "bolt/x//y",
+        ] {
+            let answer = own(branch);
+            assert!(matches!(answer, Err(SeamError::Refused(_))), "{answer:?}");
+        }
+        let plain = own("bolt/A.b_c-1/2").unwrap();
+        assert_eq!(plain, Some(of("web", "alpha/A.b_c-1/2")));
+        // Another's branch is none of the pattern's to refuse.
+        assert_eq!(own("fix/x;id"), Ok(None));
     }
 
     #[test]
