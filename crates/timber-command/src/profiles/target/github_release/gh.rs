@@ -59,9 +59,12 @@ pub(super) struct Asset {
     pub digest: Option<Digest>,
 }
 
-/// A tag's release, a draft or published, by the assets it holds.
+/// A tag's release, a draft or published, by the assets it holds, and
+/// whether GitHub takes no change of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Release {
+    pub draft: bool,
+    pub immutable: bool,
     pub assets: Vec<Asset>,
 }
 
@@ -157,11 +160,16 @@ pub(super) trait Backend {
 /// GitHub through the definition's runs of `gh`, by role.
 pub(super) struct Gh;
 
-/// What `gh release view --json tagName,isDraft,isPrerelease,assets`
-/// prints, by the assets the code reads of it; whether it is a draft or a
-/// prerelease, the publish writes either way.
+/// What `gh release view --json tagName,isDraft,isImmutable,isPrerelease,assets`
+/// prints, by what the code reads of it; whether it is a prerelease, the
+/// publish writes either way. A host's own run may not ask whether the release
+/// is immutable, and GitHub then says so at the upload.
 #[derive(Deserialize)]
 struct Viewed {
+    #[serde(rename = "isDraft")]
+    draft: bool,
+    #[serde(default, rename = "isImmutable")]
+    immutable: bool,
     #[serde(default)]
     assets: Vec<ViewedAsset>,
 }
@@ -394,6 +402,8 @@ impl Backend for Gh {
         let asking = format!("a read of the release of {tag} in {}", at.repository);
         let viewed: Viewed = self.read(&answer, "release", &asking)?;
         Ok(Some(Release {
+            draft: viewed.draft,
+            immutable: viewed.immutable,
             assets: viewed
                 .assets
                 .into_iter()
@@ -895,6 +905,7 @@ mod tests {
         let viewed = json!({
             "tagName": TAG,
             "isDraft": true,
+            "isImmutable": false,
             "isPrerelease": false,
             "assets": [
                 { "name": LINUX, "state": "uploaded", "digest": digest.as_str(), "size": 5 },
@@ -912,6 +923,8 @@ mod tests {
         assert_eq!(
             release,
             Ok(Some(Release {
+                draft: true,
+                immutable: false,
                 assets: vec![
                     asset(LINUX, "uploaded", Some(digest)),
                     asset(DARWIN, "starter", None),
@@ -924,11 +937,37 @@ mod tests {
             played.args(&runs[0]),
             repo_args(
                 &["release", "view", TAG],
-                &["--json", "tagName,isDraft,isPrerelease,assets"]
+                &["--json", "tagName,isDraft,isImmutable,isPrerelease,assets"]
             )
         );
         drop(runs);
         played.of_their_own();
+    }
+
+    // Requirement: The shipped definition asks what an apply needs of a release
+
+    #[test]
+    fn a_release_says_whether_it_is_immutable_and_is_not_where_it_does_not_say() {
+        let answered = |viewed: serde_json::Value| {
+            let played = Played::new();
+            played.answers(0, &viewed.to_string(), "", 0);
+            played.at(true, |gh, at| gh.release(at, TAG))
+        };
+        for (immutable, viewed) in [
+            (true, json!({ "isDraft": false, "isImmutable": true })),
+            (false, json!({ "isDraft": false, "isImmutable": false })),
+            (false, json!({ "isDraft": false })),
+        ] {
+            let assets = vec![];
+            let release = Release {
+                draft: false,
+                immutable,
+                assets,
+            };
+            assert_eq!(answered(viewed), Ok(Some(release)));
+        }
+        let not = answered(json!({ "isImmutable": true, "assets": [] }));
+        assert!(matches!(not, Err(SeamError::Unreadable(_))), "{not:?}");
     }
 
     #[test]

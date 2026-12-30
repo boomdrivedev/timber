@@ -208,3 +208,23 @@ set `GH_CONFIG_DIR` to the operation's own empty folder,
 
 - **WHEN** an installation names `target.github_release = { credential = "TIMBER_ACTION_RELEASES", files = [], draft = true }`
 - **THEN** the table reads, its `draft` true, naming no asset
+
+### Requirement: The GitHub release target is timber's own definition an installation names by `github_release`
+
+The GitHub release target SHALL be a definition timber ships, named
+`github_release`, read by the one reader of definitions and bound on
+every host under that name, for the releases of one repository on
+GitHub, pushed to with the installation's credential (B.7, C.12).
+A host's or a repository's `[adapters.github_release]` SHALL stand over
+it whole. timber SHALL name GitHub and `gh` only under
+`profiles/target/` (rules core.1, core.2).
+
+#### Scenario: An installation names the GitHub release target
+
+- **WHEN** the installation `github` writes `target.github_release = { credential = "FLUME_RELEASES", files = ["flume-x86_64-linux.tar.gz"] }`, and neither the host nor the repository defines `github_release`
+- **THEN** apply runs timber's own `github_release` definition with `github`'s settings
+
+#### Scenario: The shipped definition reads
+
+- **WHEN** timber's own `github_release` definition is read
+- **THEN** it reads with no refusal, naming the code `github_release`, the settings `files`, `draft` and `proof`, and its credential handed by value

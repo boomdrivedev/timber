@@ -1291,7 +1291,8 @@ mod tests {
         let mut text = "code = \"github_release\"\ncredentials = \"value\"\n\
                         credential = \"GH_TOKEN\"\n\
                         [settings]\nfiles = { type = \"outputs\" }\n\
-                        draft = { type = \"boolean\", default = false }\n[runs]\n"
+                        draft = { type = \"boolean\", default = false }\n\
+                        proof = { type = \"boolean\", default = false }\n[runs]\n"
             .to_string();
         for (role, run) in roles {
             text.push_str(&format!("{role} = {run}\n"));

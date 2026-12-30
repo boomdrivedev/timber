@@ -28,7 +28,11 @@
 //!
 //! Each release checked, of either test, holds each output's checksum file
 //! too, `<output>.sha256`, by the digest of its line: the output's SHA-256,
-//! two spaces, its name and a newline.
+//! two spaces, its name and a newline. It holds `timber-proof.json` too, with
+//! the bytes of the version's proof, whose moves are stand-ins that nobody
+//! signed. After the last apply of A, which uploads nothing, A is handed one
+//! more move, as after a way back that no apply followed, and that file alone
+//! is written again.
 //!
 //! The second applies D, E and D again through an installation whose
 //! table sets `draft = true`, as a GitHub Action's release is held. After
@@ -36,7 +40,8 @@
 //! commit, current answers its index, and report its index and its
 //! release's `updated_at`. A person's publish of A, not marked latest, is
 //! made with `gh`, and A applied through the same table: A stays
-//! published, and `v0` names its commit. No draft apply marks a release
+//! published with that person's text and no file but the proof, and `v0`
+//! names its commit. No draft apply marks a release
 //! latest, so the first test's checks of it hold beside the second.
 //!
 //! The third tells GitHub of three deploys through the maker of tellings
@@ -73,10 +78,10 @@ use timber_command::profiles::tools::{self, Bound, Tellers};
 use timber_conformance::seams::target::{self, TargetRig};
 use timber_conformance::Rig;
 use timber_core::{publish, Ask, History, Published};
-use timber_fakes::{FakeStore, Fakes};
+use timber_fakes::{form, FakeStore, Fakes};
 use timber_seams::{
-    version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Deploy, DeployState,
-    Digest, Ecosystem, EcosystemName, Envelope, Failure, Given, Held, Installation,
+    canonical, version_name, Branch, BuildId, ChannelId, ChannelName, ComponentName, Deploy,
+    DeployState, Digest, Ecosystem, EcosystemName, Envelope, Failure, Given, Held, Installation,
     InstallationAddress, InstallationId, InstallationName, IntegrationName, Manifest, Name,
     Outcome, OutputName, OutputSetting, Projection, Put, Report, RepositoryName, Revision, Seam,
     SeamResult, SignerId, Source, Store, Target, TargetProfile, ToolTold, Tools, Verified, Version,
@@ -244,6 +249,7 @@ impl Made {
     /// digest, and its `<output>.sha256` with the digest of its line, as
     /// `shasum -a 256` prints it.
     fn attached(&self, release: &Value, after: &str) {
+        self.proven(release, after);
         let assets = release["assets"].as_array().unwrap();
         for (output, bytes) in &self.outputs {
             let digest = Digest::of(bytes);
@@ -261,6 +267,43 @@ impl Made {
             }
         }
     }
+}
+
+impl Made {
+    /// `release` holds the version's proof, by the digest of its bytes.
+    fn proven(&self, release: &Value, after: &str) {
+        let digest = Digest::of(&proof_of(&self.verified));
+        let assets = release["assets"].as_array().unwrap();
+        let asset = assets
+            .iter()
+            .find(|asset| asset["name"] == github_release::PROOF)
+            .unwrap_or_else(|| panic!("{after}: the release holds no proof: {release}"));
+        assert_eq!(asset["state"], "uploaded", "{after}: {asset}");
+        assert_eq!(asset["digest"], digest.as_str(), "{after}: {asset}");
+    }
+}
+
+/// The bytes of the proof that a release of `version` holds, which read as a
+/// proof with every move that the version was handed over with.
+fn proof_of(version: &Verified) -> Vec<u8> {
+    let nothing = (Default::default(), Default::default());
+    let moves = version.moves().to_vec();
+    let bytes = canonical(&timber_seams::Proof::new(
+        nothing.0,
+        nothing.1,
+        vec![],
+        moves,
+    ));
+    let read: timber_seams::Proof = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(read.moves, version.moves());
+    bytes
+}
+
+/// The first `n` moves of the run's channel, stand-ins that name no version.
+fn moves(n: usize) -> Vec<Envelope> {
+    (0..n)
+        .map(|n| form::signed_by(HOST, format!("{{\"move\":{n}}}").into_bytes()))
+        .collect()
 }
 
 /// The repository the run stands on: the setting and its token, the
@@ -485,7 +528,8 @@ impl Proof {
             Default::default(),
             vec![],
             vec![],
-        )));
+        )))
+        .with_moves(moves(n + 1));
         let notes = notes(&fakes.store, &verified);
         Made {
             verified,
@@ -606,7 +650,8 @@ impl Proof {
     }
 
     /// The installation `name`, following the component's channel, its
-    /// release carrying both outputs, with the token `credential` names.
+    /// release carrying both outputs and the version's proof, with the token
+    /// `credential` names.
     fn installation(&self, name: &str, credential: &str) -> Installation {
         Installation {
             name: InstallationName::new(name),
@@ -615,7 +660,11 @@ impl Proof {
                 ChannelName::new("stable"),
             ),
             waits: false,
-            settings: json!({ "credential": credential, "files": [OUTPUT_A, OUTPUT_B] }),
+            settings: json!({
+                "credential": credential,
+                "files": [OUTPUT_A, OUTPUT_B],
+                "proof": true,
+            }),
         }
     }
 
@@ -669,16 +718,15 @@ impl Proof {
         String::from_utf8_lossy(&ran.stdout).trim().to_string()
     }
 
-    /// Version `n`'s release, applied through a draft table, is a draft
-    /// where `draft` and published otherwise, as it was before, titled by
+    /// Version `n`'s release, applied through a draft table, is a draft titled by
     /// its tag, its text the version's notes, holding each output and its
     /// checksum file; [`MAJOR`] names the version's commit; current answers its
     /// index, and report its index and its release's `updated_at`.
-    fn kept(&self, installation: &Installation, n: usize, draft: bool, after: &str) {
+    fn kept(&self, installation: &Installation, n: usize, after: &str) {
         let version = &self.versions[n];
         let tag = version.verified.tag();
         let release = self.release(tag);
-        assert_eq!(release["isDraft"], draft, "{after}: {release}");
+        assert_eq!(release["isDraft"], true, "{after}: {release}");
         assert_eq!(release["isPrerelease"], false, "{after}: {release}");
         assert_eq!(release["name"], tag, "{after}: {release}");
         let body = release["body"].as_str().unwrap().replace("\r\n", "\n");
@@ -898,6 +946,7 @@ impl TargetRig for GithubRig {
             vec![],
             vec![],
         )))
+        .with_moves(version.moves().to_vec())
     }
 
     fn installation(&self, _head: Option<&Digest>) -> Installation {
@@ -994,6 +1043,25 @@ fn the_target_group_passes_and_a_repository_releases_a_b_a_and_finishes_cs_draft
         "the second apply of A uploaded its assets again"
     );
 
+    // A runs, and its channel moved away and back since.
+    let a = &proof.versions[0];
+    let again = a.verified.clone().with_moves(moves(3));
+    proof
+        .target
+        .keep_moves(&installation, &again, &proof.given())
+        .unwrap_or_else(|not| panic!("the moves of A kept: {not:?}"));
+    let mut after = proof.asset_ids(again.tag());
+    let written = after.remove(github_release::PROOF);
+    assert_ne!(written, held.remove(github_release::PROOF));
+    assert_eq!(after, held, "another asset of A was uploaded again");
+    let kept = Digest::of(&proof_of(&again));
+    let release = proof.release(again.tag());
+    let assets = release["assets"].as_array().unwrap();
+    assert!(
+        assets.iter().any(|asset| asset["digest"] == kept.as_str()),
+        "{release}"
+    );
+
     // A draft of C's tag, as an apply that stopped after making it leaves
     // it, finished by C's apply.
     let c = &proof.versions[2].verified;
@@ -1047,7 +1115,7 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
             .target
             .apply(&installation, version, &proof.given())
             .unwrap_or_else(|not| panic!("{named}: {not:?}"));
-        proof.kept(&installation, n, true, &named);
+        proof.kept(&installation, n, &named);
     }
 
     // A, which a person published and did not mark latest, applied through
@@ -1076,7 +1144,13 @@ fn a_draft_table_keeps_d_and_e_drafts_moves_v0_with_each_and_leaves_a_published(
         .target
         .apply(&installation, a, &proof.given())
         .unwrap_or_else(|not| panic!("the draft apply of A: {not:?}"));
-    proof.kept(&installation, 0, false, "the draft apply of A, published");
+    let release = proof.release(a.tag());
+    assert_eq!(release["isDraft"], false, "{release}");
+    assert_eq!(release["body"], "published by a person", "{release}");
+    assert_eq!(release["assets"].as_array().unwrap().len(), 1, "{release}");
+    proof.versions[0].proven(&release, "the draft apply of A, published");
+    let commit = proof.versions[0].revision.to_string();
+    assert_eq!(proof.major_commit(), Ok(Some(commit)), "{MAJOR}");
 }
 
 /// The deployments that a run makes on GitHub, of an installation of the

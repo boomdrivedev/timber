@@ -7,6 +7,7 @@ apply = [["gh", "release", "create", "{{tag}}"]]
 [settings]
 files = { type = "outputs" }
 draft = { type = "boolean", default = false }
+proof = { type = "boolean", default = false }
 
 [runs]
 tag = ["gh", "api", "repos/{{repository}}/git/ref/tags/{{ref}}"]
