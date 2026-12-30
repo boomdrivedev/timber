@@ -67,6 +67,10 @@ pub(crate) struct Call {
     pub input: Option<Vec<u8>>,
     pub terminal: bool,
     pub limit: Option<Duration>,
+    /// The path of another terminal than timber's, which the run has as its
+    /// controlling terminal, its output still kept; only a run with a limit
+    /// that is fed its stdin has one.
+    pub apart: Option<PathBuf>,
 }
 
 /// Whether timber runs in a terminal: its stdin is one, so a person is
@@ -177,18 +181,25 @@ fn ended(
 /// read from pipes and written to no file, since it can be a secret
 /// (timber-keeps-no-credential). The run is over once its output is closed
 /// and it has exited, and its group is ended whole where that is not so at
-/// the limit.
-fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
+/// the limit. A run with a terminal apart from timber's leads a session of
+/// its own there, and so a group too.
+pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::io::{Read, Write};
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
-    let mut child = command(call)
+    let mut command = command(call);
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
+        .stderr(Stdio::piped());
+    match &call.apart {
+        Some(terminal) => on_a_terminal_apart(&mut command, terminal)?,
+        None => {
+            command.process_group(0);
+        }
+    }
+    let mut child = command.spawn()?;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
         std::thread::spawn(move || stdin.write_all(&input));
@@ -223,6 +234,32 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         stdout: stdout?,
         stderr: stderr?,
     })
+}
+
+/// Has `command` begin a session of its own whose controlling terminal is
+/// the one at `terminal`.
+fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+
+    let path = std::ffi::CString::new(terminal.as_os_str().as_bytes())?;
+    let done = |answered: libc::c_int| match answered {
+        -1 => Err(std::io::Error::last_os_error()),
+        answered => Ok(answered),
+    };
+    // SAFETY: between the fork and the exec the closure calls `setsid`,
+    // `open`, `ioctl` and `close` alone, each of which a forked child may
+    // call, over a path made before the fork.
+    unsafe {
+        command.pre_exec(move || {
+            done(libc::setsid())?;
+            let side = done(libc::open(path.as_ptr(), libc::O_RDWR))?;
+            done(libc::ioctl(side, libc::TIOCSCTTY as _, 0))?;
+            done(libc::close(side))?;
+            Ok(())
+        });
+    }
+    Ok(())
 }
 
 /// Ends each process of the group that `child`, not yet waited for, leads,
@@ -460,6 +497,25 @@ impl Tool {
         started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
     }
 
+    /// The tool run in `dir` for at most `limit`, fed nothing, and with what it
+    /// printed held in memory alone, since it can be a secret; its controlling
+    /// terminal is the one at `apart` where one is given.
+    pub fn unseen_within<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+        apart: Option<&Path>,
+    ) -> std::io::Result<Ran> {
+        let mut call = self.call(Some(dir), args, env_drop, env_set);
+        call.input = Some(Vec::new());
+        call.limit = Some(limit);
+        call.apart = apart.map(Path::to_path_buf);
+        started(&call)
+    }
+
     /// The tool run as [`output`](Tool::output) runs it, but with timber's
     /// terminal: its stdin and stdout timber's own, so the person there
     /// sees what it shows and answers what it asks, and its stderr shown
@@ -498,6 +554,7 @@ impl Tool {
             input: None,
             terminal: false,
             limit: None,
+            apart: None,
         }
     }
 

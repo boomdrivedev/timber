@@ -19,6 +19,10 @@
 //! (timber-meets-each-system-through-an-adapter,
 //! timber-ships-an-adapter-for-each-place-a-site-is-served,
 //! timber-keeps-no-credential).
+//!
+//! Its `keys` say what the token must be allowed, and how `timber init` makes
+//! one by Cloudflare's own `cf`, under a profile of timber's
+//! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
@@ -40,7 +44,8 @@ mod tests {
         OutputName, OutputSetting, RepositoryName, Running, SeamError, Target,
     };
 
-    use super::super::definition::{Handed, Kind, Typed};
+    use super::super::definition::{Definition, Handed, Kind, Typed};
+    use super::super::making::encoded_in;
     use super::super::packages::Installer;
     use super::super::tests::{git_at, locked, publish, refused};
     use super::super::Adapter;
@@ -48,9 +53,211 @@ mod tests {
     use crate::credentials::file::stand_in::given as handing;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
+    use crate::profiles::setup::making::tests::Bench;
+    use crate::profiles::setup::making::{Known, Maker as _, Of};
+    use crate::profiles::setup::Hidden;
     use crate::profiles::target::shipped;
 
     const TOKEN: &str = "cf-token-1a2b3c";
+
+    /// The one key that the definition says how to make.
+    const KEY: &str = "CLOUDFLARE_API_TOKEN";
+
+    fn definition() -> Definition {
+        let mut shipped = shipped().unwrap().into_iter();
+        shipped.find(|it| it.name == NAME).expect("timber ships it")
+    }
+
+    fn the_key(definition: &Definition) -> Of<'_> {
+        Of::Key(definition, KEY, &definition.making.keys[KEY])
+    }
+
+    fn known() -> Known {
+        let known = [
+            ("account", "acc1"),
+            ("key_name", "timber acme/shop site/live KEY"),
+        ];
+        let known = known.map(|(name, value)| (name.to_string(), value.to_string()));
+        Known::from(known)
+    }
+
+    /// Cloudflare's `cf`, over one account.
+    fn cf(call: &Call) -> Ran {
+        let args = call.args_text();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let printed = match args.as_slice() {
+            ["accounts", "list", ..] => r#"[{"id":"acc1","name":"Acme"}]"#.to_string(),
+            ["accounts", "tokens", "create", ..] => {
+                json!({ "id": "t1", "value": TOKEN }).to_string()
+            }
+            _ => String::new(),
+        };
+        Ran::exited(0, printed, "")
+    }
+
+    /// Every run of the key's making and of its try, with a sign-in of the
+    /// person's own in the shell.
+    fn runs() -> Vec<Call> {
+        let definition = definition();
+        let of = the_key(&definition);
+        let bench = Bench::new(&["npm"], cf);
+        let shell = [
+            (KEY, "old"),
+            ("CF_API_TOKEN", "old"),
+            ("WRANGLER_AUTH_URL", "https://old.example"),
+            KEYCHAIN,
+        ];
+        bench.under(&shell, |programs| {
+            programs.open(of).unwrap();
+            let accounts = programs.accounts(of, &Known::new(), None).unwrap();
+            assert_eq!(
+                (accounts[0].id.as_str(), accounts[0].name.as_str()),
+                ("acc1", "Acme")
+            );
+            let made = programs.make_key(of, &known()).unwrap();
+            assert_eq!(made.secret(), TOKEN.as_bytes());
+            assert_eq!(programs.close(), Vec::<String>::new());
+            let new = Hidden::new(b"new".to_vec());
+            programs.try_key(of, &known(), &new, false).unwrap();
+        });
+        let calls = bench.calls();
+        // The first is npm's.
+        calls.into_iter().skip(1).collect()
+    }
+
+    /// The one run of [`runs`] that begins with `words`.
+    fn run_of(words: &[&str]) -> Call {
+        let mut of = runs().into_iter().filter(|call| {
+            call.args_text()
+                .starts_with(&words.iter().map(ToString::to_string).collect::<Vec<_>>())
+        });
+        let one = of.next().expect("the run");
+        assert!(of.next().is_none(), "{words:?} ran twice");
+        one
+    }
+
+    // Requirement: The cloudflare_workers adapter says what its key must be allowed
+
+    #[test]
+    fn key_is_made_on_a_page_that_holds_its_right_and_its_name() {
+        let definition = definition();
+        let words = &definition.making.keys[KEY].words;
+        assert_eq!(words.provider, "Cloudflare");
+        assert_eq!(words.rights, "Workers Scripts Write, on one account");
+        let page = encoded_in(words.page.as_deref().unwrap(), &known());
+        let page = url::Url::parse(&page).unwrap();
+        assert_eq!(
+            (page.scheme(), page.host_str()),
+            ("https", Some("dash.cloudflare.com"))
+        );
+        let held: std::collections::BTreeMap<_, _> = page.query_pairs().into_owned().collect();
+        assert_eq!(held["to"], "/:account/api-tokens");
+        assert_eq!(held["name"], "timber acme/shop site/live KEY");
+        let rights: Value = serde_json::from_str(&held["permissionGroupKeys"]).unwrap();
+        assert_eq!(
+            rights,
+            json!([{ "key": "workers_scripts", "type": "edit" }])
+        );
+    }
+
+    // Requirement: The cloudflare_workers adapter makes its key with that right alone
+
+    #[test]
+    fn key_has_one_permission_on_the_one_account() {
+        let args = run_of(&["accounts", "tokens", "create"]).args_text();
+        let given = |option: &str| {
+            let at: Vec<usize> = (0..args.len()).filter(|at| args[*at] == option).collect();
+            assert_eq!(at.len(), 1, "{option} in {args:?}");
+            args[at[0] + 1].clone()
+        };
+        assert_eq!(given("--name"), "timber acme/shop site/live KEY");
+        let policies: Value = serde_json::from_str(&given("--policies")).unwrap();
+        assert_eq!(
+            policies,
+            json!([{
+                "effect": "allow",
+                "permission_groups": [{ "id": "e086da7e2179491d91ee5f35b3ca210a" }],
+                "resources": { "com.cloudflare.api.account.acc1": "*" },
+            }])
+        );
+    }
+
+    // Requirement: The cloudflare_workers adapter signs in under a profile of timber's
+
+    #[test]
+    fn key_is_made_under_timbers_own_profile_with_three_scopes() {
+        let calls = runs();
+        let name = calls[0].args_text()[2].clone();
+        assert!(
+            name.starts_with("timber-init-") && name.len() > 20,
+            "{name}"
+        );
+        let runs: Vec<String> = calls
+            .iter()
+            .map(|call| call.args_text().join(" "))
+            .collect();
+        assert_eq!(
+            runs[0],
+            format!("auth create {name} --scopes account:read account_api_tokens:create workers-scripts.write")
+        );
+        assert_eq!(runs[1], format!("accounts list --profile {name}"));
+        assert!(runs[2].starts_with(&format!("accounts tokens create --profile {name} ")));
+        assert_eq!(runs[3], format!("auth delete {name}"));
+        assert_eq!(runs[4], "workers scripts search");
+        assert_eq!(runs.len(), 5);
+    }
+
+    // Requirement: The cloudflare_workers adapter's key is made with nothing of the shell's
+
+    /// That `call` sees no variable of Cloudflare's but those of `set`.
+    fn sees_alone(call: &Call, set: &[(&str, &str)]) {
+        let begins = ["CLOUDFLARE_", "CF_", "WRANGLER_"];
+        let mut seen: Vec<(String, String)> = call
+            .env
+            .iter()
+            .map(|(name, value)| (name.to_string_lossy(), value.to_string_lossy()))
+            .filter(|(name, _)| begins.iter().any(|begin| name.starts_with(begin)))
+            .map(|(name, value)| (name.into_owned(), value.into_owned()))
+            .collect();
+        seen.sort();
+        let set: Vec<(String, String)> = set
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        assert_eq!(seen, set, "{:?}", call.args_text());
+    }
+
+    const ACCOUNT: (&str, &str) = ("CLOUDFLARE_ACCOUNT_ID", "acc1");
+
+    /// The person's word that `cf` keeps no sign-in in a plain file.
+    const KEYCHAIN: (&str, &str) = ("CLOUDFLARE_AUTH_USE_KEYRING", "true");
+
+    #[test]
+    fn shell_is_unseen_by_the_runs_of_the_session() {
+        sees_alone(&run_of(&["auth", "create"]), &[KEYCHAIN]);
+        sees_alone(&run_of(&["auth", "delete"]), &[KEYCHAIN]);
+    }
+
+    #[test]
+    fn shell_is_unseen_by_the_run_that_lists_the_accounts() {
+        sees_alone(&run_of(&["accounts", "list"]), &[KEYCHAIN]);
+    }
+
+    #[test]
+    fn shell_is_unseen_by_the_run_that_makes_the_key() {
+        sees_alone(
+            &run_of(&["accounts", "tokens", "create"]),
+            &[ACCOUNT, KEYCHAIN],
+        );
+    }
+
+    #[test]
+    fn shell_is_unseen_by_the_try_which_sees_the_new_key() {
+        sees_alone(
+            &run_of(&["workers", "scripts", "search"]),
+            &[ACCOUNT, (KEY, "new"), KEYCHAIN],
+        );
+    }
 
     #[test]
     fn the_shipped_definition_reads() {

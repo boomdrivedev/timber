@@ -10,13 +10,17 @@
 //! The first run makes the place on GitHub and the fingerprint key, keeps
 //! the address and names the key that is missing; once the file holds the
 //! key, the second exits 0 and writes nothing; and once the policy lands
-//! without the installation, the third removes its place on GitHub and
-//! leaves the file. In a terminal, what is typed before the hidden question
+//! without the installation, the third, which has no person there, names its
+//! place on GitHub and leaves it, and the fourth, in a terminal, removes it
+//! after the yes and leaves the file. In a terminal, what is typed before the hidden question
 //! is never shown, and the terminal is put back at each end of the run. No
-//! output and no argument holds a value
+//! output and no argument holds a value. A sign-in piped to it is put on GitHub
+//! and said nowhere; and a repository on GitHub, with no installation there and no
+//! sign-in to it, is set up whole
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use std::fs;
+use std::io::Write as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -37,7 +41,7 @@ const EARLY: &str = "pasted_too_early";
 const QUESTION: &str = "CACHIX_KEY for repository/live:";
 
 /// The name on GitHub of the policy's one installation.
-const PLACE: &str = "repository-live";
+pub(crate) const PLACE: &str = "repository-live";
 
 /// The policy: `live`, whose deploy GitHub Actions runs and whose target
 /// names the one key `CACHIX_KEY`, held in a file under `keys`.
@@ -121,20 +125,26 @@ esac
 "#;
 
 /// The lines of the file at `at`; none where there is no file.
-fn lines(at: &Path) -> Vec<String> {
+pub(crate) fn lines(at: &Path) -> Vec<String> {
     let text = fs::read_to_string(at).unwrap_or_default();
     text.lines().map(str::to_string).collect()
 }
 
 /// The repository, the stand-in, the keys and the sealed home, each under
 /// a scratch directory of the test's own.
-struct Host {
-    root: TempDir,
+pub(crate) struct Host {
+    pub(crate) root: TempDir,
     repo: PathBuf,
 }
 
 impl Host {
     fn new() -> Host {
+        Host::of(policy)
+    }
+
+    /// The host whose repository lands the policy that `policy` writes over
+    /// the folder of keys.
+    pub(crate) fn of(policy: impl Fn(&Path) -> String) -> Host {
         let root = TempDir::new().unwrap();
         let repo = root.path().join("repo");
         fs::create_dir_all(repo.join(".config")).unwrap();
@@ -170,6 +180,11 @@ impl Host {
         key.trim_matches(['"', '\'']).to_string()
     }
 
+    /// The folder of the stand-ins, ahead of the host's on `PATH`.
+    pub(crate) fn bin(&self) -> PathBuf {
+        self.root.path().join("bin")
+    }
+
     /// `policy` committed on `main`, which lands it.
     fn land(&self, policy: &str, message: &str) {
         fs::write(self.repo.join(POLICY_FILE), policy).unwrap();
@@ -178,7 +193,7 @@ impl Host {
     }
 
     /// The built binary with `args` in the repository, outside a CI job.
-    fn command(&self, args: &[&str]) -> Command {
+    pub(crate) fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(crate::program::timber());
         command.args(args).current_dir(&self.repo);
         for (name, dir) in HOME_ENV {
@@ -186,7 +201,7 @@ impl Host {
             fs::create_dir_all(&at).unwrap();
             command.env(name, at);
         }
-        let bin = self.root.path().join("bin");
+        let bin = self.bin();
         let path = std::env::var("PATH").unwrap_or_default();
         command
             .env("PATH", format!("{}:{path}", bin.display()))
@@ -201,18 +216,32 @@ impl Host {
     /// [`Host::command`] run with no terminal: its exit, its standard output
     /// and its standard error, each of which holds no value.
     fn timber(&self, args: &[&str]) -> (i32, String, String) {
-        let out = self
-            .command(args)
-            .stdin(Stdio::null())
-            .output()
-            .expect("the binary runs");
-        let printed = String::from_utf8_lossy(&out.stdout).into_owned();
-        let said = String::from_utf8_lossy(&out.stderr).into_owned();
+        let (code, printed, said) = self.given(args, "");
         for value in [VALUE.to_string(), self.fingerprint_key()] {
             assert!(!printed.contains(&value), "{printed}");
             assert!(!said.contains(&value), "{said}");
         }
-        (out.status.code().unwrap_or(-1), printed, said)
+        (code, printed, said)
+    }
+
+    /// [`Host::command`] run with `input` piped to it: its exit, its standard
+    /// output and its standard error.
+    pub(crate) fn given(&self, args: &[&str], input: &str) -> (i32, String, String) {
+        let mut child = self
+            .command(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the binary runs");
+        // One that ends before it reads leaves a pipe that is closed.
+        let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
+        let out = child.wait_with_output().unwrap();
+        (
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     }
 
     /// `timber init` in a terminal, held at its first look at GitHub, before
@@ -254,18 +283,18 @@ impl Host {
     }
 
     /// What GitHub holds at `path` of the installation's place.
-    fn held(&self, path: &str) -> String {
+    pub(crate) fn held(&self, path: &str) -> String {
         let at = self.root.path().join("gh/places").join(PLACE).join(path);
         fs::read_to_string(&at).unwrap_or_else(|e| panic!("{}: {e}", at.display()))
     }
 
     /// The arguments of each run of `gh`.
-    fn runs(&self) -> Vec<String> {
+    pub(crate) fn runs(&self) -> Vec<String> {
         lines(&self.root.path().join("gh/log"))
     }
 
     /// Each run of `gh` that writes.
-    fn writes(&self) -> Vec<String> {
+    pub(crate) fn writes(&self) -> Vec<String> {
         let mut runs = self.runs();
         runs.retain(|run| run.contains("--method") || run.contains("secret set"));
         runs
@@ -322,8 +351,25 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     let answer: serde_json::Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(
         answer["value"]["removed"],
-        serde_json::json!([{ "name": PLACE, "installation": "repository/live" }]),
+        serde_json::json!([]),
         "{printed}"
+    );
+    let stands = answer["value"]["warnings"][0].as_str().unwrap();
+    assert!(
+        stands.contains("made for repository/live, stands"),
+        "{stands}"
+    );
+    assert_eq!(host.writes(), writes, "a run with nobody there removed it");
+
+    let mut terminal = Terminal::run(host.command(&["init", "--drive", "d1"]));
+    terminal.waits_for("remove what is named?");
+    assert_eq!(host.writes(), writes, "it was removed before the yes");
+    terminal.pastes("y\r");
+    let (code, shown) = terminal.ended();
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(
+        shown.contains("made for repository/live, is removed"),
+        "{shown}"
     );
     assert!(!host.root.path().join("gh/places").join(PLACE).exists());
     assert_eq!(fs::read_to_string(host.keys()).unwrap(), held);
@@ -392,4 +438,109 @@ fn the_terminal_is_put_back_where_the_run_is_killed_before_or_at_the_question() 
         assert_eq!(status.signal(), Some(libc::SIGTERM), "{shown}");
         assert!(!shown.contains(EARLY), "{shown}");
     }
+}
+
+/// A policy whose one installation a kind runs and whose target names no key,
+/// so this host's store of secrets is never reached.
+fn run_by_a_kind(_: &Path) -> String {
+    "[installations.live]\n\
+     channel = \"stable\"\n\
+     runs = { kind = \"timber/apply\" }\n\n\
+     [installations.live.target.nix_cache]\n\
+     cachix = \"acme\"\n\
+     build = \"packages\"\n\
+     list = \"set\"\n"
+        .to_string()
+}
+
+// Requirement: GitHub unread stops no setup that needs nothing of it
+
+#[test]
+fn no_sign_in_to_github_is_one_line_where_no_installation_runs_there() {
+    let host = Host::of(run_by_a_kind);
+    let signed_out = "#!/bin/sh\n\
+        echo 'To get started with GitHub CLI, please run:  gh auth login' >&2\n\
+        exit 4\n";
+    program(&host.bin(), "gh", signed_out);
+    let (code, printed, said) = host.given(&["init", "--drive", "d1"], "");
+    assert_eq!(code, 0, "{printed}{said}");
+    let lines: Vec<&str> = printed.lines().filter(|l| l.contains("GitHub")).collect();
+    let [line] = lines.as_slice() else {
+        panic!("{printed}")
+    };
+    assert!(
+        line.contains("was not read") && line.contains("gh auth login"),
+        "{line}"
+    );
+
+    let (code, printed, said) = host.given(&["init", "--drive", "d1", "--json"], "");
+    assert_eq!(code, 0, "{printed}{said}");
+    let answer: serde_json::Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(answer["value"]["warnings"], serde_json::json!([line]));
+}
+
+/// The sign-in that a test pipes.
+const PIPED: &str = "the_piped_sign_in";
+
+/// [`policy`] over a store that a sign-in opens.
+fn opened_by_a_token(_: &Path) -> String {
+    policy(Path::new("")).replace(
+        "store = \"dotenv:///{installation}\"\nsign_in = []",
+        "store = \"onepassword+token://acme-{installation}\"\nsign_in = [\"service_account_token\"]",
+    )
+}
+
+// Requirement: Init takes a sign-in from standard input
+
+#[test]
+fn stdin_sign_in_is_put_where_the_deploy_runs_and_said_nowhere() {
+    let host = Host::of(opened_by_a_token);
+    // The place is not read, so no program of its provider's starts.
+    program(&host.bin(), "op", "#!/bin/sh\nexit 9\n");
+    let args = [
+        "init",
+        "--drive",
+        "d1",
+        "--sign-in-stdin",
+        "repository/live",
+    ];
+    let (code, printed, said) = host.given(&args, &format!("{PIPED}\n"));
+    assert_eq!(code, 0, "{printed}{said}");
+    assert_eq!(
+        host.held("variables/SECRETSPEC_PROVIDER"),
+        "onepassword+token://acme-repository-live"
+    );
+    let secrets = host
+        .root
+        .path()
+        .join("gh/places")
+        .join(PLACE)
+        .join("secrets");
+    let secrets: Vec<_> = fs::read_dir(secrets).unwrap().collect();
+    let [Ok(secret)] = secrets.as_slice() else {
+        panic!("{secrets:?}")
+    };
+    assert_eq!(fs::read_to_string(secret.path()).unwrap(), PIPED);
+    for words in [printed, said, host.runs().join("\n")] {
+        assert!(!words.contains(PIPED), "{words}");
+    }
+}
+
+#[test]
+fn stdin_that_is_no_sign_in_puts_nothing_and_is_said_nowhere() {
+    let host = Host::of(opened_by_a_token);
+    let two = format!("{PIPED}\n{PIPED}\n");
+    for (of, input) in [
+        ("repository/live", two.as_str()),
+        ("repository/other", PIPED),
+    ] {
+        let args = ["init", "--drive", "d1", "--sign-in-stdin", of];
+        let (code, printed, said) = host.given(&args, input);
+        assert_eq!(code, 1, "{printed}{said}");
+        assert!(
+            !printed.contains(PIPED) && !said.contains(PIPED),
+            "{printed}{said}"
+        );
+    }
+    assert_eq!(host.writes(), Vec::<String>::new());
 }

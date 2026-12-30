@@ -79,6 +79,17 @@ impl Table {
             SeamError::unreadable(source, what, Some(format!("{said}; {}", reads(definition))))
         };
         let setting = |key: &str, said: String| wanting(format!("setting {key} of {named}"), said);
+        if !definition.deploys() {
+            return Err(SeamError::unreadable(
+                source,
+                format!("the target of {named}"),
+                Some(format!(
+                    "it names {}, which makes a place for keys and deploys nothing: name the \
+                     adapter that deploys the installation",
+                    definition.name
+                )),
+            ));
+        }
         let Some(table) = installation.settings.as_object() else {
             return Err(wanting(
                 format!("the {} table of {named}", definition.name),

@@ -32,7 +32,8 @@
 //! does, and it says on standard error that the old one is gone
 //! (timber-refuses-a-hosts-own-ledger-that-does-not-go-on-from-the-last-head-it-read).
 //! It registers none on a host attached to an account, whose ledger is frozen
-//! (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen).
+//! (a-hosts-ledger-joins-once-and-is-kept-whole-and-frozen), and says so in
+//! one line.
 //!
 //! ```console
 //! $ timber init --key ~/.ssh/id_ed25519_sk
@@ -143,7 +144,7 @@ pub fn run(args: &DomainArgs, json: bool, out: &mut dyn Write) -> i32 {
     let host = Host::of_environment();
     let computer = Computer {
         key: &mut || computers_key(host.as_ref().map_err(Clone::clone)?),
-        not_for_good: host.as_ref().ok().and_then(not_for_good),
+        warning: host.as_ref().ok().and_then(warning),
     };
     answer(args, &ledger, &keys, &mut ask, computer, &keep, out)
 }
@@ -168,6 +169,18 @@ fn attached(host: &Host) -> bool {
     ledger.attachment().is_some()
 }
 
+/// What a run on `host` says beside its answer: that an attached host's key is
+/// left out, or why no yes given there counts for good.
+fn warning(host: &Host) -> Option<String> {
+    match attached(host) {
+        true => Some(ATTACHED.to_string()),
+        false => not_for_good(host),
+    }
+}
+
+/// Why this computer's key is in no ledger that this run writes.
+const ATTACHED: &str = "this run registers no key of this computer's: the computer is attached to an account, and the attach froze its own ledger";
+
 /// Why no yes that is given on `host` counts for good; none where its own key
 /// signs each store's head, on an attached host, and where the host's settings
 /// do not read, which the ask for its key says.
@@ -178,11 +191,11 @@ fn not_for_good(host: &Host) -> Option<String> {
     host.signs_no_head().ok().flatten()
 }
 
-/// This computer as a run sets it up: what gives its own key, and why no yes
-/// counts for good on it, where none does.
+/// This computer as a run sets it up: what gives its own key, and what the run
+/// says of it beside its answer.
 pub struct Computer<'a> {
     pub key: OfComputer<'a>,
-    pub not_for_good: Option<String>,
+    pub warning: Option<String>,
 }
 
 /// `timber init` asked of the core over `ledger` and `keys`, the second
@@ -224,7 +237,7 @@ pub fn answer(
     let warnings = match &answer {
         Ok(initialized) => {
             let left_out = no_key.map(|not| left_out(&not, initialized));
-            computer.not_for_good.into_iter().chain(left_out).collect()
+            computer.warning.into_iter().chain(left_out).collect()
         }
         Err(_) => Vec::new(),
     };
@@ -389,7 +402,7 @@ mod tests {
         Computer {
             // A closure that holds nothing takes no memory, so none is leaked.
             key: Box::leak(Box::new(|| Ok(None))),
-            not_for_good: None,
+            warning: None,
         }
     }
 
@@ -493,7 +506,7 @@ mod tests {
                         key: own.made()?,
                     }))
                 },
-                not_for_good: None,
+                warning: None,
             };
             let code = answer(
                 &args(Some("a"), None, false),
@@ -573,7 +586,7 @@ mod tests {
             let mut out = Vec::new();
             let computer = Computer {
                 key: &mut || computers_key(&host),
-                not_for_good: not_for_good(&host),
+                warning: warning(&host),
             };
             let code = answer(
                 &args(Some("a"), None, json),
@@ -614,7 +627,7 @@ mod tests {
                 );
                 let computer = Computer {
                     key: &mut || Err(locked()),
-                    not_for_good: None,
+                    warning: None,
                 };
                 let mut out = Vec::new();
                 let code = answer(
@@ -653,6 +666,55 @@ mod tests {
         assert!(!file.parent().unwrap().exists(), "a key was made");
     }
 
+    // Requirement: timber init says that an attached host's key is left out
+
+    /// What `timber init --key a` prints on `host`, and its exit.
+    fn on(host: &Host, json: bool) -> (i32, String) {
+        let mut out = Vec::new();
+        let computer = Computer {
+            key: &mut || computers_key(host),
+            warning: warning(host),
+        };
+        let code = answer(
+            &args(Some("a"), None, json),
+            &FakeDomainLedger::new(),
+            &soft_keys(),
+            &mut || None,
+            computer,
+            &|_, _| Ok(()),
+            &mut out,
+        );
+        (code, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn attached_host_says_in_one_line_that_its_key_is_left_out_and_why() {
+        let at = tempfile::TempDir::new().unwrap();
+        let (host, _) = host(at.path());
+        crate::profiles::domain::tests::attach(&host.accounts().unwrap());
+        let (code, printed) = on(&host, false);
+        assert_eq!(code, 0, "{printed}");
+        let line = |line: &&str| line.contains("froze");
+        let lines: Vec<&str> = printed.lines().filter(line).collect();
+        assert_eq!(lines, [format!("warning: {ATTACHED}")]);
+        assert!(!printed.contains("machine "), "{printed}");
+        let (code, printed) = on(&host, true);
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], serde_json::json!([ATTACHED]));
+    }
+
+    #[test]
+    fn attached_hosts_line_is_said_on_no_other_host() {
+        let at = tempfile::TempDir::new().unwrap();
+        let (host, _) = host(at.path());
+        for json in [false, true] {
+            let (code, printed) = on(&host, json);
+            assert_eq!(code, 0, "{printed}");
+            assert!(!printed.contains("froze"), "{printed}");
+        }
+    }
+
     #[test]
     fn init_prints_the_computers_key_with_its_entry() {
         let (ledger, keys) = (FakeDomainLedger::new(), soft_keys());
@@ -673,7 +735,7 @@ mod tests {
                 &mut || None,
                 Computer {
                     key: &mut own,
-                    not_for_good: None,
+                    warning: None,
                 },
                 &keep,
                 &mut out,

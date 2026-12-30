@@ -1488,3 +1488,17 @@ fn proof_not_read_or_not_there_runs_no_program() {
     }
     assert!(tool.calls().is_empty() && git.calls().is_empty());
 }
+
+// Requirement: timber's own definitions make a place, a key and a sign-in
+
+#[test]
+fn a_place_is_no_target() {
+    let coffer = crate::profiles::setup::making::tests::coffer();
+    let source = Source::new(Seam::Target, &coffer.name);
+    let not = Table::read(&coffer, &production(), &source).unwrap_err();
+    assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
+    let said = not.to_string();
+    for words in ["production", "it names coffer", "deploys nothing"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+}

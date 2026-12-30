@@ -8,6 +8,8 @@
 //! | [`github`] | [`Forge`] | GitHub's `gh`: the repository's places, variables and secrets |
 //! | [`host`] | [`Local`] | weir's store on this host |
 //! | [`kept`] | `KeptAddresses` | the address kept where an apply runs |
+//! | [`plain_file`] | in [`Keys`] | git: whether it could take a file of keys into a commit |
+//! | [`making`] | [`making::Maker`] | a provider's programs, by a definition that timber ships |
 //!
 //! [`unseen`] keeps the terminal from showing what is typed while the setup
 //! runs, and reaches no other system.
@@ -25,6 +27,8 @@
 pub mod github;
 pub mod host;
 pub mod kept;
+pub mod making;
+pub mod plain_file;
 pub mod secretspec;
 pub mod unseen;
 
@@ -37,6 +41,8 @@ use timber_seams::{
     Source, Why,
 };
 use zeroize::Zeroizing;
+
+use plain_file::PlainFile;
 
 /// The variable of a place on GitHub, and of a job, that holds the address
 /// the setup kept for its installation.
@@ -53,6 +59,12 @@ pub const DRIVE_VARIABLE: &str = "TIMBER_DRIVE";
 pub const PROJECT: &str = "timber";
 pub const PROFILE: &str = "default";
 
+/// The name of the item that SecretSpec keeps `key` in, where its provider
+/// keeps items.
+pub fn item(key: &str) -> String {
+    format!("secretspec/{PROJECT}/{PROFILE}/{key}")
+}
+
 /// The tool whose secrets a sign-in and an address are in weir's store.
 pub const TOOL: &str = "timber";
 
@@ -67,6 +79,15 @@ fn names_source() -> Source {
 
 fn refused(source: &Source, said: String) -> SeamError {
     SeamError::refused(source, Why::Said, Some(said))
+}
+
+/// `text` as a person is shown it: as it is, or quoted with its characters
+/// escaped where one of them shows nothing or turns the text.
+pub fn as_shown(text: &str) -> String {
+    match timber_verify::policy::is_shown(text) {
+        true => text.to_string(),
+        false => format!("{text:?}"),
+    }
 }
 
 /// The installation as its mark on GitHub, an answer of the setup's and
@@ -176,6 +197,10 @@ pub trait Keys {
         key: &CredentialName,
         value: &Hidden,
     ) -> SeamResult<()>;
+
+    /// The file that holds `key` in plain text in the place at `address`, and
+    /// whether git could take it into a commit; none where no file does.
+    fn plain_file(&self, address: &str, key: &str) -> Option<PlainFile>;
 
     /// The fingerprint key made in the place at `address`, for the
     /// installation `of`; one that is there stays.
