@@ -15,7 +15,7 @@ use std::fmt;
 
 use timber_seams::{
     ChannelId, ChannelPattern, ClaimKind, Declarations, Keeping, NamedSigner, OutputName,
-    RequiredClaim, VersionRule,
+    RequiredClaim, VersionRule, CHANNEL_SLUG,
 };
 use timber_verify::check::BOLT;
 use timber_verify::profiles::signer::workflow::means_workflow;
@@ -196,7 +196,7 @@ fn slugs(patterns: &[ChannelPattern], channels: &[ChannelId]) -> Vec<Broken> {
                 file: POLICY_FILE.into(),
                 entry,
                 words: format!(
-                    "{} and {}, which {} can make, have one {{{{channel_slug}}}}, {}, so one could \
+                    "{} and {}, which {} can make, have one {{{{{CHANNEL_SLUG}}}}}, {}, so one could \
                      go out over the other: give one of the two tables another name",
                     channel.name,
                     other.name,

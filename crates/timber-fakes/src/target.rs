@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, Installation, InstallationName,
     OutputName, OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target,
-    TargetPlace, TargetProfile, Verified,
+    TargetPlace, TargetProfile, Verified, CHANNEL_SLUG,
 };
 
 use crate::Fake;
@@ -487,7 +487,7 @@ impl Target for FakeTarget {
         Ok(written.map(|written| TargetPlace {
             place: written
                 .replace("{{channel}}", channel.as_str())
-                .replace("{{channel_slug}}", &channel.slug()),
+                .replace(&format!("{{{{{CHANNEL_SLUG}}}}}"), &channel.slug()),
             setting: Some(key.clone()),
             holds_the_channel: true,
             not_taken: None,

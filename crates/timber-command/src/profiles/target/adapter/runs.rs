@@ -343,7 +343,8 @@ impl Operation<'_> {
         }
         let channel = &self.runs.installation.channel.name;
         set.push((format!("{TIMBER}CHANNEL"), channel.as_str().into()));
-        set.push((format!("{TIMBER}CHANNEL_SLUG"), channel.slug().into()));
+        let slug = format!("{TIMBER}{}", CHANNEL_SLUG.to_ascii_uppercase());
+        set.push((slug, channel.slug().into()));
         if let Some(applying) = applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),

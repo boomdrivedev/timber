@@ -210,6 +210,11 @@ text! {
     ChannelName
 }
 
+/// The placeholder that a [`ChannelName::slug`] fills, as a definition and a
+/// setting name it between braces, and in capitals after `TIMBER_` the variable
+/// that each run sees it in. Every refusal that advises it takes it from here.
+pub const CHANNEL_SLUG: &str = "channel_slug";
+
 /// The most characters that a [`ChannelName::slug`] holds.
 const SLUG: usize = 40;
 

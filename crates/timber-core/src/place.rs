@@ -8,7 +8,7 @@
 use timber_seams::{
     AppliedBy, ChannelId, ChannelName, ChannelPattern, CiWords, DeclaredInstallation, Installation,
     InstallationName, Place, Seam, SeamError, SeamResult, Seams, Secrets, Source, Target,
-    TargetPlace, Why, INSTALLATION_IN_STORE,
+    TargetPlace, Why, CHANNEL_SLUG, INSTALLATION_IN_STORE,
 };
 
 use crate::{ReadInstallation, BOUND};
@@ -190,11 +190,12 @@ pub(crate) fn apart(
     };
     let (of, adapter) = (preview.named(), preview.adapter());
     let holds = here.setting.as_ref().filter(|_| here.holds_the_channel);
-    let another_adapter = "name an adapter whose setting for the place holds {{channel_slug}}";
+    let slug = format!("{{{{{CHANNEL_SLUG}}}}}");
+    let another_adapter = format!("name an adapter whose setting for the place holds {slug}");
     if let Some(not) = &here.not_taken {
         let mend = match holds {
-            Some(setting) => format!("write {{{{channel_slug}}}} in its {setting}"),
-            None => another_adapter.to_string(),
+            Some(setting) => format!("write {slug} in its {setting}"),
+            None => another_adapter.clone(),
         };
         return Err(refused(format!(
             "{of} follows {}, and {not}: {mend}",
@@ -211,7 +212,7 @@ pub(crate) fn apart(
             .is_some_and(|there| there.place == here.place)
         {
             let mend = match holds {
-                Some(setting) => format!("write {{{{channel_slug}}}} in its {setting}"),
+                Some(setting) => format!("write {slug} in its {setting}"),
                 None => format!(
                     "{adapter} has no setting that gives each channel a place of its own, so \
                      {another_adapter}"
@@ -243,10 +244,10 @@ pub(crate) fn apart(
             let mend = match &here.setting {
                 Some(setting) if here.holds_the_channel => format!(
                     "give {of} a {setting} that no other installation has, with \
-                     {{{{channel_slug}}}} in it"
+                     {slug} in it"
                 ),
                 Some(setting) => format!("give {of} a {setting} that no other installation has"),
-                None => another_adapter.to_string(),
+                None => another_adapter.clone(),
             };
             return Err(refused(format!(
                 "{of} follows {}, and {adapter} puts it at {}, where {} is, which follows {}: a \

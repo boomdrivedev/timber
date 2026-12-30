@@ -76,7 +76,7 @@ pub const CHANNEL: &str = "channel";
 /// The placeholder of the same channel in the form of
 /// [`ChannelName::slug`](timber_seams::ChannelName::slug), for a tool that takes
 /// no `/` in a name. A definition's own setting of the name wins over it too.
-pub const CHANNEL_SLUG: &str = "channel_slug";
+pub use timber_seams::CHANNEL_SLUG;
 
 /// What timber gives every run, beside the settings: the installation's
 /// component, its name, its channel in both forms, an empty folder of the operation's own,
