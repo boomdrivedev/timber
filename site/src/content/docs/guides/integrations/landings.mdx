@@ -85,12 +85,15 @@ A version's tag is pushed to that same remote, so every clone of the
 repository builds on it, a bare clone among them. Where `[landing]` names no
 remote, git's `branch.<name>.remote` is the one, and where neither names one of
 the remotes that the repository has, `timber publish` is refused before it
-makes anything, since the tag would stay in that clone.
+makes anything, since the tag would stay in that clone. The refusal says which
+line to write.
 
 In a repository with no remote at all it is refused too: timber tells a
 repository's versions from another's by the owner and name that its remote's
 address ends in, so the address of a folder is not enough. The refusal gives
-the lines to run, with the bindings file's where its `[landing]` names none:
+the lines to run, with `git branch main` where the commits are on another
+branch, and with the bindings file's where its `[landing]` gives no remote's
+name:
 
 ```sh
 git remote add origin <host>:<owner>/<name>.git

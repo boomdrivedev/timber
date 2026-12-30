@@ -595,14 +595,33 @@ impl History {
         }
     }
 
-    /// Whether the repository has any remote. One with none shares its history
+    /// Whether `remote`, as a setting names one, is a remote's name and no
+    /// address.
+    pub fn names_a_remote(remote: &str) -> bool {
+        git2::Remote::is_valid_name(remote)
+    }
+
+    /// The names of the repository's remotes. One with none shares its history
     /// with no other clone that it knows of.
-    pub fn has_a_remote(&self) -> SeamResult<bool> {
-        let remotes = self
-            .git
-            .remotes()
-            .map_err(|e| SeamError::unreadable(&local(), "the repository's remotes", words(&e)))?;
-        Ok(!remotes.is_empty())
+    pub fn remotes(&self) -> SeamResult<Vec<String>> {
+        let unreadable =
+            |e: git2::Error| SeamError::unreadable(&local(), "the repository's remotes", words(&e));
+        let remotes = self.git.remotes().map_err(unreadable)?;
+        let mut names = Vec::new();
+        for name in &remotes {
+            names.extend(name.map_err(unreadable)?.map(String::from));
+        }
+        Ok(names)
+    }
+
+    /// The branch that `HEAD` names, also one with no commit yet; none where
+    /// it names a commit.
+    pub fn checked_out(&self) -> SeamResult<Option<Branch>> {
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), "HEAD", words(&e));
+        let head = self.git.find_reference("HEAD").map_err(unreadable)?;
+        let target = head.symbolic_target().map_err(unreadable)?;
+        let branch = target.and_then(|name| name.strip_prefix("refs/heads/"));
+        Ok(branch.map(Branch::new))
     }
 
     /// The address `remote.<remote>.url` names in the repository's git

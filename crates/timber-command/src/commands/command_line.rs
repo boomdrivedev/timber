@@ -174,8 +174,13 @@ impl Host {
 
     /// [`Host::run`] with a landing bound to no remote.
     pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
+        self.run_reading(None, args)
+    }
+
+    /// [`Host::run`] with a landing bound to `remote`.
+    pub(super) fn run_reading(&self, remote: Option<&str>, args: &[&str]) -> (i32, String) {
         let mut binding = self.binding();
-        binding.landing_remote = None;
+        binding.landing_remote = remote.map(Into::into);
         self.run_bound(binding, args)
     }
 

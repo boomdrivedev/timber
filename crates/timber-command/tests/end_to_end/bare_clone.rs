@@ -337,8 +337,8 @@ fn follows_the_lines(host: &Host, repo: &Repo) -> (String, String) {
         } else {
             let file = root.join("config/timber/config.toml");
             let text = fs::read_to_string(&file).unwrap();
-            assert!(text.contains("[landing]\nbranch = {}\n"), "{text}");
-            fs::write(&file, text.replace("branch = {}", &line)).unwrap();
+            let held = text.lines().find(|line| line.starts_with("branch = "));
+            fs::write(&file, text.replace(held.expect(&text), &line)).unwrap();
         }
         if line.starts_with("git remote add") {
             reached_by_ssh(&repo.path, &root.join("new.git"), ADDRESS, "studio");
@@ -355,6 +355,7 @@ fn repository_with_no_remote_publishes_once_the_lines_of_its_refusal_are_run() {
         "",
         "[landing]\nbranch = {}\n",
         "[landing]\nbranch = { remote = \"origin\" }\n",
+        "[landing]\nbranch = { remote = \"studio:sites/shop.git\" }\n",
     ] {
         let host = computer();
         landing_becomes(&host, landing);
@@ -362,10 +363,24 @@ fn repository_with_no_remote_publishes_once_the_lines_of_its_refusal_are_run() {
         repo.git(&["remote", "remove", "origin"]);
         let (refused, _) = follows_the_lines(&host, repo);
         let asks = refused.contains("in the bindings file");
-        assert_eq!(asks, landing.contains("{}"), "{refused}");
+        let named = landing.is_empty() || landing.contains("\"origin\"");
+        assert_eq!(asks, !named, "{refused}");
         let new = host.scratch.path().join("new.git");
         assert_eq!(git(&new, &["tag", "--list"]).trim(), "v0.1.0");
     }
+}
+
+/// The commits are on `master`, and there is no `main`.
+#[test]
+fn repository_on_master_publishes_once_the_lines_of_its_refusal_are_run() {
+    let host = computer();
+    let repo = &host.scratch.repo;
+    repo.git(&["remote", "remove", "origin"]);
+    repo.git(&["branch", "-m", "main", "master"]);
+    let (refused, _) = follows_the_lines(&host, repo);
+    assert!(refused.contains("  git branch main\n"), "{refused}");
+    let new = host.scratch.path().join("new.git");
+    assert_eq!(git(&new, &["tag", "--list"]).trim(), "v0.1.0");
 }
 
 /// From `git init` on, with no commit yet: the publish passes, and its empty

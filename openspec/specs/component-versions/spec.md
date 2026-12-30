@@ -196,28 +196,41 @@ bare clone has no such setting.
 ### Requirement: A publish needs a remote for its tag
 
 Where the repository has a remote, and neither the landing nor git names one
-for the branch, `timber publish` SHALL be refused before anything is made. It
-SHALL say that the tag would stay in this clone, that another clone would make
-the version again, and which line to add to `[landing]`.
+that it has for the branch, `timber publish` SHALL be refused before anything is
+made. Where none is named, it SHALL say that the tag would stay in this clone,
+that another clone would make the version again, and which line to add to
+`[landing]`. Where one is named that the repository lacks, it SHALL give the
+line that adds it.
 
 #### Scenario: No remote named anywhere
 
 - **WHEN** the repository has the remote `origin`, `[landing]` names none, git has no `branch.main.remote`, and `timber publish` runs, with a revision or with none
 - **THEN** it exits 1 with those words, and no tag, version or record is made
 
+#### Scenario: A remote that the repository lacks
+
+- **WHEN** the repository has the remote `origin` alone, `[landing]` names `upstream`, and `timber publish` runs
+- **THEN** it exits 1 with `git remote add upstream <host>:<owner>/<name>.git`, and no tag, version or record is made
+
 ### Requirement: A publish needs a repository with a remote
 
 `timber publish` in a repository that has no remote SHALL be refused before
 anything is made, also where `[landing]` names a remote. It SHALL say that
-timber can't tell its versions from another repository's without one, and
-SHALL give each line that adds it: a first commit where the branch has none,
-the remote, the push, and the bindings file's line where its `[landing]` names
-no remote.
+timber can't tell its versions from another repository's without one, and SHALL
+give each line that adds it: a first commit where there is none, the branch
+where the commits are on another, the remote, at the address that `[landing]`
+gives where it gives one, the push, and the bindings file's line where its
+`[landing]` gives no remote's name.
 
 #### Scenario: A repository with no remote
 
 - **WHEN** the repository has no remote, and `timber publish` runs, with a revision or with none
 - **THEN** it exits 1 with those words and `git remote add origin <host>:<owner>/<name>.git`, and no tag, version or record is made
+
+#### Scenario: Commits on master
+
+- **WHEN** the repository has no remote, its commits are on `master`, it has no `main`, and `timber publish` runs
+- **THEN** the lines to run hold `git branch main` before the push
 
 #### Scenario: The lines are followed
 

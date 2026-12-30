@@ -75,6 +75,7 @@ use timber_seams::{
 
 use crate::commands::asked::{self, Moves};
 use crate::commands::{follow, in_aws, now, params};
+use crate::profiles::landing::ORIGIN;
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -306,56 +307,106 @@ impl Caller for Over<'_> {
     }
 }
 
-/// Refused where neither the landing nor git names a remote for `branch`: a
-/// version's tag is claimed in the history that every publisher shares before
-/// anything is packed, and here it would stand in this clone alone, so another
-/// clone would make the same version again
+/// Refused where neither the landing nor git names a remote for `branch` that
+/// the repository has: a version's tag is claimed in the history that every
+/// publisher shares before anything is packed, and here it would stand in this
+/// clone alone, so another clone would make the same version again
 /// (the-version-is-derived-and-claimed-before-anything-is-packed).
 fn has_a_shared_history(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
-    if !history.has_a_remote()? {
-        return Err(no_remote(binding, history, branch));
+    let remotes = history.remotes()?;
+    if remotes.is_empty() {
+        return Err(no_remote(binding, history, branch)?);
     }
-    if history.remote(branch)?.is_some() {
-        return Ok(());
-    }
-    Err(SeamError::refused(
-        &Source::new(Seam::Landing, BOUND),
-        Why::Said,
-        Some(format!(
+    let words = match history.remote(branch)? {
+        Some(remote) if History::names_a_remote(&remote) && !remotes.contains(&remote) => {
+            let names = match &binding.landing_remote {
+                Some(_) => "[landing] in the bindings file".to_string(),
+                None => format!("git's branch.{branch}.remote"),
+            };
+            format!(
+                "{names} names the remote {remote}, which this repository does not have, so a \
+                 version's tag has nowhere to go. Name one that it has ({}), or add it, then \
+                 publish:\n  git remote add {remote} {ADDRESS}",
+                remotes.join(", ")
+            )
+        }
+        Some(_) => return Ok(()),
+        None => format!(
             "neither [landing] in the bindings file nor git's branch.{branch}.remote names the \
              remote that {branch} lands at, so a version's tag would stay in this clone, and \
              another clone would make the same version again: add remote = \"<name>\" to the \
              profile that [landing] names, and start the publish again. Nothing was published"
-        )),
-    ))
+        ),
+    };
+    let source = Source::new(Seam::Landing, BOUND);
+    Err(SeamError::refused(&source, Why::Said, Some(words)))
 }
 
+/// A remote's address, for the person to write.
+const ADDRESS: &str = "<host>:<owner>/<name>.git";
+
 /// The refusal of a publish in a repository with no remote: what is missing,
-/// why, and each line that adds it, from the commit that the branch may lack to
-/// the bindings file where its `[landing]` names no remote. The address needs a
+/// why, and each line that adds it, from the commit or the branch that may be
+/// lacking to the bindings file where its `[landing]` names no remote, or gives
+/// an address, which the drive store reads no repository by. The address needs a
 /// host, since the drive store keeps a repository's records by the owner and
 /// name that its remote's address ends in
 /// (timbers-records-are-events-of-its-store-for-each-drive).
-fn no_remote(binding: &Binding, history: &History, branch: &Branch) -> SeamError {
-    let remote = binding.landing_remote.as_deref().unwrap_or("origin");
+fn no_remote(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<SeamError> {
+    let landing = binding.landing_remote.as_deref();
+    let (remote, address) = match landing {
+        Some(name) if History::names_a_remote(name) => (name, ADDRESS),
+        Some(address) if holds_a_password(address) => {
+            (ORIGIN, "<the address that [landing] names>")
+        }
+        Some(address) => (ORIGIN, address),
+        None => (ORIGIN, ADDRESS),
+    };
     let mut lines = Vec::new();
-    if matches!(history.head(branch), Err(SeamError::Absent(_))) {
-        lines.push("git commit --allow-empty -m \"chore: the repository\"".to_string());
+    if lacks(history, branch)? {
+        let on = history.checked_out()?;
+        if on.as_ref().map_or(Ok(false), |on| lacks(history, on))? {
+            lines.push("git commit --allow-empty -m \"chore: the repository\"".to_string());
+        }
+        if on.as_ref() != Some(branch) {
+            lines.push(format!("git branch {branch}"));
+        }
     }
-    lines.push(format!("git remote add {remote} <host>:<owner>/<name>.git"));
+    lines.push(format!("git remote add {remote} {address}"));
     lines.push(format!("git push -u {remote} {branch}"));
     let mut words = format!(
         "This repository has no remote, so timber can't tell its versions from another \
          repository's. Add one, then publish:\n  {}",
         lines.join("\n  ")
     );
-    if let (Some(profile), None) = (&binding.landing_profile, &binding.landing_remote) {
+    if let Some(profile) = binding
+        .landing_profile
+        .as_ref()
+        .filter(|_| landing != Some(remote))
+    {
         words.push_str(&format!(
             "\nand in the bindings file, under [landing]:\n  {profile} = {{ remote = \"{remote}\" }}"
         ));
     }
     let source = Source::new(Seam::Landing, BOUND);
-    SeamError::refused(&source, Why::Said, Some(words))
+    Ok(SeamError::refused(&source, Why::Said, Some(words)))
+}
+
+/// Whether the repository has no commit on `branch`.
+fn lacks(history: &History, branch: &Branch) -> SeamResult<bool> {
+    match history.head(branch) {
+        Ok(_) => Ok(false),
+        Err(SeamError::Absent(_)) => Ok(true),
+        Err(not) => Err(not),
+    }
+}
+
+/// Whether the address of a remote carries a password, which no answer prints.
+fn holds_a_password(address: &str) -> bool {
+    let after_scheme = address.split_once("://").map_or("", |(_, rest)| rest);
+    let host = after_scheme.split('/').next().unwrap_or_default();
+    host.rsplit_once('@')
+        .is_some_and(|(user, _)| user.contains(':'))
 }
 
 /// Refused where the landing reads the checkout's own branches alone and git
@@ -1594,6 +1645,77 @@ mod tests {
             assert!(host.fakes.store.calls().is_empty(), "the store was asked");
             assert_eq!(own.tag_names(None).unwrap().len(), 0);
         }
+    }
+
+    /// `timber publish` refused in `host`'s repository, which has no remote or
+    /// not the one named: each line that it gives to run.
+    fn lines_of(host: &Host, landing: Option<&str>) -> Vec<String> {
+        let (code, printed) = host.run_reading(landing, &["publish"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        nothing_recorded(&host.fakes.drive_store);
+        let lines = printed.lines().filter_map(|line| line.strip_prefix("  "));
+        let lines = lines.map(|line| line.trim_start().to_string());
+        lines.filter(|line| line.starts_with("git ")).collect()
+    }
+
+    /// The one branch is `master`: its commits get the name that the publish
+    /// reads, and with no commit yet the first one comes before.
+    #[test]
+    fn branch_that_the_repository_lacks_is_made_by_the_lines_to_write() {
+        let host = following(&[]);
+        let own = git2::Repository::open(&host.repo).unwrap();
+        own.remote_delete("origin").unwrap();
+        let mut main = own.find_branch("main", git2::BranchType::Local).unwrap();
+        main.rename("master", false).unwrap();
+        let rest = [
+            "git branch main",
+            "git remote add origin <host>:<owner>/<name>.git",
+            "git push -u origin main",
+        ];
+        assert_eq!(lines_of(&host, None), rest);
+
+        own.set_head("refs/heads/trunk").unwrap();
+        let first = "git commit --allow-empty -m \"chore: the repository\"";
+        assert_eq!(lines_of(&host, None), [&[first], &rest[..]].concat());
+        own.set_head("refs/heads/main").unwrap();
+        assert_eq!(lines_of(&host, None), [&[first], &rest[1..]].concat());
+    }
+
+    /// git takes no address for a remote's name, and no answer prints a
+    /// password.
+    #[test]
+    fn branch_whose_landing_gives_an_address_adds_it_as_origin() {
+        let host = following(&[]);
+        let own = git2::Repository::open(&host.repo).unwrap();
+        own.remote_delete("origin").unwrap();
+        for (address, shown) in [
+            ("https://example.com/sites/shop.git", None),
+            ("ssh://git@example.com/sites/shop.git", None),
+            ("studio:sites/shop.git", None),
+            (
+                "https://me:secret@example.com/sites/shop.git",
+                Some("<the address that [landing] names>"),
+            ),
+        ] {
+            let shown = shown.unwrap_or(address);
+            let lines = [
+                format!("git remote add origin {shown}"),
+                "git push -u origin main".into(),
+            ];
+            assert_eq!(lines_of(&host, Some(address)), lines);
+        }
+    }
+
+    #[test]
+    fn branch_whose_landing_names_a_remote_that_the_repository_lacks_says_what_to_write() {
+        let host = following(&[]);
+        let line = "git remote add upstream <host>:<owner>/<name>.git";
+        assert_eq!(lines_of(&host, Some("upstream")), [line]);
+        let (_, printed) = host.run_reading(Some("upstream"), &["publish"]);
+        for words in ["[landing]", "remote upstream", "one that it has (origin)"] {
+            assert!(printed.contains(words), "{words} is not in {printed}");
+        }
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
     }
 
     /// The landing's remote counts over the one that git names for the branch.
