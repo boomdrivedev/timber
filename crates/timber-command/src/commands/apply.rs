@@ -347,7 +347,7 @@ mod tests {
     use super::*;
     use crate::commands::MOMENT;
     use crate::profiles::run::stand_in::StandIn;
-    use crate::profiles::run::{Call, Ran};
+    use crate::profiles::run::{under_env, Call, Ran};
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -2158,6 +2158,30 @@ mod tests {
             error
         });
         assert_eq!(job, kind);
+    }
+
+    // Requirement: A computer's own variables give no credential
+
+    /// The stand-in for the reader holds the sign-in to the one that the setup
+    /// kept.
+    #[test]
+    fn same_credentials_are_the_places_whatever_the_computers_own_variables_hold() {
+        let own = [
+            ("CLOUDFLARE_API_TOKEN", "a-persons-token"),
+            (SITES, "a-persons-token"),
+            ("TIMBER_SIGN_IN_ACCESS_TOKEN", "a-persons-sign-in"),
+        ];
+        let applied = |token| under_env(&own, || site_applied(Runs::Kind, token));
+
+        let (code, answer, handed, reports) = applied(Some(TOKEN));
+        assert_eq!(code, render::OK, "{answer}");
+        assert!(!handed.is_empty(), "the tool did not run");
+        assert!(handed.iter().all(|token| token.as_deref() == Some(TOKEN)));
+        assert_eq!(reports, [json!({ SITES: fingerprint(TOKEN) })]);
+
+        let (code, answer, handed, reports) = applied(None);
+        assert_eq!(code, render::UNREADABLE, "{answer}");
+        assert_eq!((handed, reports), (vec![], vec![]));
     }
 
     // Requirement: timber starts no build in AWS, and does not take its place

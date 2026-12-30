@@ -1927,8 +1927,9 @@ credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
 ```
 
 Once it has landed, run `timber init` on that computer, which asks for the key of
-Cloudflare and for what opens [its place](#each-installations-place). Then lock the
-two kinds there. Each launch of `timber/publish` makes the versions that are
+Cloudflare and for what opens [its place](#each-installations-place). `store` says
+where the key is, and `sign_in` names what opens that place, on this computer as in
+a job. Then lock the two kinds there. Each launch of `timber/publish` makes the versions that are
 missing and moves `beta`, and each launch of `timber/apply` puts the version of
 `beta` live. [What runs an installation's
 apply](/guides/integrations/targets/#what-runs-an-installations-apply) says what

@@ -46,7 +46,8 @@ $ flume launch --kind timber/apply@1 --name acme-site-live --params-file live.js
 - An apply that the kind runs gets its credentials as an apply at GitHub does: the
   installation names each one, and SecretSpec gives it for the one run from the
   place that the policy's `[secrets]` gives. The kinds hold nothing for keys
-  (`timber-gets-each-credential-through-secretspec@0b5dbea34b20`,
+  (`an-apply-reads-its-credentials-the-same-way-wherever-it-runs@e5958db9c9c6`,
+  `timber-gets-each-credential-through-secretspec@0b5dbea34b20`,
   `timber-keeps-no-credential@9f1fbdd83602`).
 - A publish that is refused since its store lacks a file or a result says which
   store it asked. A computer other than the one that ran the checks has the files

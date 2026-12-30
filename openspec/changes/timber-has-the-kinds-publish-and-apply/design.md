@@ -40,6 +40,8 @@ Rules that bind this work, beside those that the proposal and the specs name:
 | `a-crate-is-split-only-where-a-measured-edit-rebuilds-less@051587feb9c0` | no new crate |
 | `absent-refused-and-unreadable-are-three-answers@828b967a760f` | what a wrong file is answered |
 | `a-refused-apply-starts-again-only-on-a-new-fact@0cece64880aa` | no kind tries again by itself |
+| `an-apply-reads-its-credentials-the-same-way-wherever-it-runs@e5958db9c9c6` | the kind only runs `timber apply`, which reads the place that `[secrets]` names |
+| `timber-gets-each-credential-through-secretspec@0b5dbea34b20` | no key of a launch carries a credential |
 
 ## Goals / Non-Goals
 
@@ -174,7 +176,10 @@ that the checks push to.
 ### 5. The credentials are the apply's own
 
 This tree's `timber apply` has one reading of credentials, for a job and for a
-computer. The job that `timber init actions` writes hands over a sign-in and an
+computer (`an-apply-reads-its-credentials-the-same-way-wherever-it-runs@e5958db9c9c6`). A
+value in the computer's own variables or files is never taken for one that the
+policy names, and where the policy names a sign-in, no person's session opens the
+place. The job that `timber init actions` writes hands over a sign-in and an
 address, and no credential's value.
 
 | | At GitHub | On a computer |
@@ -228,7 +233,8 @@ credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
 
 - Not taken: the action's input `credentials`, lines of a name and a value. The
   released action writes each to a file for an older timber. This tree's timber
-  reads no such file, and the workflow that it writes has no such input.
+  reads no such file, and the workflow that it writes has no such input. The input
+  goes with the release that carries this change.
 - Not taken: a profile or an entry of the computer's own SecretSpec file, which
   would name the place. The policy names it once for every runner, and an apply
   reads no other (`a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42`).
