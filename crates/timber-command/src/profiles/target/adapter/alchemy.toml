@@ -15,8 +15,9 @@
 # In a terminal, Alchemy shows its plan and asks the person there; with
 # none, as in a job, the deploy is given `--yes`, since no one is there to
 # ask.
-# Its program is the repository's: a variable that it reads and that is not
-# named here, the installation names in `pass_env`. No run sees the host's own
+# Its program is the repository's: `pass_env` here says what Alchemy may need of the
+# host's variables, and passes none. The installation names in its own `pass_env`
+# each that its program reads. No run sees the host's own
 # `ALCHEMY_*` or `CLOUDFLARE_*`.
 
 [adapters.alchemy]

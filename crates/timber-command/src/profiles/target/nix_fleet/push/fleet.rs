@@ -5,9 +5,8 @@
 //! which on a deployer is the fleet's own shell, so each is the version
 //! the fleet pins; what each prints on a failure is the answer, verbatim
 //! (absent-refused-and-unreadable-are-three-answers). Each run sees, of the
-//! host's variables, the few that every program of an adapter sees, those of
-//! [`NEEDED`] and those that the installation names in `pass_env`; a run of a
-//! bolt's version sees none of [`NEEDED`] but those that the installation names
+//! host's variables, the few that every program of an adapter sees and those
+//! that the installation names in `pass_env`, those of [`NEEDED`] among them
 //! ([`passed`](crate::profiles::target::adapter::held_back::passed)). A test's
 //! scripted fleet answers in their place.
 
@@ -87,7 +86,7 @@ pub(super) const NEEDED: [&str; 52] = [
 
 /// What the push profile asks of the fleet, each run seeing the host's
 /// variables that `named` names beside the few that every program sees: those of
-/// [`NEEDED`] and of the installation's `pass_env` that the version may see.
+/// the installation's `pass_env` that the version may see.
 pub(super) trait Fleet {
     /// The store path `machine`'s toplevel evaluates to in the flake at
     /// `flake`, under the first of [`CONFIGURATIONS`] naming it.
@@ -405,16 +404,21 @@ mod tests {
         }
     }
 
-    // Requirement: A bolt's version sees what the installation names alone
+    // Requirement: A version sees what the installation names alone
 
     #[test]
-    fn a_bolts_version_sees_of_what_clan_needs_what_the_installation_names() {
+    fn a_version_sees_of_what_clan_needs_what_the_installation_names() {
         let of_another = CredentialName::of("FLAKE_RELEASES").unwrap();
         let bolts = Given::none().for_a_bolts_version(BTreeSet::from([of_another]));
         let table = ["SSH_AUTH_SOCK", "FLAKE_RELEASES"].map(String::from);
-        assert_eq!(passed(NEEDED, &[], &Given::none()), NEEDED);
-        assert!(passed(NEEDED, &[], &bolts).is_empty());
-        assert_eq!(passed(NEEDED, &table, &bolts), ["SSH_AUTH_SOCK"]);
+        for given in [&Given::none(), &bolts] {
+            assert!(passed(&[], given).is_empty());
+        }
+        assert_eq!(
+            passed(&table, &Given::none()),
+            ["SSH_AUTH_SOCK", "FLAKE_RELEASES"]
+        );
+        assert_eq!(passed(&table, &bolts), ["SSH_AUTH_SOCK"]);
     }
 
     // Requirement: Apply realises the root from substituters alone

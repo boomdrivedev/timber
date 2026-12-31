@@ -859,9 +859,9 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
 
 /// A bolt's program sees no key of another installation, by the name that the
 /// policy gives it, and no variable that the definition names: timber says on
-/// standard error which it held back. The
-/// default branch's own version, through the same adapter, sees each that the
-/// definition names, and neither sees one that nobody named.
+/// standard error which it held back. The default branch's own version, through the
+/// same adapter, sees the one that its installation's table names, and no other
+/// that the definition does.
 #[test]
 fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installation() {
     const KEPT: [&str; 5] = [
@@ -881,7 +881,10 @@ fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installatio
                  target.releases = { credentials = { TOKEN = \"FLAKE_RELEASES\" } }\n";
     let named = "[adapters.folder]\n\
                  pass_env = [\"FLAKE_RELEASES\", \"AWS_ROLE_ARN\", \"MARK_OF_NONE\"]\n";
-    let policy = policy.replace("[adapters.folder]\n", named);
+    let policy = policy.replace("[adapters.folder]\n", named).replace(
+        "[installations.production.target.folder]\n",
+        "[installations.production.target.folder]\npass_env = [\"MARK_OF_NONE\"]\n",
+    );
     repo.write(POLICY_FILE, &(policy + flake));
     let names = "env | sed 's/=.*//' > \"$1.env\"\n";
     repo.write("deploy.sh", &format!("{DEPLOY}{names}"));
@@ -906,8 +909,9 @@ fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installatio
     assert!(sees.is_empty(), "{sees:?}");
     assert_eq!(told.matches(HELD).count(), 1, "{told}");
     let (sees, told) = seen("production", host.folder.with_extension("env"));
-    assert_eq!(sees, ["FLAKE_RELEASES", "AWS_ROLE_ARN", "MARK_OF_NONE"]);
-    assert!(!told.contains(HELD), "{told}");
+    assert_eq!(sees, ["MARK_OF_NONE"]);
+    const REST: &str = "held back FLAKE_RELEASES, AWS_ROLE_ARN from the version on";
+    assert_eq!(told.matches(REST).count(), 1, "{told}");
 }
 
 /// `bolt/fix#12` gives no channel, since a shell could read its name. The apply

@@ -321,8 +321,10 @@ pub struct Definition {
     /// The variable its one credential is handed in, where it names one:
     /// its installations then name that credential by `credential`.
     pub credential: Option<String>,
-    /// The host's variables that its programs see beside the few that every
-    /// program sees ([`SEEN`](crate::profiles::run::SEEN)).
+    /// The host's variables that its programs may need beside the few that every
+    /// program sees ([`SEEN`](crate::profiles::run::SEEN)). A deploy's see one
+    /// only where the installation's own table names it
+    /// ([`held_back`](super::held_back)); those that make a key see each.
     pub pass_env: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// The runs of its apply, in order; none where it names `code`.
@@ -1121,7 +1123,7 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
 }
 
 impl Definition {
-    /// The host's variables that it names for its programs.
+    /// The host's variables that it says its programs may need.
     pub fn named(&self) -> impl Iterator<Item = &str> {
         self.pass_env.iter().map(String::as_str)
     }

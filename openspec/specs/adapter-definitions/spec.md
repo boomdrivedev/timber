@@ -253,14 +253,14 @@ unreadable, naming the installation and the variable.
 
 Of the host's variables a run SHALL see `PATH`, `HOME`, `TMPDIR`, those of the
 locale, of certificates and of a proxy, as timber's reference lists them, and
-those that `pass_env` names in the definition or in the installation's table,
-and no other; for a bolt's version the installation's alone counts. This SHALL
-hold for each adapter, whoever defines it (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
+those that `pass_env` of the installation's own table names, and no other. This
+SHALL hold for its installer, its runs and each read, for each adapter, whoever
+defines it, and whichever branch wrote the version (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
 
 #### Scenario: A variable that nobody named
 
 - **WHEN** timber runs with `FLY_REGION`, `SITE_REGION` and `HTTPS_PROXY` set, the definition names `pass_env = ["FLY_REGION"]`, and the installation names none
-- **THEN** each run sees `FLY_REGION`, `HTTPS_PROXY` and `PATH`, and no `SITE_REGION`
+- **THEN** each run sees `HTTPS_PROXY` and `PATH`, and neither `FLY_REGION` nor `SITE_REGION`
 
 #### Scenario: A variable that an installation names
 
@@ -308,13 +308,13 @@ of the host's, nor one named as a credential of the installation (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
-### Requirement: A bolt's program sees what its installation names alone
+### Requirement: A definition's pass_env asks and passes nothing
 
-Beside the few that every run sees and what timber sets, a run of a version that
-a bolt wrote, its installer among them, SHALL see of the host's variables only
-those that `pass_env` of the installation's own table names. A name that a
-definition's `pass_env` gives SHALL NOT pass there, whatever it is and whoever
-wrote the definition, nor SHALL the name of any credential of the policy's.
+A definition serves each installation of its adapter, live or a preview. So a
+name in its `pass_env` SHALL pass no variable to a run, whatever it is and
+whoever wrote the definition: it says what the adapter's programs may need, which
+an installation then names. For a version that a bolt wrote, the name of a
+credential of the policy's SHALL NOT pass by the installation's table either.
 
 #### Scenario: Another installation's key
 
@@ -324,21 +324,21 @@ wrote the definition, nor SHALL the name of any credential of the policy's.
 #### Scenario: Five names of a definition's
 
 - **WHEN** `[adapters.folder]` names five variables in `pass_env`, `ACME_MADE_UP` among them, each is set, and `live` and `preview` deploy by it
-- **THEN** the runs of `live` see all five, and those of a bolt's version on `preview` see none
+- **THEN** neither the runs of `live` nor those of `preview` see any of them
 
 #### Scenario: One that the preview's table names
 
 - **WHEN** the table of `preview` names `pass_env = ["ACME_MADE_UP"]` too
 - **THEN** the runs of a bolt's version on `preview` see that one, and none of the other four
 
-### Requirement: timber says what it held back from a bolt's program
+### Requirement: timber says what it held back from a deploy's program
 
-Where a definition names variables that are set and that a bolt's version does
-not see, the apply SHALL say so in one line, on standard error once its programs
+Where a definition names variables that are set and that the installation's table
+does not name, the apply SHALL say so in one line, on standard error once its programs
 ended well, and in its answer where one fails. The line SHALL name each, never its
 value, and `pass_env` of the installation's own table as where to name it. One
-that `env` or a credential sets, or a credential's name in the policy, SHALL NOT
-be in it.
+that `env` or a credential sets, or, for a bolt's version, a credential's name
+in the policy, SHALL NOT be in it.
 
 #### Scenario: Two held back
 
@@ -358,16 +358,21 @@ read.
 - **WHEN** a run of an apply exits 1 printing `no such stage`
 - **THEN** the answer holds `no such stage`, then one line with `pass_env` and `https://timber.dev/guides/integrations/targets/#what-a-run-sees`
 
-### Requirement: Each of timber's own adapters names what it needs
+### Requirement: Each of timber's own adapters names what it may need
 
 Each definition that timber ships SHALL name in `pass_env` each variable of the
-host's that its programs need beside the few: `alchemy` those of AWS by a role, a
-profile or a key, and of Docker; `nix_cache` those of Nix and `SSH_AUTH_SOCK`.
-For a version of the default branch each run SHALL see every one that it names.
+host's that its programs may need beside the few, so timber can say what it held
+back: `alchemy` those of AWS by a role, a profile or a key, and of Docker;
+`nix_cache` those of Nix and `SSH_AUTH_SOCK`.
 
 #### Scenario: A role's variables
 
-- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live` applies a version of `main` through `alchemy`
+- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live`, whose table names no `pass_env`, applies a version of `main` through `alchemy`
+- **THEN** the install, the deploy and the read see neither, and timber says that it held back `AWS_SESSION_TOKEN`
+
+#### Scenario: A role that the installation names
+
+- **WHEN** the table of `live` names `pass_env = ["AWS_SESSION_TOKEN"]`
 - **THEN** the install, the deploy and the read see `AWS_SESSION_TOKEN`, and none sees `GITHUB_TOKEN`
 
 ### Requirement: A run's folder is the checkout's

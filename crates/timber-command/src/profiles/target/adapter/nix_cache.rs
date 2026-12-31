@@ -14,7 +14,7 @@
 //! No run reads the host's own Cachix settings, nor a git variable that
 //! points at another repository, since `pass_env` names none of them. What it
 //! names is Nix's own, the SSH agent and the folders of settings, by which Nix
-//! fetches a private input and attic finds its token; each reaches a bolt's version
+//! fetches a private input and attic finds its token; each reaches a run
 //! only where the installation names it. Cachix's token is handed by value
 //! in `CACHIX_AUTH_TOKEN`, the installation's credential;
 //! the script takes it into a variable of its own, unsets it before any
@@ -274,7 +274,7 @@ mod tests {
         assert_eq!(call.var("CACHIX_AUTH_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(call.var("CACHIX_SIGNING_KEY"), None);
         assert_eq!(call.var("GIT_DIR"), None);
-        assert!(call.var("NIX_CONFIG").is_some());
+        assert_eq!(call.var("NIX_CONFIG"), None);
         assert!(
             !call.args_text().iter().any(|a| a.contains(TOKEN)),
             "an argument holds the token"

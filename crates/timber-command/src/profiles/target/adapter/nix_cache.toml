@@ -9,6 +9,8 @@
 [adapters.nix_cache]
 at_revision = true
 credentials = "value"
+# What its run may need of the host's. An installation's own `pass_env` passes each,
+# and timber says which it held back.
 pass_env = [
   # Nix's own settings, a token of a private input among them.
   "NIX_CONFIG",

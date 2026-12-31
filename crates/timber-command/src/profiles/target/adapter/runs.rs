@@ -19,10 +19,10 @@
 //!
 //! Each run sees, of the host's variables, the few that every program of an
 //! adapter sees ([`SEEN`](crate::profiles::run::SEEN)) and those that the
-//! definition and the installation name in `pass_env`, less those named as a
-//! credential of the installation, which a job's own variables may hold; for a
-//! version that a bolt wrote, those that the installation names alone, less each
-//! credential that the policy names ([`held_back::passed`])
+//! installation's own table names in `pass_env`, less those named as a
+//! credential of the installation, which a job's own variables may hold, and, for a
+//! version that a bolt wrote, less each credential that the policy names
+//! ([`held_back::passed`]). What the definition names, timber says that it held back
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e);
 //! then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
@@ -396,7 +396,7 @@ impl Operation<'_> {
     /// program sees and those named for it.
     pub(super) fn tool(&self, program: impl Into<PathBuf>) -> Tool {
         let runs = self.runs;
-        let named = held_back::passed(runs.definition.named(), &runs.table.pass_env, runs.given);
+        let named = held_back::passed(&runs.table.pass_env, runs.given);
         Tool::new(program, runs.source.clone()).seeing(named)
     }
 
@@ -742,10 +742,10 @@ mod tests {
     // Requirement: A run sees the few, and what is named for it
 
     #[test]
-    fn a_variable_that_nobody_named_is_not_seen_and_one_that_is_named_is() {
+    fn a_variable_is_seen_by_the_word_of_the_installations_table_alone() {
         let tool = StandIn::quiet("tool");
         let definition = read(
-            "pass_env = [\"CLOUDFLARE_ACCOUNT_ID\", \"ALCHEMY_HOME\"]\n\
+            "pass_env = [\"CLOUDFLARE_API_TOKEN\"]\n\
              env = { ALCHEMY_HOME = \"{{scratch}}\" }\n\
              apply = [[\"tool\"]]\n",
         );
@@ -760,7 +760,7 @@ mod tests {
             ("LC_ALL", "C"),
             ("TIMBER_INDEX", "a host's own"),
         ];
-        let named = json!({ "pass_env": ["SITE_REGION"] });
+        let named = json!({ "pass_env": ["SITE_REGION", "CLOUDFLARE_ACCOUNT_ID", "ALCHEMY_HOME"] });
         let scratch = under_env(&host, || {
             operating(&definition, named, &Given::none(), |runs| {
                 let operation = runs.begin().unwrap();

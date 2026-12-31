@@ -3,8 +3,8 @@
 //!
 //! A definition serves the installation that is live and a preview alike, and an
 //! installation's table speaks of that installation alone, as the default
-//! branch's policy writes it. So for a version that a bolt wrote, a variable is
-//! passed where the installation's own `pass_env` names it, and never by a
+//! branch's policy writes it. So a variable is passed where the installation's own
+//! `pass_env` names it, whichever branch wrote the version, and never by a
 //! definition, whoever wrote that and whatever the variable is
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
 //!
@@ -25,19 +25,12 @@ use crate::profiles::run::{names, Tool, SEEN};
 pub(crate) const PAGE: &str = "https://timber.dev/guides/integrations/targets/#what-a-run-sees";
 
 /// The variables of the host's that are named for the programs of an
-/// installation: those of `by_it`, which the adapter names, and those of `table`,
-/// the installation's own `pass_env`. Where `given` is for a bolt's version, those
-/// of `table` alone, less each that is a credential's name in the policy.
-pub(crate) fn passed<'a>(
-    by_it: impl IntoIterator<Item = &'a str>,
-    table: &'a [String],
-    given: &Given,
-) -> Vec<&'a str> {
+/// installation: those of `table`, its own `pass_env`, less, where `given` is for a
+/// bolt's version, each that is a credential's name in the policy.
+pub(crate) fn passed<'a>(table: &'a [String], given: &Given) -> Vec<&'a str> {
+    let is_withheld = |name: &str| given.withheld().is_some_and(|names| is_in(names, name));
     let table = table.iter().map(String::as_str);
-    match given.withheld() {
-        Some(credentials) => table.filter(|name| !is_in(credentials, name)).collect(),
-        None => by_it.into_iter().chain(table).collect(),
-    }
+    table.filter(|name| !is_withheld(name)).collect()
 }
 
 /// `git` where it writes or reads the tree of a version: for a bolt's, whose
@@ -45,7 +38,7 @@ pub(crate) fn passed<'a>(
 /// see ([`passed`]).
 pub(crate) fn git(git: &Tool, table: &[String], given: &Given) -> Tool {
     match given.withheld() {
-        Some(_) => git.clone().seeing(passed([], table, given)),
+        Some(_) => git.clone().seeing(passed(table, given)),
         None => git.clone(),
     }
 }
@@ -60,6 +53,7 @@ pub(crate) struct HeldBack<'a> {
     names: Vec<&'a str>,
     installation: &'a Installation,
     adapter: &'a str,
+    is_a_bolts: bool,
 }
 
 impl<'a> HeldBack<'a> {
@@ -69,13 +63,14 @@ impl<'a> HeldBack<'a> {
             names: Vec::new(),
             installation,
             adapter,
+            is_a_bolts: false,
         }
     }
 
-    /// Those that [`passed`] leaves out of the same `by_it`, `table` and `given`.
-    /// One that every program sees or that timber sets itself, as `is_set` says, is
-    /// not among them, nor a credential's name, which `pass_env` passes to no bolt's
-    /// version.
+    /// Those of `by_it`, which the adapter names, that `table` does not. One that
+    /// every program sees or that timber sets itself, as `is_set` says, is not among
+    /// them, nor, for a bolt's version, a credential's name, which `pass_env` passes
+    /// to none.
     pub fn of(
         self,
         by_it: impl IntoIterator<Item = &'a str>,
@@ -83,18 +78,17 @@ impl<'a> HeldBack<'a> {
         given: &Given,
         is_set: impl Fn(&str) -> bool,
     ) -> HeldBack<'a> {
-        let Some(credentials) = given.withheld() else {
-            return self;
-        };
+        let credentials = given.withheld();
         let is_held = |name: &&str| {
             !SEEN.iter().any(|seen| names(seen, name))
                 && !table.iter().any(|named| named == name)
-                && !is_in(credentials, name)
+                && !credentials.is_some_and(|names| is_in(names, name))
                 && !is_set(name)
                 && std::env::var_os(name).is_some()
         };
         HeldBack {
             names: by_it.into_iter().filter(is_held).collect(),
+            is_a_bolts: credentials.is_some(),
             ..self
         }
     }
@@ -108,9 +102,10 @@ impl<'a> HeldBack<'a> {
         let component = channel.component.as_ref();
         let of = component.map_or_else(String::new, |component| format!("{component}."));
         Some(format!(
-            "timber held back {} from the bolt's version on {}: to pass one, name it in \
+            "timber held back {} from the {}version on {}: to pass one, name it in \
              {PASS_ENV} of [installations.{of}{name}.target.{}], in the default branch's policy",
             self.names.join(", "),
+            if self.is_a_bolts { "bolt's " } else { "" },
             channel.name,
             self.adapter,
         ))

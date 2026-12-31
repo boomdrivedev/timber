@@ -200,7 +200,7 @@ impl ClanPush {
     fn running(&self, installation: &Installation, given: &Given) -> SeamResult<Marker> {
         let table = Table::read(installation, &self.source)?;
         let (_, path) = self.marker(installation)?;
-        let named = passed(NEEDED, &table.pass_env, given);
+        let named = passed(&table.pass_env, given);
         let read = self
             .fleet
             .read(&self.checkout, &table.machine, &path, &named)?;
@@ -400,7 +400,7 @@ impl Target for ClanPush {
         let git = held_back::git(&self.git, &table.pass_env, given);
         let worktree = self.worktree(revision, &git)?;
         let machine = &table.machine;
-        let named = &passed(NEEDED, &table.pass_env, given);
+        let named = &passed(&table.pass_env, given);
         let held_back =
             HeldBack::none(installation, PROFILE).of(NEEDED, &table.pass_env, given, |_| false);
         let evaluated = self.fleet.eval_toplevel(&worktree, machine, named);

@@ -367,7 +367,6 @@ and its settings, never a command line.
 ```toml
 [adapters.fly]
 credentials = "value"
-pass_env = ["FLY_REGION"]
 apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}", "--image-label", "{{version}}"]]
 
 [adapters.fly.settings]
@@ -387,7 +386,7 @@ at = "/timber/at"
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
-| `pass_env` | variables of the host's that the runs see beside [the few that every run sees](#what-a-run-sees), each by its whole name |
+| `pass_env` | variables of the host's that the runs may need, each by its whole name: timber says which it held back, and [an installation names those that its runs see](#why-the-installation-names-it) |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
 | `state` | beside `at_revision = true`, the folder, inside the one the runs run in, where the program keeps its state where it keeps that on a disk; see [state in a folder](#state-in-a-folder) |
@@ -582,14 +581,15 @@ commit the lockfile, and publish a version of that commit. An install
 that fails applies nothing, and the answer is bun's own last lines, with
 each secret that timber knows of hidden. The installer sees [what a run
 sees](#what-a-run-sees) but none of the installation's credentials: where the
-program's `.npmrc` names a registry's token, name its variable in `pass_env`.
+program's `.npmrc` names a registry's token, name its variable in the installation's
+`pass_env`.
 
 ### What a run sees
 
 Of the host's variables, or the job's, each run sees the few in this table, those
-that somebody named for it, and no other. That holds for every adapter, timber's
-own among them, and for every version, though [for a bolt's](#what-a-bolts-version-sees)
-only the installation's own names count:
+that the installation's own table names, and no other, so neither AWS's nor any other
+key by chance. That holds for the installer, each run and each read, for every adapter,
+timber's own among them, and for every version, the default branch's and a bolt's:
 
 | variable | why it is there |
 |---|---|
@@ -608,21 +608,17 @@ only the installation's own names count:
 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | the proxy that leads out of the network, in capitals or small letters |
 | `NO_PROXY` | the hosts that are reached without it, in capitals or small letters |
 
-Name any other that a run needs in `pass_env`, a list of whole names: in the
-definition, where every installation of the adapter needs it, or in one
-installation's table.
+Name any other that a run needs in `pass_env` of the installation's table, a list of
+whole names.
 
 ```toml
-[adapters.fly]
-pass_env = ["FLY_REGION"]
-
 [installations.web.production.target.fly]
 app = "acme-web"
-pass_env = ["SITE_REGION"]
+pass_env = ["FLY_REGION"]
 ```
 
 `timber check` warns of each variable that a command line of your definition
-mentions and that no run sees, with the line to add. It doesn't open a script that
+mentions and that not every installation of it names, with the line to add. It doesn't open a script that
 the command line names. Hand a secret as a [credential](#an-installations-table),
 which timber reads from its store, and not by `pass_env`.
 
@@ -641,40 +637,40 @@ variable that the installation names as a credential's name in its store.
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
 
+#### Why the installation names it
+
+A definition serves the live installation and every preview alike, so a name in its
+own `pass_env` passes nothing: it says what the adapter's programs may need. Where
+one of those is set on this computer and the installation doesn't name it, timber says
+in one line that it held it back, by name and never by value, and where to name it.
+That holds for timber's own adapters too, so a stack that needs an AWS profile says so:
+
+```toml
+[installations.site.production.target.alchemy]
+stage = "production"
+pass_env = ["AWS_PROFILE"]
+```
+
+Other variables that an installation may have to name:
+
+- through `nix_cache` or `clan`: `NIX_CONFIG` where Nix needs it, `SSH_AUTH_SOCK`
+  where a private input is fetched or a machine reached through the agent, and
+  `XDG_CONFIG_HOME` where a program's settings are there and not in `~/.config`;
+- through `alchemy` or `cloudflare_workers`: `NIX_LD` and `NIX_LD_LIBRARY_PATH` on
+  NixOS.
+
 #### What a bolt's version sees
 
-Where the version is a bolt's, the program that runs is the bolt's too, so its runs
-and the installer of its packages see less:
-
-- beside the few in the table above, only what `pass_env` of the installation's own
-  table names. No name in a definition's `pass_env` passes there, whatever it is
-  and whoever wrote the definition, timber among them: a definition serves the live
-  installation and a preview alike. timber says in one line which of them, set on
-  this computer, it held back, by name and never by value, and where to name them;
-- no variable of the name of a credential that the policy gives another
-  installation, or a tool that is told of deploys. timber cannot ask an
-  installation whose adapter this computer lacks, so it does not know those names.
+Where the version is a bolt's, the program that runs is the bolt's too. So the
+preview's `pass_env` passes no variable of the name of a credential that the policy
+gives another installation, or a tool that is told of deploys. timber cannot ask an
+installation whose adapter this computer lacks, so it does not know those names.
 
 A deploy of a bolt that needs such a credential names it in the preview's
 `credentials`. The installer sees none of those. So where a bolt's packages come
 from a private registry, give the registry's token a variable of its own, such as
 `NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names, the preview's `pass_env`
 names, and no `credentials` does.
-
-That has a cost: what the live installation gets from its definition, a preview
-names itself. One whose program needs an AWS profile says so:
-
-```toml
-[installations.site.preview.target.alchemy]
-stage = "preview-{{channel_slug}}"
-pass_env = ["AWS_PROFILE"]
-```
-
-A preview through `nix_cache` or `clan` names `NIX_CONFIG` in the same way where Nix
-needs it, `SSH_AUTH_SOCK` where a private input is fetched or a machine reached
-through the agent, and `XDG_CONFIG_HOME` where a program's settings are there and not
-in `~/.config`. One through `alchemy` or `cloudflare_workers` names `NIX_LD` and
-`NIX_LD_LIBRARY_PATH` on NixOS.
 
 Where a deploy's program fails, timber's answer names `pass_env` and this page after
 the program's own words. That is a reminder and no finding: the program's words say
@@ -1433,14 +1429,14 @@ runs in both places, and only the asking differs:
 apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
 asking = { job = ["--yes"] }
 credentials = "value"
-pass_env = ["PULUMI_BACKEND_URL"]
 
 [adapters.pulumi.settings]
 stack = {}
 ```
 
 An installation of it hands Pulumi its token, and its cloud's key, in
-`credentials`, such as `{ PULUMI_ACCESS_TOKEN = "PULUMI" }`.
+`credentials`, such as `{ PULUMI_ACCESS_TOKEN = "PULUMI" }`, and names
+`PULUMI_BACKEND_URL` in `pass_env` where the state is in a store of its own.
 
 ### The read
 
@@ -1702,12 +1698,10 @@ operation's runs alone.
 
 ### What the program sees
 
-The definition names in `pass_env` what Alchemy needs: AWS's own variables, so a
-stack deploys by a job's role, a profile or a key; those of Docker, for a
-stack that builds an image; and those of bun and of the terminal. Your program is your own
-source: name each other variable that it reads in the installation's `pass_env`.
-[A bolt's version](#what-a-bolts-version-sees) gets none of these by the definition: its
-installation names what it needs.
+Of the host's variables, only [the few that every run sees](#what-a-run-sees) and those
+that the installation's `pass_env` names. Name there each variable that your program
+reads: AWS's own, where a stack deploys by a job's role or a profile, and Docker's,
+where it builds an image. timber says in one line which of these are set and not named.
 
 No run reads the host's own Alchemy or Cloudflare settings: no variable of
 the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is named,
@@ -2128,7 +2122,7 @@ it as an output packed by the file projection. The installation's
 |---|---|
 | `machine` | the machine as the fleet's inventory names it: letters, digits, `-` and `_`, beginning with a letter or a digit |
 | `closure` | the component's output whose artifact names the machine's closure, of exactly one root |
-| `pass_env` | optional: variables of the host's that clan needs beside those below |
+| `pass_env` | optional: variables of the host's that clan, Nix and SSH need, such as those below |
 
 ```toml
 [installations.example-srv.srv]
@@ -2136,12 +2130,11 @@ channel = "stable"
 target.clan = { machine = "example-srv", closure = "example-srv" }
 ```
 
-clan sees [the few that every run sees](#what-a-run-sees), and what it, Nix and
-SSH need: `SSH_AUTH_SOCK`, `NIX_CONFIG` and Nix's other settings, those of
+clan sees [the few that every run sees](#what-a-run-sees), and of what it, Nix and
+SSH may need only what `pass_env` names here: `SSH_AUTH_SOCK`, `NIX_CONFIG` and Nix's other settings, those of
 your terminal and folders (`USER`, `TERM`, `XDG_*`), those that open its secrets
-(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`. For
-[a bolt's version](#what-a-bolts-version-sees) it sees of these only what `pass_env`
-names here.
+(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`. A machine that is reached
+through the agent needs `pass_env = ["SSH_AUTH_SOCK"]`.
 
 Any other key is unreadable naming it and those the table reads, and
 a `machine` of any other form is unreadable naming `machine`; nothing

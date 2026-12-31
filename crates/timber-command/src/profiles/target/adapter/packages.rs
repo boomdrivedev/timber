@@ -17,7 +17,7 @@
 //! It is handed no credential of the installation, neither in
 //! the variable that the definition's runs read it in nor under its own
 //! name, and nothing of the version. Of the host's variables it sees what a run
-//! sees, so a private registry's token is named in `pass_env`
+//! sees, so a private registry's token is named in the installation's `pass_env`
 //! (an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run). Its
 //! failure answers in its own last lines, with each secret that timber
 //! knows of hidden.
@@ -292,7 +292,7 @@ mod tests {
 
     /// A definition that installs packages, applies and reads.
     const TOOL: &str = "at_revision = true\nfolder = \"{{folder}}\"\npackages = \"bun\"\n\
-                        credentials = \"value\"\npass_env = [\"ACME_NPM_TOKEN\"]\n\
+                        credentials = \"value\"\n\
                         env = { TOOL_HOME = \"{{scratch}}\", TOOL_VERSION = \"{{version}}\" }\n\
                         apply = [[\"tool\", \"deploy\"]]\n\
                         [settings]\nfolder = { default = \".\" }\n\
@@ -316,6 +316,7 @@ mod tests {
             waits: false,
             settings: json!({
                 "folder": folder,
+                "pass_env": ["ACME_NPM_TOKEN"],
                 "credentials": { "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION" },
             }),
         }

@@ -24,8 +24,8 @@ const SHELLS_OWN: [&str; 14] = [
 const LINES: [&str; 4] = ["apply", "read", "runs", "asking"];
 
 /// A warning for each definition of `adapters`, the policy's own table, whose
-/// command lines mention variables that no run of it sees: those that neither
-/// it nor each of the `installations` that deploy by it names.
+/// command lines mention variables that no run of it sees: those that not each of
+/// the `installations` that deploy by it names.
 pub fn unseen(adapters: &toml::Table, installations: &[DeclaredInstallation]) -> Vec<String> {
     let mut warned = Vec::new();
     for (name, definition) in adapters {
@@ -52,14 +52,30 @@ pub fn unseen(adapters: &toml::Table, installations: &[DeclaredInstallation]) ->
             &definition,
             lines.flat_map(strings).collect(),
             by_each,
+            By::Installations(name),
         ));
         let tell = definition.pointer("/tells/deployment");
         if let Some((tell, program)) = tell.and_then(|it| Some((it, it.get("program")?))) {
             let table = format!("[adapters.{name}.tells.deployment]");
-            warned.extend(warning(&table, tell, strings(program), |_| false));
+            warned.extend(warning(
+                &table,
+                tell,
+                strings(program),
+                |_| false,
+                By::Itself,
+            ));
         }
     }
     warned
+}
+
+/// Whose `pass_env` passes a variable to a run.
+enum By<'a> {
+    /// The table's own, as a tell's does.
+    Itself,
+    /// That of each installation that deploys by the adapter named, since a
+    /// definition's own passes none.
+    Installations(&'a str),
 }
 
 /// The warning of `table`, which holds `definition` and runs `lines`, where they
@@ -69,8 +85,18 @@ fn warning(
     definition: &Value,
     lines: Vec<&str>,
     handed: impl Fn(&str) -> bool,
+    by: By<'_>,
 ) -> Option<String> {
-    let named = listed(definition.get(PASS_ENV));
+    let named = match by {
+        By::Itself => listed(definition.get(PASS_ENV)),
+        By::Installations(_) => Vec::new(),
+    };
+    let place = match by {
+        By::Itself => table.to_string(),
+        By::Installations(name) => {
+            format!("the target.{name} table of each installation that needs it")
+        }
+    };
     let env = definition.get("env").and_then(Value::as_object);
     let is_given = |name: &str| {
         name.starts_with("TIMBER_")
@@ -96,7 +122,7 @@ fn warning(
     let all: Vec<String> = all.map(|name| format!("\"{name}\"")).collect();
     Some(format!(
         "{table} in {POLICY_FILE} mentions {} on its command line, and its run does not see {}, \
-         since nothing names {}. Write {PASS_ENV} = [{}] in {table}, or hand a secret as a \
+         since nothing names {}. Write {PASS_ENV} = [{}] in {place}, or hand a secret as a \
          credential.",
         missing.join(", "),
         if missing.len() == 1 { "it" } else { "them" },
@@ -183,10 +209,10 @@ mod tests {
         assert_eq!(
             said,
             [
-                "[adapters.fly] in .config/timber.toml mentions FLY_REGION, FLY_APP on its command \
+                "[adapters.fly] in .config/timber.toml mentions FLY_REGION, FLY_ORG, FLY_APP on its command \
               line, and its run does not see them, since nothing names them. Write pass_env = \
-              [\"FLY_ORG\", \"FLY_REGION\", \"FLY_APP\"] in [adapters.fly], or hand a secret as a \
-              credential."
+              [\"FLY_REGION\", \"FLY_ORG\", \"FLY_APP\"] in the target.fly table of each \
+              installation that needs it, or hand a secret as a credential."
             ]
         );
     }

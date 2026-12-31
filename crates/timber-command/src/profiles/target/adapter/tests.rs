@@ -1720,30 +1720,15 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     seen
 }
 
-/// The default branch's own version sees of the host's variables what timber's
-/// definition names for it, as a deploy to AWS by a role needs, and no other.
+/// A definition serves every installation of it, so none of the variables that
+/// prove who runs a deploy reaches a program by timber's own definitions, neither
+/// the installer nor a run, whichever branch wrote the version.
 #[test]
-fn the_default_branchs_own_version_sees_what_its_definition_names() {
-    let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
-    let of = |adapter: &str| -> Vec<&str> {
-        let of_it = seen.iter().filter(|(name, _)| name == adapter);
-        of_it.map(|(_, name)| *name).collect()
-    };
-    let aws = PROOFS.into_iter().filter(|name| name.starts_with("AWS_"));
-    assert_eq!(of("alchemy"), aws.collect::<Vec<_>>());
-    assert_eq!(of("nix_cache"), [AGENT]);
-    for adapter in ["cloudflare_workers", "github_release"] {
-        assert!(of(adapter).is_empty(), "{adapter} sees {:?}", of(adapter));
-    }
-}
-
-/// A bolt wrote the program that its version's runs start, so none of them finds a
-/// variable by its definition's word.
-#[test]
-fn no_run_of_a_bolts_version_sees_what_its_definition_names() {
+fn no_run_sees_what_its_definition_names() {
     let given = handing(&[("RELEASES", "the installation's")]);
-    let given = given.for_a_bolts_version(BTreeSet::new());
     assert_eq!(proofs_seen(&given), []);
+    let bolts = given.for_a_bolts_version(BTreeSet::new());
+    assert_eq!(proofs_seen(&bolts), []);
 }
 
 /// What a person names for an installation reaches its runs, whichever branch
@@ -1798,11 +1783,11 @@ fn run_seeing<const N: usize>(
 }
 
 /// A definition serves the live installation and the preview alike. So none of the
-/// five names that it asks for reaches a bolt's version, a made-up one as little as
-/// a role: timber says which it held back and where to name them, and the preview's
+/// five names that it asks for reaches a version, a made-up one as little as
+/// a role: timber says which it held back and where to name them, and the installation's
 /// own table passes the one that it names.
 #[test]
-fn a_bolts_version_sees_none_of_what_a_definition_names_but_by_its_installations_table() {
+fn a_version_sees_none_of_what_a_definition_names_but_by_its_installations_table() {
     const ASKED: [&str; 5] = [
         "AWS_ROLE_ARN",
         "NIX_CONFIG",
@@ -1819,7 +1804,8 @@ fn a_bolts_version_sees_none_of_what_a_definition_names_but_by_its_installations
     );
 
     let live = run_seeing(&definition, &none, &Given::none(), ASKED);
-    assert_eq!(live, ([true; 5], None));
+    assert_eq!(live.0, [false; 5]);
+    assert!(live.1.unwrap().contains("from the version on"));
 
     let (saw, line) = run_seeing(&definition, &none, &bolts(), ASKED);
     assert_eq!(saw, [false; 5]);
@@ -1836,18 +1822,6 @@ fn a_bolts_version_sees_none_of_what_a_definition_names_but_by_its_installations
     let line = line.unwrap();
     let rest = format!("held back {} from", ASKED[..4].join(", "));
     assert!(line.contains(&rest), "{line}");
-}
-
-/// Each of timber's own definitions names what its programs need for the default
-/// branch's versions, and none of it for a bolt's.
-#[test]
-fn no_definition_of_timbers_own_names_a_variable_for_a_bolts_version() {
-    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
-    for definition in crate::profiles::target::shipped().unwrap() {
-        let of = |given: &Given| held_back::passed(definition.named(), &[], given).len();
-        assert_eq!(of(&Given::none()), definition.pass_env.len());
-        assert_eq!(of(&bolts), 0, "{}", definition.name);
-    }
 }
 
 /// The tree's attributes pick the filters that git runs, so git sees of a bolt's
@@ -1888,14 +1862,14 @@ fn git_writes_and_reads_a_bolts_tree_seeing_what_its_programs_see() {
 // Requirement: A deploy's program that fails is answered with pass_env beside it
 
 /// The program's words come first, whole; timber's are one line after them, which
-/// names what was held back where something was.
+/// names what was held back.
 #[test]
 fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
     let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
     let world = World::new(&format!("pass_env = [\"AWS_PROFILE\"]\n{READS}"));
     let version = world.publish(None, &[], &[]);
     let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
-    for (given, held) in [(Given::none(), false), (bolts, true)] {
+    for given in [Given::none(), bolts] {
         let applied = crate::profiles::run::under_env(&[("AWS_PROFILE", "theirs")], || {
             let installation = installation(json!({ "state": "a" }));
             world.target.apply(&installation, &version, &given)
@@ -1906,7 +1880,7 @@ fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
         assert_eq!(timbers.lines().count(), 1, "{said}");
         assert_eq!(timbers.matches("pass_env").count(), 1, "{said}");
         assert!(timbers.ends_with(held_back::PAGE), "{said}");
-        assert_eq!(timbers.contains("held back AWS_PROFILE"), held, "{said}");
+        assert!(timbers.contains("held back AWS_PROFILE"), "{said}");
     }
 }
 

@@ -243,10 +243,10 @@ change no exit. With no remote or no such answer it SHALL say nothing.
 ### Requirement: timber check names each variable that a definition mentions and no run sees
 
 Where a command line of a definition of the repository's mentions a variable, as
-`$NAME`, `${NAME}` or `env.NAME`, that no run of it sees, since neither the
-definition nor each installation that deploys by it names it, `timber check`
-SHALL warn, naming the definition, the variable and the `pass_env` line to
-write. The warning SHALL refuse nothing and change no exit.
+`$NAME`, `${NAME}` or `env.NAME`, that a run of it does not see, since not each
+installation that deploys by it names it, `timber check` SHALL warn, naming the
+definition, the variable and the `pass_env` line to write in the installation's
+table. The warning SHALL refuse nothing and change no exit.
 
 #### Scenario: A variable that nobody names
 

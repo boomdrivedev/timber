@@ -29,6 +29,8 @@ at_revision = true
 folder = "{{folder}}"
 packages = "bun"
 credentials = "value"
+# What its programs may need of the host's. An installation's own `pass_env` passes
+# each, and timber says which it held back.
 pass_env = [
   # How a person's terminal is, and whether one is there.
   "TERM",
