@@ -16,24 +16,31 @@
 //! never what counts (one-apply-of-an-installation-runs-at-a-time).
 //!
 //! [`Event::read`] refuses an event that the crate does not know, by its
-//! name. The caller asks with no such event
+//! name. A caller of [`judge`] asks with no such event
 //! (each-event-is-critical-unless-its-schema-marks-it-skippable): before it
 //! asks, it leaves out an unknown event whose schema says
 //! `x-skippable: true`, with one warning, and at any other it stops just
 //! before the event, writes no start, begin or lapse, and names the version
-//! of timber that knows it.
+//! of timber that knows it. [`module::judge`], which the cloud and the page
+//! call as WebAssembly, does that for its caller, and names each event that it
+//! left out or stopped at.
 
 use std::collections::BTreeMap;
 
 use jiff::Timestamp;
+use serde::Deserialize;
 
 pub mod event;
+pub mod module;
 mod replay;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 
 pub use event::{Answered, Event, Unread};
 
 /// One installation on one channel, which the rule is asked of.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Subject {
     pub repository: String,
     /// The branch whose policy governs the channel: the default branch, or

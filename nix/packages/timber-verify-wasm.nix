@@ -14,7 +14,6 @@
   lib,
   stdenv,
   makeRustPlatform,
-  jq,
   wasm-bindgen-cli_0_2_127,
   binaryen,
   rust,
@@ -39,7 +38,6 @@ stdenv.mkDerivation {
   nativeBuildInputs = [
     rust
     platform.cargoSetupHook
-    jq
     # The wasm-bindgen CLI at the release that timber-verify pins the crate
     # wasm-bindgen to, `=0.2.127`, which nix:test holds to Cargo.lock
     # (tools-at-their-pinned-versions).
@@ -52,7 +50,7 @@ stdenv.mkDerivation {
   ];
   buildPhase = ''
     runHook preBuild
-    sh crates/timber-verify/build-wasm.sh module
+    sh crates/timber-verify/build-wasm.sh timber-verify module
     runHook postBuild
   '';
   installPhase = ''

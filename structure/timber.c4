@@ -4,7 +4,8 @@
 // - docker-credential-timber is built and installed with `timber` always, so it lies
 //   in that box. So do the two kinds and the policy of plugins/boomdrive, which start
 //   `timber` and nothing else, and timber-verify, which `timber` runs and the flake
-//   gives as WebAssembly too.
+//   gives as WebAssembly too. timber-starts, the rule of when an apply starts, goes
+//   out beside `timber` as a WebAssembly file, which the cloud and the page run.
 // - timber-fakes and timber-conformance run in tests alone, and the skills of the
 //   Claude Code plugin are text for an agent.
 // - The layouts that `timber sync` writes into a checkout are copies of what the

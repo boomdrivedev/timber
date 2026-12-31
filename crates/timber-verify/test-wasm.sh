@@ -11,5 +11,5 @@ cd "$root"
 
 target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
 module="$target/wasm/timber-verify"
-sh crates/timber-verify/build-wasm.sh "$module"
+sh crates/timber-verify/build-wasm.sh timber-verify "$module"
 TIMBER_VERIFY_WASM="$module" bun test crates/timber-verify/module
