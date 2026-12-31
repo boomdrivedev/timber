@@ -250,7 +250,7 @@ impl Host {
     }
 
     /// The definition runs at the version's revision alone, as timber's own do.
-    fn deploys_at_the_revision(&self) {
+    pub fn deploys_at_the_revision(&self) {
         let repo = &self.scratch.repo;
         let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
         let at_revision = policy.replace(

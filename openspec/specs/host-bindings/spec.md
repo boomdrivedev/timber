@@ -1311,6 +1311,11 @@ configuration's.
 - **WHEN** `timber verify 0.3.0` runs for `d1` on an attached host, its record names `registry registry.timber.dev/acme/shop`, and the cloud names `registry.timber.dev/acme`, `hosted`
 - **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
 
+#### Scenario: A deploy in the version's own folder
+
+- **WHEN** `timber apply` runs for `d1` on an attached host, and the version's runs are made in a folder outside the checkout
+- **THEN** the version is read with the host's statement for the origin that the command's `TIMBER_CLOUD` names
+
 #### Scenario: A record of another drive at the same host
 
 - **WHEN** a record names `registry registry.timber.dev/acme/tools`, and the same host reads it for `d1`
