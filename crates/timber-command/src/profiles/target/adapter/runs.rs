@@ -23,7 +23,7 @@
 //! credential of the installation, which a job's own variables may hold, and, for a
 //! version that a bolt wrote, less each credential that the policy names
 //! ([`held_back::passed`]). What the definition names, timber says that it held back
-//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e);
+//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac);
 //! then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's

@@ -255,7 +255,7 @@ Of the host's variables a run SHALL see `PATH`, `HOME`, `TMPDIR`, those of the
 locale, of certificates and of a proxy, as timber's reference lists them, and
 those that `pass_env` of the installation's own table names, and no other. This
 SHALL hold for its installer, its runs and each read, for each adapter, whoever
-defines it, and whichever branch wrote the version (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
+defines it, and whichever branch wrote the version (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac`).
 
 #### Scenario: A variable that nobody named
 
