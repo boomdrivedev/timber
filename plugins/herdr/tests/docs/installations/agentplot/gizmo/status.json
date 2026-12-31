@@ -250,7 +250,8 @@
                 },
                 "what": "report yet of what installation db of repository runs"
               }
-            }
+            },
+            "start": null
           },
           {
             "installation": "desk",
@@ -295,7 +296,8 @@
             "state": {
               "answer": "ok",
               "value": "waiting"
-            }
+            },
+            "start": null
           },
           {
             "installation": "srv",
@@ -342,7 +344,8 @@
                   }
                 ]
               }
-            }
+            },
+            "start": null
           }
         ]
       }
