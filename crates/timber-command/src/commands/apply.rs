@@ -547,12 +547,20 @@ fn went(
         None if args.again => Goes::Again,
         None => Goes::ByTheRule,
     };
-    match in_aws_is_refused(args, binding, &history, (given, as_of)) {
+    let judged = in_aws_is_refused(args, binding, &history, (given, as_of));
+    let ask = asked(args, binding);
+    match (judged, &args.start, &ask) {
         // The run under a given start meets it again, and records it.
-        Err(SeamError::Unreadable(_)) if args.start.is_some() => {}
-        judged => judged?,
+        (Err(SeamError::Unreadable(_)), Some(_), _) => {}
+        (Err(not), Some(start), Ok(ask)) => {
+            let here = Here::of(at, &binding.seams, bolts);
+            let went = runs::refused_under(&binding.seams, &history, ask, start, not, &here);
+            hour::ends();
+            return Ok(went);
+        }
+        (judged, ..) => judged?,
     }
-    let ask = asked(args, binding)?;
+    let ask = ask?;
     let mut again = false;
     let mut question;
     let person = match person {
@@ -3115,6 +3123,31 @@ mod tests {
         };
         s.fakes.policy.releases_at(&s.head, release);
         s
+    }
+
+    /// The refusal is the end of the start that the apply was given, so nothing
+    /// tries that start again.
+    #[test]
+    fn codebuild_that_applies_refuses_a_given_start_and_ends_it() {
+        let s = cache_applied_by(Some(timber_seams::AppliedBy::Ci("codebuild".into())));
+        let start = s.starts("cache");
+        let args = ["apply", "cache", "--start", start.as_str()];
+        for _ in 0..2 {
+            let (code, printed) = s.run(&args);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            assert!(printed.contains("starts no build in AWS"), "{printed}");
+            assert_eq!(s.recorded(), ["begin", "end"]);
+        }
+        let records = s.fakes.drive_store.applies_recorded();
+        let Some(ApplyRecord::End { end, .. }) = records.last() else {
+            panic!("recorded {records:?}")
+        };
+        assert_eq!(end.start, start);
+        let timber_seams::ApplyAnswer::Refused { words, .. } = &end.answer else {
+            panic!("ended {end:?}")
+        };
+        assert!(words.contains("starts no build in AWS"), "{words}");
+        assert!(s.target.calls().is_empty(), "the target was asked");
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -23,7 +24,7 @@ use timber_seams::{
     PushedRef, Seam, SeamError, SeamResult, SharedHistory, Source, StoreEvent, StoreSync, Version,
     Why,
 };
-use timber_starts::Event;
+use timber_starts::{Answer, Event, Subject, Why as NoStart};
 
 use crate::apply::{
     applied_over, applying, ask, bolt, cache, cache_on, keyed, of, ops, promote_to, ran_the_first,
@@ -198,6 +199,25 @@ fn recorded(it: &Applying) -> Vec<String> {
         }
     });
     said.collect()
+}
+
+/// The rule's answer for `cache` on `channel` by the policy of `branch` at `now`,
+/// as the cloud asks it.
+fn rules_answer(it: &Applying, branch: &str, channel: &str, now: u64) -> Answer {
+    let held = it.world.fakes.drive_store.apply_events(None).unwrap();
+    let events = held.events.iter();
+    let events: Vec<Event> = events
+        .map(|event| Event::read(&event.name, &event.args).unwrap())
+        .collect();
+    let subject = Subject {
+        repository: held.repository,
+        branch: branch.into(),
+        component: "lib".into(),
+        installation: cache().to_string(),
+        channel: channel.into(),
+    };
+    let now = utc(now).parse().unwrap();
+    timber_starts::judge(&subject, &events, &BTreeMap::new(), now).answer
 }
 
 /// The start of 0.2.0 that the rule makes at `at`, as another writer's.
@@ -660,6 +680,53 @@ fn a_start_that_is_not_held_or_is_of_another_installation_begins_no_run() {
     assert!(said.contains("cache of web") && said.contains("cache of lib"));
     assert_eq!(recorded(&it), Vec::<String>::new());
     unchanged(&it);
+}
+
+// Requirement: A given start that is refused before its run ends with the refusal
+
+/// The cloud started `cache` by a policy that this computer does not go by, so the
+/// start counts for the cloud alone. The apply ends it as absent, or it would lapse
+/// and be tried for ever. One that another run holds, or that is over, is left.
+#[test]
+fn a_given_start_that_does_not_count_here_ends_with_why() {
+    let given_by_the_bolt = || {
+        let it = applying();
+        declared_by(&it, "bolt/x");
+        let [ApplyRecord::Start(given), ApplyRecord::Begin(theirs)] =
+            run_of_the_bolt(&it, APPLIED_AT)
+        else {
+            unreachable!("a start and its begin")
+        };
+        let store = &it.world.fakes.drive_store;
+        store.place_apply(&ApplyRecord::Start(given.clone()));
+        (it, given, theirs)
+    };
+    let (it, given, _) = given_by_the_bolt();
+    let ended = went(&it, Goes::Under(&given.id), &Computer::new());
+    let why = stopped_short(&ended, 4);
+    assert!(why.contains("does not count"), "{why}");
+    assert_eq!(recorded(&it), ["begin", "absent"]);
+    let records = it.world.fakes.drive_store.applies_recorded();
+    let [ApplyRecord::Begin(begin), ApplyRecord::End { end, .. }] = records.as_slice() else {
+        panic!("recorded {records:?}")
+    };
+    assert_eq!((&begin.start, &end.start), (&given.id, &given.id));
+    assert_eq!(begin.run, end.run);
+    let ApplyAnswer::Absent { words, .. } = &end.answer else {
+        panic!("ended {end:?}")
+    };
+    assert_eq!(*words, why);
+    assert_eq!(
+        rules_answer(&it, "bolt/x", "beta", APPLIED_AT + 5 * HOUR),
+        Answer::Nothing(NoStart::RefusedOrAbsent)
+    );
+    unchanged(&it);
+
+    let (it, given, theirs) = given_by_the_bolt();
+    let store = &it.world.fakes.drive_store;
+    store.place_apply(&ApplyRecord::Begin(theirs));
+    went(&it, Goes::Under(&given.id), &Computer::new());
+    assert_eq!(recorded(&it), Vec::<String>::new());
 }
 
 // Requirement: A run records one end on each way out
@@ -1645,8 +1712,13 @@ fn a_bolts_run_goes_to_the_target_that_mains_policy_names() {
         let (seams, history) = (fakes.seams(), it.world.history());
         run(&seams, &history, ask, goes, None, &Computer::new())
     };
+    let published = fakes.drive_store.published(None).unwrap();
+    let of_the_bolt = published
+        .iter()
+        .find(|p| p.version.as_str().contains("-bolt."));
     let given = ApplyStart {
         channel: ChannelName::new("alpha/x"),
+        index: of_the_bolt.expect("the bolt published").index.clone(),
         ..start(it, &id(90), APPLIED_AT)
     };
     fakes
@@ -1656,11 +1728,31 @@ fn a_bolts_run_goes_to_the_target_that_mains_policy_names() {
         installation: cache(),
         ..bolt.ask.clone()
     };
-    for goes in [Goes::ByTheRule, Goes::Again, Goes::Under(&given.id)] {
+    for goes in [Goes::ByTheRule, Goes::Again] {
         let refused = runs(&of_main, goes);
         assert!(stopped_short(&refused, 1).contains("its own preview"));
     }
     assert_eq!(recorded(it), Vec::<String>::new());
+
+    // The start that the cloud made ends with the refusal, once, so the rule that
+    // made it makes no other.
+    let refusals = fakes.drive_store.refusals_recorded().len();
+    let refused = runs(&of_main, Goes::Under(&given.id));
+    let why = stopped_short(&refused, 1);
+    assert!(why.contains("its own preview"), "{why}");
+    assert_eq!(recorded(it), ["begin", "refused with its refusal"]);
+    let under = refused.under.as_ref().expect("the start is named");
+    assert_eq!((&under.start, under.run.is_some()), (&given.id, true));
+    let recorded_now = fakes.drive_store.refusals_recorded();
+    assert_eq!(recorded_now.len(), refusals + 1);
+    assert_eq!(recorded_now.last().unwrap().words, why);
+    assert_eq!(
+        rules_answer(it, "bolt/x", "alpha/x", APPLIED_AT + 5 * HOUR),
+        Answer::Nothing(NoStart::RefusedOrAbsent)
+    );
+    let once_more = runs(&of_main, Goes::Under(&given.id));
+    assert!(stopped_short(&once_more, 1).contains("its own preview"));
+    assert_eq!(recorded(it), ["begin", "refused with its refusal"]);
     assert!(!ops(&it.target).contains(&TargetOp::Apply));
 
     converged(&runs(&bolt.ask, Goes::ByTheRule));

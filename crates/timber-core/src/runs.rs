@@ -162,15 +162,38 @@ pub fn run(
         Goes::ByTheRule => apply.made(false, asking.as_mut()),
         Goes::Again => apply.made(true, asking.as_mut()),
     };
-    let mut went = went.unwrap_or_else(|not| Went::of(Err(not)));
-    went.warnings = apply.warned.take().into_iter().collect();
-    went.under = apply.had.take().map(|had| RanUnder {
-        version: version_name(seams, &had.of.component, &had.index),
-        start: had.start,
-        run: had.run,
-        try_: had.try_,
-    });
-    went
+    apply.over(went.unwrap_or_else(|not| Went::of(Err(not))))
+}
+
+/// The apply of `ask` under the start `start`, which something else wrote, that is
+/// refused for `not` before [`run`] is asked: the refusal is the start's end, as one
+/// that the run meets is. A start that is not of `ask`'s installation, or that is
+/// not found, is left as it is.
+pub fn refused_under(
+    seams: &Seams,
+    history: &History,
+    ask: &ApplyAsk,
+    start: &ActId,
+    not: SeamError,
+    host: &dyn Host,
+) -> Went {
+    let apply = Apply::of(seams, history, ask, host);
+    let ended = match apply.handed(start, Yes::Given) {
+        Ok((facts, started)) if apply.is_asked(&of_the_start(&started)) => {
+            apply.has(&started, start);
+            apply.refuses(&facts, &started, &not)
+        }
+        _ => None,
+    };
+    apply.over(ended.unwrap_or_else(|| Went::of(Err(not))))
+}
+
+/// The installation that `started` is of.
+fn of_the_start(started: &ApplyStarted) -> AppliedTo {
+    AppliedTo {
+        component: ComponentName::new(&started.component),
+        installation: InstallationName::new(&started.installation),
+    }
 }
 
 /// The one preview that the start `start` is of, where `ask` goes by the default
@@ -332,6 +355,17 @@ impl Facts {
         self.events.iter().find_map(|event| match event {
             Event::ApplyStarted(started) if started.id == start.as_str() => Some(started),
             _ => None,
+        })
+    }
+
+    /// Whether `start` has no run, no end and no lapse, and no start replaced it.
+    fn waits_for_its_run(&self, start: &str) -> bool {
+        !self.events.iter().any(|event| match event {
+            Event::ApplyStarted(later) => later.replaces.as_deref() == Some(start),
+            Event::ApplyJobStarted(begin) => begin.start == start,
+            Event::ApplyFinished(end) => end.start == start,
+            Event::ApplyTimedOut(lapse) => lapse.start == start,
+            _ => false,
         })
     }
 
@@ -555,6 +589,37 @@ impl<'a> Apply<'a> {
         }
     }
 
+    /// `went` with the start that this apply had and what it was warned of.
+    fn over(&self, went: Went) -> Went {
+        Went {
+            warnings: self.warned.take().into_iter().collect(),
+            under: self.had.take().map(|had| RanUnder {
+                version: version_name(self.seams, &had.of.component, &had.index),
+                start: had.start,
+                run: had.run,
+                try_: had.try_,
+            }),
+            ..went
+        }
+    }
+
+    /// This apply has the start `start`, which is `started`.
+    fn has(&self, started: &ApplyStarted, start: &ActId) {
+        self.had.replace(Some(Had {
+            of: of_the_start(started),
+            start: start.clone(),
+            run: None,
+            index: started.index.clone(),
+            try_: started.try_,
+        }));
+    }
+
+    /// Whether the apply is asked for `of`.
+    fn is_asked(&self, of: &AppliedTo) -> bool {
+        let component = self.ask.component.as_ref();
+        self.ask.installation == of.installation && component.is_none_or(|c| *c == of.component)
+    }
+
     /// Whether the store has the cloud.
     fn syncs(&self) -> SeamResult<bool> {
         Ok(matches!(
@@ -590,25 +655,26 @@ impl<'a> Apply<'a> {
     /// the one order.
     fn written(&self, record: &ApplyRecord) -> SeamResult<Facts> {
         self.seams.drive_store.record_apply(record)?;
-        match record {
-            ApplyRecord::Start(start) => {
-                self.had.replace(Some(Had {
-                    of: start.of.clone(),
-                    start: start.id.clone(),
-                    run: None,
-                    index: start.index.to_string(),
-                    try_: start.try_,
-                }));
-            }
-            ApplyRecord::Begin(begin) => {
-                if let Some(had) = self.had.borrow_mut().as_mut() {
-                    had.run = Some(begin.run.clone());
-                }
-            }
-            _ => {}
+        if let ApplyRecord::Start(start) = record {
+            self.had.replace(Some(Had {
+                of: start.of.clone(),
+                start: start.id.clone(),
+                run: None,
+                index: start.index.to_string(),
+                try_: start.try_,
+            }));
         }
         let what = format!("whether the cloud took {}", record.what());
         self.settled(Some(record.of()), &what)
+    }
+
+    /// The begin of `under` written, whether or not the cloud took it yet.
+    fn begins(&self, under: &Under<'_>) -> SeamResult<()> {
+        self.seams.drive_store.record_apply(&under.begin())?;
+        if let Some(had) = self.had.borrow_mut().as_mut() {
+            had.run = Some(under.run.clone());
+        }
+        Ok(())
     }
 
     /// Why no run begins now, where another run of the installation goes on,
@@ -697,41 +763,34 @@ impl<'a> Apply<'a> {
     fn given(&self, start: &ActId, mut asking: Option<&mut Asking<'_, '_>>) -> SeamResult<Went> {
         let yes = asking.as_ref().map_or(Yes::Given, |asking| asking.yes());
         let (mut facts, started) = self.handed(start, yes)?;
-        let of = AppliedTo {
-            component: ComponentName::new(&started.component),
-            installation: InstallationName::new(&started.installation),
-        };
-        let other = self
-            .ask
-            .component
-            .as_ref()
-            .is_some_and(|c| *c != of.component);
-        if other || self.ask.installation != of.installation {
+        let of = of_the_start(&started);
+        if !self.is_asked(&of) {
             return Err(self.of_another(start, &of));
         }
+        self.has(&started, start);
         let channel = ChannelName::new(&started.channel);
         let governed = Governed::of_an_apply(self.seams, &self.ask.branch);
         let of_branch =
             governed.and_then(|it| it.installation(Some(&of.component), &of.installation));
         // The run meets any other answer again, and records it.
         if let Err(not @ SeamError::Refused(_)) = of_branch {
-            return Err(self.refused(not));
+            return match self.refuses(&facts, &started, &not) {
+                Some(went) => Ok(went),
+                None => Err(self.refused(not)),
+            };
         }
         let asked = Asked {
             of,
             channel,
             alone: !self.syncs()?,
         };
-        self.had.replace(Some(Had {
-            of: asked.of.clone(),
-            start: start.clone(),
-            run: None,
-            index: started.index.clone(),
-            try_: started.try_,
-        }));
+        let idle = |facts: &Facts, idle: Went| match &idle.answer {
+            Err(not) => self.refuses(facts, &started, not).unwrap_or(idle),
+            Ok(_) => idle,
+        };
         if let Some(asking) = &mut asking {
-            if let Err(idle) = self.out(&facts, &asked, start) {
-                return Ok(*idle);
+            if let Err(none) = self.out(&facts, &asked, start) {
+                return Ok(idle(&facts, *none));
             }
             match self.asks(&asked, asking) {
                 Some(Came::Answered(declined)) => return Ok(Went::of(Ok(Some(declined)))),
@@ -741,7 +800,41 @@ impl<'a> Apply<'a> {
                 None => {}
             }
         }
-        self.under(&facts, &asked, start, asking)
+        match self.out(&facts, &asked, start) {
+            Ok(own) => self.begun(&asked, &own, asking),
+            Err(none) => Ok(idle(&facts, *none)),
+        }
+    }
+
+    /// The apply that begins no run under the start `started`, which something
+    /// else wrote, since it is refused or absent for `not`: its begin and at once
+    /// its end, since an end counts only for the run that holds the start. With no
+    /// end the start would lapse and be tried again for the same answer
+    /// (a-refused-apply-starts-again-only-on-a-new-fact). None where another try
+    /// can answer otherwise, or where the start waits for no run.
+    fn refuses(&self, facts: &Facts, started: &ApplyStarted, not: &SeamError) -> Option<Went> {
+        let again = matches!(not, SeamError::Unreadable(_));
+        if again || !facts.waits_for_its_run(&started.id) {
+            return None;
+        }
+        let of = of_the_start(started);
+        let channel = ChannelName::new(&started.channel);
+        let (start, run) = (id_of(&started.id).ok()?, self.host.id().ok()?);
+        self.host.begins();
+        let under = Under::of(&of, &channel, &start, &run, self.host);
+        if let Err(unwritten) = self.begins(&under) {
+            return Some(Went {
+                unrecorded: Some(unwritten),
+                ..Went::of(Err(not.clone()))
+            });
+        }
+        let refusing = Refusing {
+            channel: Some(channel.clone()),
+            component: Some(of.component.clone()),
+            ..self.refusing()
+        };
+        under.stopped(self.seams, not, refusing);
+        Some(under.went(Went::of(Err(not.clone()))))
     }
 
     /// What the person said to the version that `asked`'s channel names: agreed
@@ -769,15 +862,19 @@ impl<'a> Apply<'a> {
 
     /// `not`, the refusal of an apply that began no run, once it is recorded.
     fn refused(&self, not: SeamError) -> SeamError {
-        let refusing = Refusing {
+        match recorded::<()>(self.seams, Err(not), self.refusing()) {
+            Err(refused) => refused,
+            Ok(()) => unreachable!("a refusal recorded is answered"),
+        }
+    }
+
+    /// What this apply names where it is refused.
+    fn refusing(&self) -> Refusing {
+        Refusing {
             branch: Some(self.ask.branch.clone()),
             component: self.ask.component.clone(),
             installation: Some(self.ask.installation.clone()),
             ..Refusing::of(Act::Apply, self.ask.at)
-        };
-        match recorded::<()>(self.seams, Err(not), refusing) {
-            Err(refused) => refused,
-            Ok(()) => unreachable!("a refusal recorded is answered"),
         }
     }
 
@@ -1018,7 +1115,7 @@ impl<'a> Apply<'a> {
                 return Ok(Err(Box::new(Went::nothing(format!(
                     "{}, so there is none to ask for again",
                     self.standing(facts, asked, newest)
-                )))))
+                )))));
             }
             (Some(newest), _) => id_of(&newest.id)?,
             // A start is due, or the store's policy says why there can be none.
@@ -1124,13 +1221,10 @@ impl<'a> Apply<'a> {
     ) -> SeamResult<Went> {
         let (start, run) = (id_of(&newest.id)?, self.host.id()?);
         self.host.begins();
-        let begun_at = self.host.now();
-        let facts = self.written(&ApplyRecord::Begin(ApplyBegin {
-            of: asked.of.clone(),
-            start: start.clone(),
-            run: run.clone(),
-            at: begun_at,
-        }))?;
+        let under = Under::of(&asked.of, &asked.channel, &start, &run, self.host);
+        self.begins(&under)?;
+        let what = format!("whether the cloud took {}", under.begin().what());
+        let facts = self.settled(Some(&asked.of), &what)?;
         let judged = self.judged(&facts, asked, self.host.now());
         let holds = judged.newest.as_ref().is_some_and(|now| {
             now.id == newest.id
@@ -1140,19 +1234,6 @@ impl<'a> Apply<'a> {
             return Ok(self.no_run(&facts, asked, &start, &judged));
         }
         let other = self.at_work(&facts.before(&run), asked);
-        let under = Under {
-            of: &asked.of,
-            channel: &asked.channel,
-            start: &start,
-            run: &run,
-            begun_at,
-            host: self.host,
-            ended: Cell::new(false),
-            keyed: Cell::new(false),
-            late: RefCell::new(None),
-            unrecorded: RefCell::new(None),
-            waiting: RefCell::new(None),
-        };
         // A run by another branch's policy began first. This one's end frees its
         // start, whose next try waits.
         if let Some(why) = other {
@@ -1160,15 +1241,11 @@ impl<'a> Apply<'a> {
             let what = format!("whether {} is free", asked.of);
             let not = SeamError::unreadable(&source, what, Some(why.clone()));
             let _ = under.end(self.seams, ApplyAnswer::stopped(&not), None);
-            return Ok(Went {
-                unrecorded: under.unrecorded.take(),
-                waiting: under.waiting.take(),
-                ..Went::nothing(why)
-            });
+            return Ok(under.went(Went::nothing(why)));
         }
         let ask = ApplyAsk {
             component: Some(asked.of.component.clone()),
-            at: begun_at,
+            at: under.begun_at,
             ..self.ask.clone()
         };
         let came = rounds(self.seams, self.history, &ask, How::Run(&under), asking);
@@ -1176,11 +1253,7 @@ impl<'a> Apply<'a> {
             Came::Answered(answered) => Some(answered),
             _ => unreachable!("a run is applied, declined or stopped"),
         });
-        Ok(Went {
-            unrecorded: under.unrecorded.take(),
-            waiting: under.waiting.take(),
-            ..Went::of(answer)
-        })
+        Ok(under.went(Went::of(answer)))
     }
 
     /// Why no run begins under the start `start`, which `counts` or not, where
@@ -1279,6 +1352,11 @@ fn no_ask_of_a_pattern() -> SeamError {
 
 /// The command that asks for a deploy of `of` once more.
 fn again(ask: &ApplyAsk, of: &AppliedTo) -> String {
+    command(ask, of, "--again")
+}
+
+/// `timber apply` of `of` as `ask` names it, with `flag`.
+fn command(ask: &ApplyAsk, of: &AppliedTo, flag: &str) -> String {
     let component = match &ask.component {
         Some(component) => format!(" --component {component}"),
         None => String::new(),
@@ -1287,16 +1365,13 @@ fn again(ask: &ApplyAsk, of: &AppliedTo) -> String {
         "main" => String::new(),
         branch => format!(" --branch {branch}"),
     };
-    format!(
-        "timber apply {}{component}{branch} --again",
-        of.installation
-    )
+    format!("timber apply {}{component}{branch} {flag}", of.installation)
 }
 
 /// The seconds that a run may hold its start.
 pub const HOUR: u64 = 3_600;
 
-/// A run whose begin counts: what its steps ask of it, and its one end.
+/// A run whose begin is written: what its steps ask of it, and its one end.
 pub(crate) struct Under<'a> {
     of: &'a AppliedTo,
     channel: &'a ChannelName,
@@ -1315,7 +1390,49 @@ pub(crate) struct Under<'a> {
     waiting: RefCell<Option<String>>,
 }
 
-impl Under<'_> {
+impl<'a> Under<'a> {
+    /// The run `run` of the start `start`, which begins now.
+    fn of(
+        of: &'a AppliedTo,
+        channel: &'a ChannelName,
+        start: &'a ActId,
+        run: &'a ActId,
+        host: &'a dyn Host,
+    ) -> Under<'a> {
+        Under {
+            of,
+            channel,
+            start,
+            run,
+            begun_at: host.now(),
+            host,
+            ended: Cell::new(false),
+            keyed: Cell::new(false),
+            late: RefCell::new(None),
+            unrecorded: RefCell::new(None),
+            waiting: RefCell::new(None),
+        }
+    }
+
+    /// The run's begin.
+    fn begin(&self) -> ApplyRecord {
+        ApplyRecord::Begin(ApplyBegin {
+            of: self.of.clone(),
+            start: self.start.clone(),
+            run: self.run.clone(),
+            at: self.begun_at,
+        })
+    }
+
+    /// `went` with how the record of the run's end stands.
+    fn went(&self, went: Went) -> Went {
+        Went {
+            unrecorded: self.unrecorded.take(),
+            waiting: self.waiting.take(),
+            ..went
+        }
+    }
+
     /// Absent naming both where the installation follows `channel` at `head`,
     /// and its start names another.
     pub(crate) fn is_of(&self, channel: &ChannelName, head: &Revision) -> SeamResult<()> {
@@ -1473,7 +1590,7 @@ impl Under<'_> {
                 return Err(not);
             }
             tried += 1;
-            wrote = match self.is_recorded(seams) {
+            wrote = match self.holds(seams, "v1.ApplyFinished") {
                 Ok(Some(stood)) => Ok(stood),
                 Ok(None) => seams.drive_store.record_apply(&record),
                 Err(not) => Err(not),
@@ -1481,15 +1598,15 @@ impl Under<'_> {
         }
     }
 
-    /// How the end of this run stands where the store holds one: it waits for
-    /// the cloud where the store is not read from its source, since the end can
-    /// then be on this computer's copy alone.
-    fn is_recorded(&self, seams: &Seams) -> SeamResult<Option<Stood>> {
+    /// How the event `name` of this run stands where the store holds one: it waits
+    /// for the cloud where the store is not read from its source, since the event
+    /// can then be on this computer's copy alone.
+    fn holds(&self, seams: &Seams, name: &str) -> SeamResult<Option<Stood>> {
         let held = seams.drive_store.apply_events(Some(self.of))?;
-        let ended = held.events.iter().any(|event| {
-            event.name == "v1.ApplyFinished" && event.args["run"] == self.run.as_str()
-        });
-        Ok(ended.then(|| match held.read.away() {
+        let mut events = held.events.iter();
+        let is_held =
+            events.any(|event| event.name == name && event.args["run"] == self.run.as_str());
+        Ok(is_held.then(|| match held.read.away() {
             None => Stood::Held,
             Some((_, said)) => Stood::Waits(said.to_string()),
         }))
@@ -1556,6 +1673,13 @@ impl Under<'_> {
             Ok(Round::Ended(_)) => unreachable!("a run is applied, declined or stopped"),
             Err(not) => not,
         };
+        self.stopped(seams, not, refusing);
+        answer
+    }
+
+    /// The run's end for `not`, which stopped it, a refusal's with what `refusing`
+    /// names.
+    fn stopped(&self, seams: &Seams, not: &SeamError, refusing: Refusing) {
         let end = ApplyAnswer::stopped(&self.as_recorded(not));
         let refusal = match &end {
             ApplyAnswer::Refused { source, words } => Some(EndsWith::Refusal(ActRefused {
@@ -1576,7 +1700,6 @@ impl Under<'_> {
         if self.end(seams, end, refusal).is_ok() {
             heads::after(seams);
         }
-        answer
     }
 }
 

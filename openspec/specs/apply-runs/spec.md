@@ -13,8 +13,7 @@ the drive can read how a deploy went.
 the crate `timber-starts`, and SHALL hold no rule of its own
 (`a-start-counts-only-where-timbers-rule-makes-it`,
 `timbers-rule-of-when-is-one-crate-that-the-binary-the-cloud-and-the-page-run`).
-Under any other start it SHALL read no key, change nothing and write no end, and
-SHALL say why.
+Under any other start it SHALL read no key, change nothing and say why.
 
 #### Scenario: A start that a move replaced
 
@@ -30,6 +29,28 @@ SHALL say why.
 
 - **WHEN** no event of the store has the start's id
 - **THEN** the apply is absent naming the id, exits 4, and records no begin
+
+### Requirement: A given start that is refused before its run ends with the refusal
+
+Where an apply is refused or absent under a start that it was given, before a run
+began, it SHALL record a begin and at once an end with that answer and its words
+(`a-refused-apply-starts-again-only-on-a-new-fact`). It SHALL record neither for a
+start of another installation, or for one that has a run, is over or was replaced.
+
+#### Scenario: A policy that places the installation elsewhere
+
+- **WHEN** the start of `live` is given to an apply by a branch whose policy may not reach `live`
+- **THEN** the store holds a begin, the refusal and an end `refused` with its words, and the rule makes no other start until a new fact
+
+#### Scenario: A start that counts for the cloud alone
+
+- **WHEN** the policy that this apply goes by declares no `live`, and the start that the cloud made of it is given
+- **THEN** the store holds a begin and an end `absent` under that start, and the fake target records no call
+
+#### Scenario: A build in AWS that applies the installation
+
+- **WHEN** the policy names `codebuild` for `live`, and `timber apply live --start <id>` runs on a host
+- **THEN** it exits 1, and the start's end is `refused` with the same words
 
 ### Requirement: A host's apply writes its own start
 
