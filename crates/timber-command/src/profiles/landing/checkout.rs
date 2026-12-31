@@ -103,6 +103,10 @@ fn answer(args: &[String]) -> Ran {
             let head = repo.revparse_single("HEAD").expect("the checkout's head");
             Ran::exited(0, format!("{}\n", head.id()), "")
         }
+        ["rev-parse", "--is-inside-work-tree", "HEAD"] => {
+            let head = repo.revparse_single("HEAD").expect("the checkout's head");
+            Ran::exited(0, format!("{}\n{}\n", !repo.is_bare(), head.id()), "")
+        }
         ["status", "--porcelain", "--untracked-files=no"] => {
             let mut tracked = git2::StatusOptions::new();
             tracked.include_untracked(false).include_ignored(false);

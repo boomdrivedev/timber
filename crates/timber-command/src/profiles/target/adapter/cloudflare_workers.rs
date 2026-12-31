@@ -72,6 +72,13 @@ pub fn nothing(_: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
         if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(NO_WORKER)))
 }
 
+/// Whether `script`, one of the definition's, is the one that refuses a site whose
+/// lockfile holds no wrangler.
+#[cfg(test)]
+pub(crate) fn checks(script: &str) -> bool {
+    script.contains("lockfile holds no wrangler")
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -381,12 +388,6 @@ mod tests {
 
     /// When the stand-in's mark was made, as Cloudflare writes it.
     const MARKED: &str = "2026-12-22T21:09:00.5Z";
-
-    /// Whether `script` is the one that refuses a site whose lockfile holds no
-    /// wrangler.
-    fn checks(script: &str) -> bool {
-        script.contains("lockfile holds no wrangler")
-    }
 
     /// A site as a stand-in `bun` keeps it: the mark's script, handed the
     /// index, keeps it, and the read's, handed nothing, prints it with

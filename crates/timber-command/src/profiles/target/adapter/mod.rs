@@ -495,9 +495,11 @@ impl Adapter {
         self.git(&["rev-parse", "HEAD"])
     }
 
-    /// Whether the checkout has files of its own, as a bare repository has none.
-    fn has_files(&self) -> SeamResult<bool> {
-        Ok(self.git(&["rev-parse", "--is-inside-work-tree"])? == "true")
+    /// Whether the checkout is at `revision` with files of its own, as a bare
+    /// repository has none: both by one run of git.
+    fn has_the_files_of(&self, revision: &Revision) -> SeamResult<bool> {
+        let printed = self.git(&["rev-parse", "--is-inside-work-tree", "HEAD"])?;
+        Ok(printed.lines().eq(["true", revision.as_str()]))
     }
 
     /// Whether a tracked file of the checkout holds a change.
@@ -717,10 +719,7 @@ impl Target for Adapter {
         // A file that git does not track is none of the version's.
         if !placed && !self.repositorys {
             let revision = self.revision_of(&index, version)?;
-            if self.head()? == revision.as_str()
-                && self.has_files()?
-                && !self.changed(&of.git(&self.git))?
-            {
+            if self.has_the_files_of(revision)? && !self.changed(&of.git(&self.git))? {
                 return self.builds_nothing(&self.runs(&table, installation, given));
             }
         }

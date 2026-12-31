@@ -521,6 +521,7 @@ mod tests {
     use crate::commands::MOMENT;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
+    use crate::profiles::target::adapter::cloudflare_workers::checks;
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -1445,6 +1446,7 @@ mod tests {
                     *kept.borrow_mut() = Some(index.clone());
                     Ran::exited(0, "", "")
                 }
+                ("-e", None) if checks(&args[1]) => Ran::exited(0, "", ""),
                 ("-e", None) => match &*kept.borrow() {
                     Some(index) => {
                         let read = json!({ "index": index, "at": CONVERGED });
@@ -1517,7 +1519,7 @@ mod tests {
         let _bun = StandIn::new("bun", move |call: &Call| {
             let args = call.args_text();
             Ok(match (args[0].as_str(), args.get(2)) {
-                ("-e", None) => Ran::exited(1, "", words),
+                ("-e", None) if !checks(&args[1]) => Ran::exited(1, "", words),
                 _ => Ran::exited(0, "", ""),
             })
         });
