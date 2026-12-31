@@ -270,7 +270,7 @@ fn warnings(at: &Path) -> Vec<String> {
 }
 
 /// The warnings of the repository's own definitions in the checkout that holds
-/// `at` ([`variables::unseen`]). A policy that cannot be read is refused by
+/// `at` ([`variables::unseen`], [`variables::stateless`]). A policy that cannot be read is refused by
 /// [`check`], and warned of here in no way.
 fn unseen(at: &Path) -> Vec<String> {
     let read = || {
@@ -280,7 +280,9 @@ fn unseen(at: &Path) -> Vec<String> {
         let stated = PolicyFile::new(&root).stated_in(&root).ok()?;
         let installations = stated.installations.unwrap_or_default();
         let adapters = file.get("adapters")?.as_table()?;
-        Some(variables::unseen(adapters, &installations))
+        let mut warned = variables::unseen(adapters, &installations);
+        warned.extend(variables::stateless(adapters));
+        Some(warned)
     };
     read().unwrap_or_default()
 }
@@ -1344,7 +1346,7 @@ jobs:
     fn a_variable_that_no_run_sees_is_warned_of_until_the_installation_names_it() {
         let of = |more: &str| {
             Scratch::of(&format!(
-                "[adapters.fly]\napply = [[\"sh\", \"-c\", \"flyctl deploy $FLY_REGION\"]]\n\n{}",
+                "[adapters.fly]\nat_revision = true\napply = [[\"sh\", \"-c\", \"flyctl deploy $FLY_REGION\"]]\n\n{}",
                 live(&format!("target.fly = {{ {more} }}"))
             ))
             .check()
@@ -1357,6 +1359,30 @@ jobs:
         let (code, printed) = of("pass_env = [\"FLY_REGION\"]");
         assert_eq!(code, render::OK, "{printed}");
         assert!(!printed.contains("warning"), "{printed}");
+    }
+
+    // Requirement: timber check warns of an own adapter that names no state
+
+    #[test]
+    fn an_own_adapter_that_says_nothing_of_its_state_is_warned_of() {
+        for (says, warned) in [
+            ("", true),
+            ("at_revision = false\n", true),
+            ("at_revision = true\n", false),
+            ("state = \"kept\"\n", false),
+        ] {
+            let (code, printed) = Scratch::of(&format!(
+                "[adapters.fly]\n{says}apply = [[\"flyctl\", \"deploy\"]]\n\n{}",
+                live("target.fly = {}")
+            ))
+            .check();
+            assert_eq!(code, render::OK, "{printed}");
+            let line = printed.lines().find(|line| line.starts_with("warning: "));
+            assert_eq!(line.is_some(), warned, "{says}: {printed}");
+            for words in ["[adapters.fly]", "state", "packages", "at_revision = true"] {
+                assert!(line.is_none_or(|line| line.contains(words)), "{printed}");
+            }
+        }
     }
 
     // Requirement: timber check refuses an installation that is applied

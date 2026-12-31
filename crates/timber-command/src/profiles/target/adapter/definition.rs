@@ -608,7 +608,8 @@ impl Reader<'_> {
     }
 
     /// The folder of state that `value` names, for a definition whose runs are made
-    /// `at_revision`, none of whose worktrees outlives its apply.
+    /// `at_revision`, as each of the repository's own are, none of whose worktrees
+    /// outlives its apply.
     fn state(
         &self,
         value: Option<&toml::Value>,
@@ -623,7 +624,7 @@ impl Reader<'_> {
                  run in, where its program keeps its state",
             ));
         };
-        if !at_revision {
+        if !at_revision && self.origin != super::REPOSITORY {
             return Err(self.no(
                 "names state and no at_revision = true: state is what a deploy in a worktree \
                  would lose, and its runs are made in the checkout",
@@ -1451,6 +1452,26 @@ mod tests {
                 prop_assert_eq!(filled(&text, &values), None);
             }
         }
+    }
+
+    // Requirement: A definition names where its program keeps state on a disk
+
+    /// The runs of the repository's own are made at the version's revision whatever
+    /// it says, and a host's in the checkout where it names no `at_revision`.
+    #[test]
+    fn state_with_no_at_revision_is_refused_of_a_hosts_definition_alone() {
+        let text = "state = \"state\"\napply = [[\"flyctl\", \"deploy\"]]\n";
+        let said = read(&table(text), "fly", "/home/a/config.toml").unwrap_err();
+        assert!(
+            said.contains("names state and no at_revision = true"),
+            "{said}"
+        );
+        let own = read(
+            &table(text),
+            "fly",
+            crate::profiles::target::adapter::REPOSITORY,
+        );
+        assert_eq!(own.unwrap().state.as_deref(), Some("state"));
     }
 
     /// Every case of `wrong/definitions/` read as the repository's

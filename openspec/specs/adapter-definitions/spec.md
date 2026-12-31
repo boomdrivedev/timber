@@ -473,8 +473,8 @@ Where a definition names `at_revision = true`, its apply SHALL make a detached
 worktree at the revision that the verified index names, once the version is
 judged, and make its runs there. The checkout `timber apply` runs in SHALL stay
 as it is, and nothing of it SHALL go into the deploy. An index that names no
-revision SHALL be refused naming the index, with no program run. Any other
-definition's runs SHALL be made in the checkout.
+revision SHALL be refused naming the index, with no program run. The runs of a
+host's definition, or of timber's own, that names none SHALL be made in the checkout.
 
 #### Scenario: A checkout at another revision
 
@@ -488,7 +488,7 @@ definition's runs SHALL be made in the checkout.
 
 #### Scenario: A definition that asks for no revision
 
-- **WHEN** the definition does not name `at_revision`
+- **WHEN** a host's definition does not name `at_revision`
 - **THEN** no worktree is made, and each run is made in the checkout
 
 ### Requirement: The worktree of an apply goes away with it
@@ -533,16 +533,22 @@ submodule, with no worktree made and no program run.
 
 ### Requirement: A definition names where its program keeps state on a disk
 
-A definition with `at_revision = true` MAY name `state`, a folder inside the one
-that its runs run in, which names nothing of the version. `state` that is no
-string, stands beside no `at_revision = true`, or names the version SHALL make
-the definition unreadable. One that fills to an absolute path, or that leaves
-the checkout, SHALL answer the apply unreadable naming `state`.
+A definition whose runs are made at the version's revision MAY name `state`, a
+folder inside the one that its runs run in, which names nothing of the version.
+`state` that is no string, that names the version, or that a host's definition
+names beside no `at_revision = true` SHALL make the definition unreadable. One
+that fills to an absolute path, or that leaves the checkout, SHALL answer the
+apply unreadable naming `state`.
 
 #### Scenario: State without a worktree
 
-- **WHEN** a definition names `state = "state"` and no `at_revision`
+- **WHEN** a host's definition names `state = "state"` and no `at_revision`
 - **THEN** it is unreadable naming `state` and `at_revision`
+
+#### Scenario: State of the repository's own
+
+- **WHEN** the repository's own definition names `state = "state"` and no `at_revision`
+- **THEN** it is read, and its apply runs in a worktree that stays where a run wrote state
 
 ### Requirement: A deploy whose state is in a folder is refused
 
@@ -579,17 +585,17 @@ note, or after the words of the run that failed.
 - **WHEN** timber is killed after a run wrote state, and another apply makes a worktree
 - **THEN** the first worktree stays, until the state is moved away
 
-### Requirement: A repository's own adapter that takes a key runs at the version's revision
+### Requirement: A repository's own adapter runs at the version's revision
 
-An apply through a definition of the repository's own that names `credentials`
-SHALL be as one of `at_revision = true`, whatever the definition says. Each read
-of it, the first among them, SHALL be made in the apply's worktree and never in
-the checkout. An apply that cannot have the version's files SHALL be refused
-before the first read, so no other file of the repository is handed the key.
+An apply through a definition of the repository's own SHALL be as one of
+`at_revision = true`, whatever the definition says and whether it takes a key or
+none. Each read of it, the first among them, SHALL be made in the apply's
+worktree and never in the checkout. An apply that cannot have the version's files
+SHALL be refused before the first read.
 
 #### Scenario: A definition that says otherwise
 
-- **WHEN** `[adapters.fly]` of the repository names `credentials = "value"` and `at_revision = false`, the version is of `r2`, and the checkout is at `r3`
+- **WHEN** `[adapters.fly]` of the repository names `at_revision = false` and no `credentials`, the version is of `r2`, and the checkout is at `r3`
 - **THEN** the read before the deploy, the deploy and the report run in a worktree at `r2`
 
 #### Scenario: A script that is not in git
@@ -604,7 +610,7 @@ before the first read, so no other file of the repository is handed the key.
 
 ### Requirement: An apply's reads are made at the version's revision
 
-Where a definition names `at_revision = true`, the read before the deploy SHALL
+Where a definition of timber's own or of a host names `at_revision = true`, the read before the deploy SHALL
 be made in the checkout where its head is the version's revision and no tracked
 file holds a change, and in the apply's worktree everywhere else. The report
 SHALL be read in the worktree where the apply made one, and in the checkout

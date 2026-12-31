@@ -258,6 +258,24 @@ table. The warning SHALL refuse nothing and change no exit.
 - **WHEN** a command line mentions `$HOME`, `$TIMBER_INDEX` and a variable that the definition's `env` sets
 - **THEN** no line warns of them
 
+### Requirement: timber check warns of an own adapter that names no state
+
+A definition of the repository's own that deploys SHALL be warned of where it
+names neither `state` nor `at_revision = true`, since what its program writes
+beside itself goes away with the worktree of the deploy. The warning SHALL say to
+name that folder in `state` where the program keeps its state there, and
+`packages` where it needs installed ones. It SHALL refuse nothing.
+
+#### Scenario: A definition that says nothing of its state
+
+- **WHEN** `[adapters.fly]` names `apply` and neither `state` nor `at_revision`
+- **THEN** timber check warns of `[adapters.fly]` naming `state`, and exits 0
+
+#### Scenario: A definition that says where it runs
+
+- **WHEN** `[adapters.fly]` names `at_revision = true`, or names `state`
+- **THEN** timber check warns of neither
+
 ### Requirement: The task that runs timber check is the repository's own
 
 A repository SHALL run `timber check` from a task that it writes itself.

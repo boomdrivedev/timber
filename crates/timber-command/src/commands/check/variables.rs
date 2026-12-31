@@ -69,6 +69,29 @@ pub fn unseen(adapters: &toml::Table, installations: &[DeclaredInstallation]) ->
     warned
 }
 
+/// A warning for each definition of `adapters`, the policy's own table, that deploys
+/// and says neither where its program keeps its state nor that it runs at the
+/// version's revision, as each does: what the program writes beside itself goes away
+/// with the worktree of the deploy, and nothing that timber reads says that it does.
+pub fn stateless(adapters: &toml::Table) -> Vec<String> {
+    let deploys = |it: &toml::Value| ["apply", "code"].iter().any(|key| it.get(key).is_some());
+    let says = |it: &toml::Value| {
+        it.get("state").is_some() || it.get("at_revision") == Some(&toml::Value::Boolean(true))
+    };
+    let silent = adapters.iter().filter(|(_, it)| deploys(it) && !says(it));
+    silent
+        .map(|(name, _)| {
+            format!(
+                "[adapters.{name}] in {POLICY_FILE} runs in a worktree of the version's commit that \
+                 goes away after the deploy, and what its program writes there goes with it. Where \
+                 the program keeps its state in a folder beside it, name that folder in state, and \
+                 where it needs installed packages, write packages = \"bun\". Where it needs \
+                 neither, write at_revision = true."
+            )
+        })
+        .collect()
+}
+
 /// Whose `pass_env` passes a variable to a run.
 enum By<'a> {
     /// The table's own, as a tell's does.

@@ -667,10 +667,11 @@ mod group {
     }
 
     impl Aliased {
-        /// A version of one file published, and read at `digest` as a
-        /// store holds an index at its own.
-        fn verified(&self, digest: &Digest) -> Verified {
-            let published = publish(&self.store, None, &[("worker", "the worker")], &[]);
+        /// A version of one file published at `revision`, and read at `digest`
+        /// as a store holds an index at its own.
+        fn verified(&self, revision: Option<&str>, digest: &Digest) -> Verified {
+            let files = [("worker", "the worker")];
+            let published = publish(&self.store, revision, &files, &[]);
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
@@ -791,7 +792,7 @@ mod group {
         /// core's place, which makes a `Verified` after its verify
         /// (a-reconciler-verifies-before-every-apply).
         fn verified(&self, digest: &Digest) -> Verified {
-            self.store.verified(digest)
+            self.store.verified(None, digest)
         }
 
         /// The adapter is pushed to, handed the head at desired, so
@@ -885,12 +886,14 @@ mod group {
     }
 
     /// The adapters group's rig over the maker: its store an aliased one,
-    /// its definitions run a stand-in `tool` keeping a marker in memory.
+    /// its definitions run a stand-in `tool` keeping a marker in memory, each in
+    /// a worktree that a stand-in `git` makes at the version's revision.
     struct MadeRig {
         store: Aliased,
         made: Made,
         states: Cell<u32>,
         _tool: StandIn,
+        _git: StandIn,
     }
 
     impl MadeRig {
@@ -906,6 +909,7 @@ mod group {
                 store,
                 states: Cell::new(0),
                 _tool: marking(),
+                _git: git_at("r2", ""),
             }
         }
     }
@@ -941,7 +945,7 @@ mod group {
         }
 
         fn verified(&self, digest: &Digest) -> Verified {
-            self.store.verified(digest)
+            self.store.verified(Some("r2"), digest)
         }
     }
 
@@ -1920,7 +1924,7 @@ fn a_checkout_in_place_of_the_bound_one_is_let_go_again() {
     assert_eq!(checkout.now(), Path::new("/work/checkout"));
 }
 
-// Requirement: A repository's own adapter that takes a key runs at the version's revision
+// Requirement: A repository's own adapter runs at the version's revision
 
 /// The repository's own definition `text`, made as an apply makes it, over a store
 /// that holds a version made at `revision`.
@@ -1940,11 +1944,12 @@ fn repositorys_own(text: &str, revision: Option<&str>) -> (Box<dyn Target>, Veri
 
 const KEYED: &str = "credentials = \"value\"\n";
 
-/// Whatever the definition says, and also where the checkout is at the version's
-/// revision, since a file there that git does not track is none of the version's.
+/// Whatever the definition says and with a key or none, and also where the checkout
+/// is at the version's revision, since a file there that git does not track is none
+/// of the version's. The installation's own `pass_env` can name a key too.
 #[test]
-fn a_repositorys_own_adapter_that_takes_a_key_reads_and_runs_in_the_versions_files() {
-    let says = ["", "at_revision = false\n", "at_revision = true\n"];
+fn a_repositorys_own_adapter_reads_and_runs_in_the_versions_files() {
+    let says = ["", "at_revision = false\n", "at_revision = true\n", KEYED];
     for (text, head) in says
         .into_iter()
         .flat_map(|says| [(says, "r2"), (says, "r3")])
@@ -1952,12 +1957,13 @@ fn a_repositorys_own_adapter_that_takes_a_key_reads_and_runs_in_the_versions_fil
         let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
         let tool = reading(printed);
         let _git = git_at(head, "");
-        let (target, version) = repositorys_own(&format!("{text}{KEYED}{READS}"), Some("r2"));
+        let (target, version) = repositorys_own(&format!("{text}{READS}"), Some("r2"));
         let none = Given::none();
-        target.starts(&production(), &version, &none).unwrap();
-        target.current(&production(), &none).unwrap();
-        target.apply(&production(), &version, &none).unwrap();
-        target.report(&production(), &none).unwrap();
+        let production = installation(json!({ "state": "a", "pass_env": ["FLY_API_TOKEN"] }));
+        target.starts(&production, &version, &none).unwrap();
+        target.current(&production, &none).unwrap();
+        target.apply(&production, &version, &none).unwrap();
+        target.report(&production, &none).unwrap();
         let calls = tool.calls();
         assert_eq!(calls.len(), 3);
         for call in calls {
@@ -1966,21 +1972,18 @@ fn a_repositorys_own_adapter_that_takes_a_key_reads_and_runs_in_the_versions_fil
     }
 }
 
+/// One that names where its program keeps state needs no `at_revision` for it.
 #[test]
-fn a_repositorys_own_adapter_that_takes_no_key_runs_where_its_definition_says() {
-    let tool = reading("{}".to_string());
-    let _git = git_at("r3", "");
-    let (target, version) = repositorys_own(READS, Some("r2"));
-    target
-        .starts(&production(), &version, &Given::none())
-        .unwrap();
+fn a_repositorys_own_adapter_may_name_its_state_alone() {
+    let _tool = reading("{}".to_string());
+    let _git = git_at("r2", "");
+    let (target, version) = repositorys_own(&format!("state = \"kept\"\n{READS}"), Some("r2"));
     target
         .apply(&production(), &version, &Given::none())
         .unwrap();
-    assert_eq!(tool.calls()[0].dir.as_deref(), Some(Path::new(CHECKOUT)));
 }
 
-/// Refused before the first read, which would be handed the key: a version that
+/// Refused before the first read: a version that
 /// names no revision, and a checkout given for it that is at another.
 #[test]
 fn a_repositorys_own_adapter_reads_nothing_where_the_versions_files_are_not_there() {
@@ -1990,7 +1993,7 @@ fn a_repositorys_own_adapter_reads_nothing_where_the_versions_files_are_not_ther
     ] {
         let tool = reading("{}".to_string());
         let _git = git_at("r3", "");
-        let (target, version) = repositorys_own(&format!("{KEYED}{READS}"), revision);
+        let (target, version) = repositorys_own(READS, revision);
         target.run_in(given);
         let started = target.starts(&production(), &version, &Given::none());
         let said = refused(started);

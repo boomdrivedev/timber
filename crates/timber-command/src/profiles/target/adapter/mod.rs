@@ -19,7 +19,7 @@
 //! pointers the definition names; a definition with no read holds no
 //! marker of what it applied. Its apply runs the definition's runs in
 //! order, in the checkout, or in a worktree at the version's revision where
-//! the definition says so, which the reads before and after are made in too and
+//! the definition says so or is the repository's own, which the reads before and after are made in too and
 //! which goes away with the apply ([`Worktree`]), with the version's files in a
 //! folder of its own and its proof in another ([`proof`]), and the first run that fails is the answer in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
@@ -643,8 +643,8 @@ impl Target for Adapter {
     /// no tracked file of it holds a change, and otherwise in the worktree that the
     /// apply then runs in. Another revision's program may name another place, and
     /// that place's answer is none of this installation's. A definition of the
-    /// repository's own that takes a key has each read made in the worktree, and a
-    /// checkout given in place of the bound one is held to the revision here.
+    /// repository's own has each read made in the worktree, and a checkout given in
+    /// place of the bound one is held to the revision here.
     fn starts(
         &self,
         installation: &Installation,
@@ -665,8 +665,7 @@ impl Target for Adapter {
         };
         let placed = self.checkout.instead.borrow().is_some();
         // A file that git does not track is none of the version's.
-        let holds_others = self.repositorys && self.definition.credentials.is_some();
-        if !placed && !holds_others {
+        if !placed && !self.repositorys {
             let revision = self.revision_of(&index, version)?;
             if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
                 return self.builds_nothing(&self.runs(&table, installation, given));
@@ -928,8 +927,8 @@ impl Adapters for Made {
         let mut definition =
             definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
         // The version's checks and its approval speak of the version's files alone,
-        // so no other file of the repository is handed the key.
-        definition.at_revision |= definition.credentials.is_some();
+        // so no other file of the repository is run.
+        definition.at_revision = true;
         let adapter = Adapter::new(
             definition,
             &self.checkout.bound,

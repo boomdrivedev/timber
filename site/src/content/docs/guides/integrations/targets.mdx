@@ -389,9 +389,9 @@ at = "/timber/at"
 | `pass_env` | variables of the host's that the runs may need, each by its whole name: timber says which it held back, and [an installation names those that its runs see](#why-the-installation-names-it) |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
-| `state` | beside `at_revision = true`, the folder, inside the one the runs run in, where the program keeps its state where it keeps that on a disk; see [state in a folder](#state-in-a-folder) |
+| `state` | where the runs run at the version's revision, the folder, inside the one the runs run in, where the program keeps its state where it keeps that on a disk; see [state in a folder](#state-in-a-folder) |
 | `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
-| `at_revision` | `true` where the apply runs in a worktree at the version's revision; always so for a definition of the repository's own that names `credentials` |
+| `at_revision` | `true` where the apply runs in a worktree at the version's revision; always so for a definition of the repository's own |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer; and `move`, where it is given, a pointer to [the move that the deploy tool last took](#the-move-that-a-tool-remembers) |
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
 | `runs` | beside `code`, each run the code asks for, by its role |
@@ -525,11 +525,14 @@ it is read there too, so a merge that renames a Worker or a stack does not have
 timber ask about the wrong one. Where your checkout is at the version's
 revision with no change to a tracked file, the first read runs in the checkout.
 
-An adapter that your repository defines and that names `credentials` always runs
-this way, whatever its `at_revision` says, and each of its reads runs in the worktree
+An adapter that your repository defines always runs this way, with a key or
+without, whatever its `at_revision` says, and each of its reads runs in the worktree
 too. The version's checks and approval speak of the version's own files, so no other
-file is handed the key. A program that needs installed packages names
-`packages`, since your `node_modules` is not there.
+file is run. A program that needs installed packages names
+`packages`, since your `node_modules` is not there. One that keeps its state
+beside itself names that folder in [`state`](#state-in-a-folder), since the worktree
+goes away. `timber check` warns of a definition that names neither `state` nor
+`at_revision = true`: write the second where the program keeps no state there.
 
 Your checkout stays as it is: a change that you have not committed neither
 stops the deploy nor goes into it. The worktree holds what git tracks alone,
@@ -567,7 +570,7 @@ a second time, and would lose what it wrote. So a definition names that folder i
 
 Keep the state in a store that the program reaches from anywhere, move what is in
 the folder there, and publish a version of that commit. A definition of your own
-without `state` has no such check.
+without `state` has no such check, and `timber check` warns of it.
 
 ### A program's packages
 
