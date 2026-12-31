@@ -1622,7 +1622,14 @@ fn an_ask_is_written_only_where_a_start_follows_it() {
     let store = &it.world.fakes.drive_store;
     store.place_apply(&ApplyRecord::Start(start(&it, &id(90), APPLIED_AT)));
     let out = went(&it, Goes::Again, &Computer::new());
-    assert!(nothing(&out).contains(id(90).as_str()), "{out:?}");
+    let by_hand = went(&it, Goes::ByTheRule, &Computer::new());
+    // Each says until when the start waits, and how a person runs it now.
+    let way = format!("`timber apply cache --component lib --start {}`", id(90));
+    for turned_away in [&out, &by_hand] {
+        let why = nothing(turned_away);
+        assert!(why.contains(&way), "{why}");
+        assert!(why.contains(&utc(APPLIED_AT + 15 * 60)), "{why}");
+    }
     assert_eq!(recorded(&it), Vec::<String>::new());
     // With no start before it, the rule's own start is what is asked for.
     let it = declared();
@@ -1725,6 +1732,8 @@ fn a_run_left_open_says_until_when_it_holds_the_installation() {
         let next = went(&it, goes, &Computer::at(APPLIED_AT + 60));
         let why = nothing(&next);
         assert!(why.contains(&utc(APPLIED_AT + HOUR)), "{why}");
+        // A start that has a run takes no other.
+        assert!(!why.contains("--start"), "{why}");
         assert_eq!(recorded(&it), Vec::<String>::new());
     }
 }

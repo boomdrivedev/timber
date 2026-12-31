@@ -1867,6 +1867,10 @@ time, or a person asked once more.
   runs `timber apply <installation> --start <id>`. A job with no start applies
   nothing, exits 4 and says what to update.
 
+While a start of the cloud waits for its run, `timber apply <installation>` starts
+none beside it. It says until when that start waits, and names the command that runs
+it now: `timber apply <installation> --start <id>`.
+
 A scheduler can run the command as often as you like. Where it applies nothing, it
 says why, and its exit says whether the channel's version is there:
 

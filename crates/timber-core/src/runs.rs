@@ -726,10 +726,13 @@ impl<'a> Apply<'a> {
     }
 
     /// What `answer` leaves a person to do about `of`, after the words of how its
-    /// newest start stands.
-    fn next(&self, answer: &Answer, of: &AppliedTo) -> String {
+    /// `newest` start stands.
+    fn next(&self, answer: &Answer, of: &AppliedTo, newest: Option<&Newest>) -> String {
         let again = again(self.ask, of);
         match answer {
+            Answer::Nothing(NoStart::RunNotBegun) => {
+                newest.map_or_else(String::new, |out| runs_now(self.ask, of, out))
+            }
             Answer::Nothing(NoStart::RefusedOrAbsent) => {
                 format!(". `{again}` asks for it once more")
             }
@@ -1045,7 +1048,7 @@ impl<'a> Apply<'a> {
     fn no_run(&self, facts: &Facts, asked: &Asked, start: &ActId, judged: &Judgement) -> Went {
         let counts = facts.place(start.as_str(), &judged.counts).is_some();
         let mut said = self.not_out(facts, asked, start, counts, judged.newest.as_ref());
-        said.push_str(&self.next(&judged.answer, &asked.of));
+        said.push_str(&self.next(&judged.answer, &asked.of, judged.newest.as_ref()));
         let idle = self.idle(said, &judged.answer, &asked.of);
         // A run by another branch's policy may be at work, which the rule's
         // answer does not know.
@@ -1119,8 +1122,12 @@ impl<'a> Apply<'a> {
     ) -> SeamResult<Result<Option<ApplyRecord>, Box<Went>>> {
         let start = match (&judged.newest, &judged.answer) {
             (Some(newest), _) if matches!(newest.state, State::Out { .. }) => {
+                let way = match &newest.state {
+                    State::Out { run: None } => runs_now(self.ask, &asked.of, newest),
+                    _ => String::new(),
+                };
                 return Ok(Err(Box::new(Went::nothing(format!(
-                    "{}, so there is none to ask for again",
+                    "{}, so there is none to ask for again{way}",
                     self.standing(facts, asked, newest)
                 )))));
             }
@@ -1346,9 +1353,9 @@ impl<'a> Apply<'a> {
             NoStart::NoVersion => format!("{channel} of {} names no version yet", of.component),
             NoStart::ChannelClosed => format!("{channel} of {} is closed", of.component),
             NoStart::RunsItsVersion => format!("{of} runs the version of {channel}"),
-            NoStart::RunNotBegun | NoStart::RunGoesOn => stands(),
-            NoStart::RefusedOrAbsent | NoStart::Waits { .. } => {
-                stands() + &self.next(&Answer::Nothing(why.clone()), of)
+            NoStart::RunGoesOn => stands(),
+            NoStart::RunNotBegun | NoStart::RefusedOrAbsent | NoStart::Waits { .. } => {
+                stands() + &self.next(&Answer::Nothing(why.clone()), of, newest)
             }
         }
     }
@@ -1368,6 +1375,13 @@ fn no_ask_of_a_pattern() -> SeamError {
 /// The command that asks for a deploy of `of` once more.
 fn again(ask: &ApplyAsk, of: &AppliedTo) -> String {
     command(ask, of, "--again")
+}
+
+/// What a person does who will not wait for the run of `out`, a start of `of` that
+/// has none: the first run under it counts, whoever makes it.
+fn runs_now(ask: &ApplyAsk, of: &AppliedTo, out: &Newest) -> String {
+    let command = command(ask, of, &format!("--start {}", out.id));
+    format!(". `{command}` runs it now")
 }
 
 /// `timber apply` of `of` as `ask` names it, with `flag`.

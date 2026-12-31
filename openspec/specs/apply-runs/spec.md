@@ -52,6 +52,17 @@ start of another installation, or for one that has a run, is over or was replace
 - **WHEN** the policy names `codebuild` for `live`, and `timber apply live --start <id>` runs on a host
 - **THEN** it exits 1, and the start's end is `refused` with the same words
 
+### Requirement: An apply that a waiting start turns away names the way out
+
+Where a start of the installation waits for its run, `timber apply <installation>`
+and the same with `--again` SHALL name that start, until when it waits, and
+`timber apply <installation> --start <id>`, which runs it now.
+
+#### Scenario: A start that no computer took
+
+- **WHEN** the cloud's start of `live` waits until 14:15, and a person runs `timber apply live` at 14:05
+- **THEN** the answer names 14:15 and `timber apply live --start` with the start's id, and the store holds no new event
+
 ### Requirement: A host's apply writes its own start
 
 On a host with no start given, `timber apply` SHALL ask the rule at the present
