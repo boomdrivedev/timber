@@ -240,6 +240,24 @@ change no exit. With no remote or no such answer it SHALL say nothing.
 - **WHEN** `refs/remotes/origin/HEAD` names `trunk`, and the repository holds no `main`
 - **THEN** no line warns
 
+### Requirement: timber check names each variable that a definition mentions and no run sees
+
+Where a command line of a definition of the repository's mentions a variable, as
+`$NAME`, `${NAME}` or `env.NAME`, that no run of it sees, since neither the
+definition nor each installation that deploys by it names it, `timber check`
+SHALL warn, naming the definition, the variable and the `pass_env` line to
+write. The warning SHALL refuse nothing and change no exit.
+
+#### Scenario: A variable that nobody names
+
+- **WHEN** `[adapters.fly]` runs `sh -c 'flyctl deploy --region $FLY_REGION'` and names no `pass_env`
+- **THEN** it exits 0, and a line begins `warning: ` and holds `[adapters.fly]` and `pass_env = ["FLY_REGION"]`
+
+#### Scenario: A variable that a run sees
+
+- **WHEN** a command line mentions `$HOME`, `$TIMBER_INDEX` and a variable that the definition's `env` sets
+- **THEN** no line warns of them
+
 ### Requirement: The task that runs timber check is the repository's own
 
 A repository SHALL run `timber check` from a task that it writes itself.
