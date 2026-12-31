@@ -414,6 +414,53 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     assert_eq!(checkouts.matches("worktree ").count(), 1, "{checkouts}");
 }
 
+/// The repository's hooks are the person's: one can hand the tree that git just
+/// wrote to a program of that tree. So git runs none where timber has it write a
+/// bolt's tree, neither one in the folder of the hooks nor one that git's
+/// configuration names, as git runs from 2.54.
+#[test]
+fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let at_revision = policy.replace(
+        "[adapters.folder]\n",
+        "[adapters.folder]\nat_revision = true\n",
+    );
+    assert_ne!(at_revision, policy);
+    repo.write(POLICY_FILE, &at_revision);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+
+    let ran = host.scratch.path().join("hooks-ran");
+    let writes = |hook: &str| format!("echo {hook} >> '{}'", ran.display());
+    let hooks = repo.path.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    for event in ["post-checkout", "post-index-change", "reference-transaction"] {
+        let file = hooks.join(event);
+        fs::write(&file, format!("#!/bin/sh\n{}\n", writes(event))).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        // A name can hold what ends one in git's own arguments.
+        let key = |of: &str| format!("hook.the={event}.{of}");
+        repo.git(&["config", &key("event"), event]);
+        repo.git(&["config", &key("command"), &format!("{}; :", writes(&format!("named {event}")))]);
+    }
+    let _ = fs::remove_file(&ran);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    // Each act of git that only moves a ref, as a fetch does, is no tree's.
+    let ran = fs::read_to_string(&ran).unwrap_or_default();
+    for of_a_tree in ["post-checkout", "post-index-change"] {
+        assert!(!ran.contains(of_a_tree), "{of_a_tree} ran: {ran}");
+    }
+}
+
 /// A bolt is deleted and another made under its name. The channel still holds the
 /// first one's version, which is none of the second's, so there is nothing to put
 /// out for it until it publishes, and that is no failure of the other bolt's.
