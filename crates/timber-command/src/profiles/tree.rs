@@ -116,6 +116,8 @@ mod tests {
             "/work",
             "-c",
             "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
             "--config-env=hook.a=b.c.enabled=TIMBER_HOOK_ENABLED",
             "--config-env=hook.lint.enabled=TIMBER_HOOK_ENABLED",
             "status",
@@ -128,7 +130,15 @@ mod tests {
     #[test]
     fn a_repository_whose_settings_name_no_hook_is_no_failure() {
         let ran = runs_with("", 1);
-        let expected = ["-C", "/work", "-c", "core.hooksPath=/dev/null", "status"];
+        let expected = [
+            "-C",
+            "/work",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+        ];
         assert_eq!(ran[1].0, expected);
     }
 }

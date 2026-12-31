@@ -503,6 +503,146 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     assert!(left.is_empty(), "{left:?}");
 }
 
+/// timber is killed, and the deploy that it started goes on in the bolt's tree. The
+/// next apply leaves that tree as long as the deploy runs.
+#[test]
+fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let (pid, ends) = (
+        host.scratch.path().join("goes-on"),
+        host.scratch.path().join("ends"),
+    );
+    let goes_on = format!(
+        "[ -e '{pid}' ] || {{ echo $$ > '{pid}'; kill -9 $PPID\n\
+         n=0; while [ ! -e '{ends}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done\n\
+         exit 1; }}\n{DEPLOY}",
+        pid = pid.display(),
+        ends = ends.display()
+    );
+    repo.write("deploy.sh", &goes_on);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let trees = || {
+        let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
+        let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.starts_with("at-")).count()
+    };
+
+    let args = ["apply", "preview", "--json"];
+    let killed = command(&host.scratch.path(), &repo.path, &args).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    let (code, json) = host.timber(&["apply", "preview"]);
+    let left = trees();
+    fs::write(&ends, "").unwrap();
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(left, 1, "the tree went away under its deploy");
+
+    let deploy = fs::read_to_string(&pid).unwrap();
+    let runs = || {
+        let asked = Command::new("kill").args(["-0", deploy.trim()]).output();
+        asked.unwrap().status.success()
+    };
+    while runs() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(trees(), 0);
+}
+
+// Requirement: A CI job puts out no bolt's preview
+
+/// A job holds what proves that it is `main`'s, and each program in it can reach
+/// that, so no bolt's program is started there: neither by the bolt's branch nor
+/// by `main`. `main`'s own installation goes on, and the preview goes out from a
+/// computer.
+#[test]
+fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let in_a_job = |args: &[&str], (name, value): (&str, &str)| {
+        let args = [args, &["--json"]].concat();
+        let mut command = command(&host.scratch.path(), &host.scratch.repo.path, &args);
+        command.env(name, value);
+        answered(command)
+    };
+
+    let marks = [
+        ("CI", "true"),
+        ("CODEBUILD_BUILD_ID", "site:1"),
+        ("ACTIONS_ID_TOKEN_REQUEST_URL", "https://run.example.com"),
+    ];
+    for mark in marks {
+        for args in [
+            &["apply", "preview"][..],
+            &["apply", "preview", "--branch", "bolt/x"],
+        ] {
+            let (code, json) = in_a_job(args, mark);
+            assert_eq!(code, Some(1), "{json}");
+            assert_eq!(json["error"]["kind"], "refused", "{json}");
+            for named in ["preview", mark.0, "from a computer"] {
+                assert!(json.to_string().contains(named), "{named}: {json}");
+            }
+            assert_eq!(host.previewed("alpha/x"), None, "a deploy ran");
+        }
+    }
+
+    let (code, json) = in_a_job(&["apply", "production"], marks[0]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.runs(), index);
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+}
+
+// Requirement: A bolt's program sees nothing that proves who runs it
+
+/// A bolt's program sees no key of another installation, by the name that the
+/// policy gives it, and nothing by which the computer proves who it is. The
+/// default branch's own version, through the same adapter, sees each of them.
+#[test]
+fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_it_did() {
+    const KEPT: [&str; 4] = ["FLAKE_RELEASES", "GITHUB_TOKEN", "AWS_PROFILE", "MARK_OF_NONE"];
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let flake = "\n[adapters.releases]\napply = [[\"true\"]]\ncredentials = \"value\"\n\n\
+                 [installations.flake]\nchannel = \"beta\"\n\
+                 target.releases = { credentials = { TOKEN = \"FLAKE_RELEASES\" } }\n";
+    repo.write(POLICY_FILE, &(policy + flake));
+    let names = "env | sed 's/=.*//' > \"$1.env\"\n";
+    repo.write("deploy.sh", &format!("{DEPLOY}{names}"));
+    let (version, _) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    host.merged_into("bolt/x", "feat: of x");
+
+    let seen = |installation: &str, wrote: PathBuf| -> Vec<&'static str> {
+        let args = ["apply", installation, "--json"];
+        let mut command = command(&host.scratch.path(), &repo.path, &args);
+        command.envs(KEPT.map(|name| (name, "the computer's")));
+        let (code, json) = answered(command);
+        assert_eq!(code, Some(0), "{json}");
+        let names = fs::read_to_string(wrote).unwrap();
+        let is_seen = |kept: &&str| names.lines().any(|name| name == *kept);
+        KEPT.into_iter().filter(is_seen).collect()
+    };
+    let preview = host.scratch.path().join("previews/alpha/x.env");
+    assert_eq!(seen("preview", preview), ["MARK_OF_NONE"]);
+    assert_eq!(seen("production", host.folder.with_extension("env")), KEPT);
+}
+
 /// `bolt/fix#12` gives no channel, since a shell could read its name. The apply
 /// says so beside the good bolt's answer, puts that one out, and is no success.
 #[test]

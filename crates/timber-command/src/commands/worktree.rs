@@ -174,6 +174,21 @@ mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
 
+    /// A lock that cannot be read says nothing of who holds it, as another person's
+    /// does, so its folder stays.
+    #[test]
+    fn a_folder_whose_lock_cannot_be_read_stays() {
+        let git = StandIn::quiet("git");
+        let kept = tempfile::tempdir().unwrap();
+        let folder = kept.path().join("at-unread");
+        std::fs::create_dir_all(folder.join(CHECKOUT)).unwrap();
+        // One that names itself is there and opens for nobody, root among them.
+        std::os::unix::fs::symlink(HELD, folder.join(HELD)).unwrap();
+        sweep(Path::new("."), kept.path());
+        assert!(folder.join(CHECKOUT).is_dir());
+        assert!(git.calls().is_empty(), "git forgot its worktree");
+    }
+
     /// The folder of an act that goes on stays, and so does what is none of
     /// timber's; one that a killed act left is removed, though the act was
     /// killed before its folder had a lock.

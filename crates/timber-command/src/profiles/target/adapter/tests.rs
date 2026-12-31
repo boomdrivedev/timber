@@ -1496,7 +1496,7 @@ fn proof_not_read_or_not_there_runs_no_program() {
 
 /// The variables by which a job, or the computer, proves who it is or opens the
 /// place of its keys.
-const PROOFS: [&str; 22] = [
+const PROOFS: [&str; 26] = [
     "ACTIONS_ID_TOKEN_REQUEST_URL",
     "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
     "ACTIONS_RUNTIME_TOKEN",
@@ -1505,6 +1505,8 @@ const PROOFS: [&str; 22] = [
     "GH_TOKEN",
     "GH_ENTERPRISE_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
     "SIGSTORE_ID_TOKEN",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -1514,7 +1516,9 @@ const PROOFS: [&str; 22] = [
     "AWS_CONTAINER_AUTHORIZATION_TOKEN",
     "AWS_WEB_IDENTITY_TOKEN_FILE",
     "GOOGLE_APPLICATION_CREDENTIALS",
+    "AZURE_CLIENT_SECRET",
     "OP_SERVICE_ACCOUNT_TOKEN",
+    "BWS_ACCESS_TOKEN",
     "VAULT_TOKEN",
     "BAO_TOKEN",
     "TIMBER_SIGN_IN_TOKEN",
@@ -1524,34 +1528,10 @@ const PROOFS: [&str; 22] = [
 /// The host's SSH agent, which Nix asks for a private input of a flake.
 const AGENT: &str = "SSH_AUTH_SOCK";
 
-/// Each definition of timber's that deploys names every one of [`PROVES`], or a
-/// prefix that covers it, but the agent that `nix_cache` keeps.
-#[test]
-fn each_of_timbers_own_adapters_names_what_proves_the_job() {
-    let mut kept = Vec::new();
-    for definition in crate::profiles::target::shipped().unwrap() {
-        let covers = |name: &str| {
-            definition
-                .drop
-                .iter()
-                .any(|own| match own.strip_suffix('*') {
-                    Some(start) => name.starts_with(start),
-                    None => own == name,
-                })
-        };
-        if definition.name != "onepassword" {
-            let left = PROVES.into_iter().filter(|name| !covers(name));
-            kept.extend(left.map(|name| (definition.name.clone(), name)));
-        }
-    }
-    assert_eq!(kept, [("nix_cache".to_string(), AGENT)]);
-}
-
-/// A deploy runs what a bolt wrote, so no run of timber's own definitions, their
-/// installer among them, finds a proof of the job's in its variables, and each
-/// still finds its tools.
-#[test]
-fn no_run_of_timbers_own_adapters_sees_what_proves_the_job() {
+/// The names among [`PROOFS`] that a run of each of timber's own definitions, its
+/// installer among them, finds in its variables, where the host sets every one and
+/// the core hands the runs `given`.
+fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     const HOSTS: &str = "the host's";
     let host: Vec<(&str, &str)> = PROOFS.iter().map(|name| (*name, HOSTS)).collect();
     let mut seen = Vec::new();
@@ -1576,7 +1556,7 @@ fn no_run_of_timbers_own_adapters_sees_what_proves_the_job() {
             installation: &installation,
             checkout: checkout.path().to_path_buf(),
             repository: &Err(SeamError::absent(&source, "a remote")),
-            given: &handing(&[("RELEASES", "the installation's")]),
+            given,
             source: &source,
         };
         crate::profiles::run::under_env(&host, || {
@@ -1585,21 +1565,40 @@ fn no_run_of_timbers_own_adapters_sees_what_proves_the_job() {
             operation.run(&[vec!["tool".to_string()]], None).unwrap();
         });
         let calls = [bun.calls(), tool.calls()].concat();
-        assert_eq!(
-            calls.len(),
-            1 + usize::from(definition.packages.is_some()),
-            "{}",
-            definition.name
-        );
-        for call in calls {
-            assert!(call.var("PATH").is_some(), "{}", definition.name);
-            let shown = PROOFS
-                .iter()
-                .filter(|name| call.var(name) == Some(OsStr::new(HOSTS)));
-            seen.extend(shown.map(|name| (definition.name.clone(), *name)));
+        let expected = 1 + usize::from(definition.packages.is_some());
+        assert_eq!(calls.len(), expected, "{}", definition.name);
+        for name in PROOFS {
+            let sees = |call: &crate::profiles::run::Call| {
+                assert!(call.var("PATH").is_some(), "{}", definition.name);
+                call.var(name) == Some(OsStr::new(HOSTS))
+            };
+            let by: Vec<bool> = calls.iter().map(sees).collect();
+            if by.contains(&true) {
+                assert!(!by.contains(&false), "{} and {name}", definition.name);
+                seen.push((definition.name.clone(), name));
+            }
         }
     }
-    assert_eq!(seen, [("nix_cache".to_string(), AGENT)]);
+    seen
+}
+
+/// The default branch's own version sees what the host holds, as a deploy to AWS
+/// by a role's variables needs and as an installer's private registry does, but
+/// what is of the adapter's own system.
+#[test]
+fn the_default_branchs_own_version_sees_what_the_host_holds() {
+    let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
+    for definition in ["alchemy", "cloudflare_workers", "github_release", "nix_cache"] {
+        let of_it = seen.iter().filter(|(name, _)| name == definition);
+        let of_it: Vec<&str> = of_it.map(|(_, name)| *name).collect();
+        let is_its_own = |name: &&str| {
+            *name == "TIMBER_SIGN_IN_TOKEN"
+                || definition == "github_release"
+                    && (name.starts_with("GH_") || name.starts_with("GITHUB_"))
+        };
+        let hosts: Vec<&str> = PROOFS.into_iter().filter(|name| !is_its_own(name)).collect();
+        assert_eq!(of_it, hosts, "{definition}");
+    }
 }
 
 // Requirement: timber's own definitions make a place, a key and a sign-in
