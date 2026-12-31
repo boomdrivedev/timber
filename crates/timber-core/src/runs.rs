@@ -1757,7 +1757,7 @@ fn unsaid(not: &SeamError) -> SeamError {
             SeamError::refused(&r.source, r.why.clone(), r.said.as_ref().map(|_| how(None)))
         }
         SeamError::Unreadable(u) => {
-            SeamError::unreadable(&u.source, u.what.clone(), Some(how(u.ended)))
+            SeamError::unreadable(&u.source, u.what.clone(), Some(how(u.ended))).tried(u.tried)
         }
     }
 }

@@ -1930,6 +1930,43 @@ mod tests {
         assert_eq!(deploys(), 1, "deployed again");
     }
 
+    /// The run that failed was the deploy, and nothing was read: the answer and the
+    /// end that the store holds say so, with the command and its exit code. The end is
+    /// still `unreadable`, so the next try waits as before.
+    #[test]
+    fn a_deploy_whose_program_fails_says_that_it_could_not_deploy() {
+        let s = Scratch::new();
+        let of_the_site = json!({ "archive": COMPONENT });
+        s.declares("live", "beta", "cloudflare_workers", of_the_site);
+        fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
+        let _bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", Some(_)) => Ran::exited(3, "", "no such stage\n"),
+                ("-e", None) if !checks(&args[1]) => Ran::exited(1, "", NO_WORKER),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let (code, printed) = s.run_over(&Ok(s.binding_of_targets()), &["apply", "live"]);
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        let says = "the target (cloudflare_workers) could not deploy with bun -e <script>";
+        assert!(printed.contains(says), "{printed}");
+        assert!(printed.contains("no such stage"), "{printed}");
+
+        let records = s.fakes.drive_store.applies_recorded();
+        let Some(ApplyRecord::End { end, .. }) = records.last() else {
+            panic!("recorded {records:?}")
+        };
+        let timber_seams::ApplyAnswer::Unreadable { words, .. } = &end.answer else {
+            panic!("ended {end:?}")
+        };
+        assert!(words.starts_with(says), "{words}");
+        assert!(words.contains("exit code 3"), "{words}");
+        assert!(!words.contains("could not read"), "{words}");
+    }
+
     // Requirement: A first deploy says in one line that nothing is live yet
 
     /// The lines of `live`'s apply that say what it ran before, the read
