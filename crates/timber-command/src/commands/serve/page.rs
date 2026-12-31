@@ -11,9 +11,9 @@
 use std::fmt::Write as _;
 
 use timber_core::{
-    AskedMove, Between, Channel, ChannelStatus, Channels, Direction, HeadAt, InstallationCounts,
-    InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories, RepositoryName,
-    Row, State, Status, Unversioned,
+    unanswered, AskedMove, Between, Channel, ChannelStatus, Channels, Direction, HeadAt,
+    InstallationCounts, InstallationStatus, Installations, Logged, MovesOn, Overview, Repositories,
+    RepositoryName, Row, State, Status, Unversioned,
 };
 use timber_seams::{ComponentName, Digest, Promotion, Read, SeamError, SeamResult, StoreSync};
 use weir_resident::store::DriveId;
@@ -538,7 +538,7 @@ fn installation_html(body: &mut String, installation: &InstallationStatus) {
         Ok(State::Converged) => "running what it should".to_string(),
         Ok(State::Behind) => "behind".to_string(),
         Ok(State::Waiting) => "waiting on a person".to_string(),
-        Err(not) if shown.contains(&not) => "unreadable".to_string(),
+        Err(not) if shown.contains(&not) => unanswered(not).to_string(),
         Err(not) => format!("unreadable: {}", self::not(not)),
     };
     let _ = writeln!(

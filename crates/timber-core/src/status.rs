@@ -1353,8 +1353,15 @@ fn installation(
     let runs = match listed.map(|listed| &listed.at) {
         None => Err(unlisted(heads, channel)),
         Some(Err(not)) => Err(not.clone()),
-        Some(Ok(Channel::Empty { .. })) => Err(empty(declared)),
-        Some(Ok(Channel::At { .. })) => runs(seams, &heads.governed, reporters, declared),
+        Some(Ok(Channel::Empty { .. })) => {
+            // One that followed another channel before may run a version still.
+            let runs = runs(seams, &heads.governed, reporters, declared, &should);
+            Err(match runs {
+                Err(not) if unanswered(&not) == NOTHING_LIVE => not,
+                _ => empty(declared),
+            })
+        }
+        Some(Ok(Channel::At { .. })) => runs(seams, &heads.governed, reporters, declared, &should),
     };
     let moves_on = moves_on(heads, declared, listed.map(|listed| &listed.declared));
     let state = state(declared, &should, &runs, moves_on.as_ref());
@@ -1466,8 +1473,8 @@ fn unlisted(heads: &Heads, channel: &ChannelId) -> SeamError {
     )
 }
 
-/// What an installation whose channel is empty runs: no counted report
-/// names it, and its channel is empty, so nothing ever came to it
+/// What an installation whose channel is empty runs, where a report of it is
+/// held or cannot be read: no version of that channel
 /// (status-reads-what-an-environment-runs-from-its-reports).
 fn empty(declared: &DeclaredInstallation) -> SeamError {
     SeamError::absent(
@@ -1481,6 +1488,41 @@ fn empty(declared: &DeclaredInstallation) -> SeamError {
     )
 }
 
+/// How the answer in place of what an installation runs says that nothing is
+/// live there.
+const NOTHING_LIVE: &str = "nothing is live yet";
+
+/// How it begins where no report says what is.
+const NO_REPORT: &str = "report yet of what ";
+
+/// What `declared` runs where the drive store, read from its source, holds no
+/// report of it. Nothing is live where its channel never held a version. Where
+/// it holds one, a deploy with no report may have put it live, so only the
+/// report is said to be missing
+/// (absent-refused-and-unreadable-are-three-answers).
+fn unreported(declared: &DeclaredInstallation, should: &SeamResult<HeadAt>) -> SeamError {
+    let component = declared.channel.component_name();
+    let installation = format!("installation {} of {component}", declared.name);
+    let what = match should {
+        Ok(HeadAt::Empty) => format!(
+            "version of {installation}: {NOTHING_LIVE}, its channel {} is empty",
+            declared.channel.name
+        ),
+        _ => format!("{NO_REPORT}{installation} runs"),
+    };
+    SeamError::absent(&store(), what)
+}
+
+/// The words of an installation's state where `not` stands in its place:
+/// `unreadable`, but for one that has reported nothing yet, which is no fault.
+pub fn unanswered(not: &SeamError) -> &'static str {
+    match not {
+        SeamError::Absent(a) if a.what.contains(NOTHING_LIVE) => NOTHING_LIVE,
+        SeamError::Absent(a) if a.what.starts_with(NO_REPORT) => "no report yet",
+        _ => "unreadable",
+    }
+}
+
 /// What `declared` runs, its newest report of the reports the drive store
 /// holds of it, as last read included, counted through `reporters`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
@@ -1490,6 +1532,7 @@ fn runs(
     governed: &Governed,
     reporters: &SeamResult<Vec<NamedSigner>>,
     declared: &DeclaredInstallation,
+    should: &SeamResult<HeadAt>,
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
     let (mut reports, read) = kept_reports(
@@ -1498,6 +1541,11 @@ fn runs(
         &declared.channel.component_name(),
     )?;
     governed.of_its_place(&mut reports, &declared.channel.name);
+    let component = declared.channel.component_name();
+    let may_report = |s: &NamedSigner| s.may_report(&component, &declared.name);
+    if reports.attached.is_empty() && read == Read::Source && reporters.iter().any(may_report) {
+        return Err(unreported(declared, should));
+    }
     // No target answers a roster, so the installation is no machine's
     // instance (126).
     let counted = newest_of(seams, reporters, &reports, None)?;
