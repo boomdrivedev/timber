@@ -2341,17 +2341,22 @@ With no remote bound, the repository itself is the source.
 
 ### Requirement: The landing answers the repository's default branch
 
-The landing SHALL answer the default branch as the remote names it, as git's copy
-of the remote does where the remote does not answer, and `main` where the remote
-names none. With no remote bound it SHALL be `main` where the repository holds
-that branch, and otherwise the one branch that it holds, never the one checked
-out. It SHALL be unreadable where neither the remote nor the copy answers, and
-where such a repository holds several (`the-policy-is-read-from-a-landed-revision`).
+The landing SHALL answer the default branch as the remote names it, `main` where
+it names none, and where it does not answer, the one that it named last, by
+timber's copy, else git's. With no remote bound it SHALL be the repository's
+`main`, else the one branch held, never the one checked out. It SHALL be
+unreadable where the remote and both copies say nothing, and where such a
+repository holds several (`the-policy-is-read-from-a-landed-revision`).
 
 #### Scenario: A repository with a bolt
 
 - **WHEN** the landing lands a revision on `main` and one on `bolt/x`, and the default branch is asked
 - **THEN** it answers `main`
+
+#### Scenario: A remote that went away
+
+- **WHEN** a bare clone, where git keeps no copy of the remote's branches, asked the default branch, and asks again with the remote away
+- **THEN** it answers the same branch, and an apply, a move and a promotion go on by the landing as last read
 
 #### Scenario: No remote and no main
 

@@ -355,12 +355,13 @@ pub trait Landing {
 
     /// The repository's default branch, whose policy alone governs every
     /// installation but a bolt's own (the-policy-is-read-from-a-landed-revision):
-    /// as the remote names it, as git's copy of that remote does where the
-    /// remote does not answer, and `main` where the remote names none. With no
+    /// as the remote names it, and `main` where the remote names none. Where the
+    /// remote does not answer, it is the one that the landing read there last, or
+    /// that git's copy of the remote names where the landing read none. With no
     /// remote bound it is `main` where the repository holds that branch, and
     /// otherwise the one branch that it holds. Never answered from a branch's
     /// own files, nor by which one is checked out, which can be a bolt.
-    /// Unreadable in the remote's words where neither answers, and where a
+    /// Unreadable in the remote's words where none of them says, and where a
     /// repository with no remote holds several branches and no `main`.
     fn default_branch(&self) -> SeamResult<Branch>;
 

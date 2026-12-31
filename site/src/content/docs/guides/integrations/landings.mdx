@@ -171,8 +171,10 @@ remote's words.
 
 The copy is timber's own refs in the repository, beside its own and
 never in place of them: `refs/timber/landing/heads/<branch>` for the
-branch, of sluice or a plain one, and
-`refs/timber/landing/sluice/runs/<signer>` for sluice's run records,
+branch, of sluice or a plain one,
+`refs/timber/landing/sluice/runs/<signer>` for sluice's run records, and
+`refs/timber/landing/HEAD` for which branch the remote names as its
+default one. The first two are
 remade at each fetch so each ref's reflog says when. timber reads and
 keeps no record that sluice holds of the branch itself. No
 remote-tracking ref, `FETCH_HEAD` or branch is written. Any git reader
