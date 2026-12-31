@@ -196,12 +196,14 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    match &call.apart {
-        Some(terminal) => on_a_terminal_apart(&mut command, terminal)?,
+    // Held until the run is over.
+    let _terminal = match &call.apart {
+        Some(terminal) => Some(on_a_terminal_apart(&mut command, terminal)?),
         None => {
             command.process_group(0);
+            None
         }
-    }
+    };
     let mut child = command.spawn()?;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
@@ -240,10 +242,19 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
 }
 
 /// Has `command` begin a session of its own whose controlling terminal is
-/// the one at `terminal`.
-fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<()> {
+/// the one at `terminal`: that terminal, to be held while the command runs. On
+/// macOS an earlier run's end closed every hold on it, and a terminal that
+/// nothing holds open is no run's.
+fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
+
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(terminal)?;
 
     let path = std::ffi::CString::new(terminal.as_os_str().as_bytes())?;
     let done = |answered: libc::c_int| match answered {
@@ -262,7 +273,7 @@ fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Resul
             Ok(())
         });
     }
-    Ok(())
+    Ok(held)
 }
 
 /// Ends each process of the group that `child`, not yet waited for, leads,
