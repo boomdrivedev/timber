@@ -8,7 +8,8 @@ cloud and the page
 (`timbers-rule-of-when-is-one-crate-that-the-binary-the-cloud-and-the-page-run`).
 Each scenario is one test of the crate's table of cases,
 `crates/timber-starts/tests/rule/cases.rs`, but for the build for the web, which
-`starts:lint` holds, and what a caller does, which each caller's own tests hold.
+`starts:lint` holds, and what a caller of the crate does, which each caller's own
+tests hold. How the cloud and the page call the rule is in the spec `starts-module`.
 Where a scenario names no installation and channel, they are staging and `beta`,
 and A, B and C are versions.
 
@@ -34,7 +35,7 @@ file, network or clock and start no process, and SHALL build for
 - **WHEN** an event has a name that the crate does not know, or lacks a field of its form that the rule reads
 - **THEN** the event is refused by its name, and is not passed over
 
-#### Scenario: What the caller does at an unknown event (each-event-is-critical-unless-its-schema-marks-it-skippable)
+#### Scenario: What a caller of the crate does at an unknown event (each-event-is-critical-unless-its-schema-marks-it-skippable)
 
 - **WHEN** the store holds an event that the crate does not know
 - **THEN** the caller leaves it out before it asks, with one warning, where the event's schema says `x-skippable: true`. At any other it stops just before the event, writes no start, begin or lapse, and names the version of timber that knows it

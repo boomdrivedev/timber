@@ -1,0 +1,24 @@
+[
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"manual","approvers":["@release"],"access":"1h"},"runs":{"ci":"github-actions"},"address":"https://staging.acme.example"}],"channels":[{"component":"app","channel":"beta","after":[],"policy":"manual","require":[{"kind":"test","suite":"e2e","signers":["qa"]},{"kind":"report","installation":"preview","soak_time":"48h","signers":["deployer"]}],"approvers":["@release"]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z","waits":[{"component":"app","channel":"stable","counted":"4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c","changes":[{"key":["channels","stable","approvers"],"to":["@ops"]}],"may_sign":["@release"]}]}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"beta","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:00:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": {"index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","try":1,"wait_until":"2026-12-07T10:15:00Z","replaces":null,"asked":null},
+        "nothing": null,
+        "stopped": null,
+        "newest": null,
+        "counts": [false,false],
+        "left_out": []
+      }
+    }
+  }
+]

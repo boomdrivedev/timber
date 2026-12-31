@@ -33,6 +33,8 @@ mod terminal;
 mod upstream;
 
 mod adapter;
+mod alchemy_script;
+mod attached_computer;
 mod bare_clone;
 mod build_moon;
 mod cargo_projection;
@@ -77,6 +79,7 @@ mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
+mod setups;
 mod shared_history;
 mod signed_results;
 mod status_across_machines;

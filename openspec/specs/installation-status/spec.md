@@ -88,6 +88,20 @@ no signer claim one of it (58).
 - **WHEN** `mac`, which names `production`, reported `production` at 0.3.0, and `job`, which names `staging` alone, later reported `production` at 0.4.0
 - **THEN** `production` runs 0.3.0, by `mac`
 
+### Requirement: An installation that has not reported is shown as no fault
+
+Where the drive store, read from its source, holds no report of an
+installation that a signer may report, what it runs SHALL be absent on one
+line, saying that there is no report yet. Status and the page SHALL show its
+state as `no report yet`, or `nothing is live yet` where its channel is empty,
+and never as `unreadable`. A version may be live with no report, so only an
+empty channel SHALL say that nothing is.
+
+#### Scenario: Before the first deploy
+
+- **WHEN** `beta` holds 0.1.0, and no report of `srv`, which follows it, is held
+- **THEN** status shows `srv` as `no report yet on lib/beta`, and beneath it one line, that the store holds no report yet of what `srv` runs
+
 ### Requirement: A report counts without reaching a signer
 
 A report SHALL count only through a signer the policy's answer for a
@@ -135,15 +149,16 @@ at another index than its own; and running what it should otherwise
 
 ### Requirement: An empty channel is unread and an after is never waiting
 
-An installation whose channel is empty SHALL be unread, saying no
-counted report names it and its channel is empty, and one that comes
+An installation whose channel is empty SHALL be unread, saying that its
+channel is empty, and that nothing is live yet where no report of it is held;
+and one that comes
 after others SHALL never be waiting on a person, since its channel
 moves on reports (37, 98).
 
 #### Scenario: An empty channel
 
 - **WHEN** `srv` follows a channel whose chain holds no promotion
-- **THEN** `srv` is unread, saying no counted report names it and its channel is empty, and is counted among those that cannot be read
+- **THEN** `srv` is unread, saying on one line that nothing is live yet and its channel is empty, and is counted among those that cannot be read
 
 #### Scenario: After another, its channel apart from the one it is bound to
 

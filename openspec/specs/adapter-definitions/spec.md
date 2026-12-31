@@ -11,7 +11,7 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A target's definition SHALL be a table of `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`, `apply`,
+`credential`, `pass_env`, `env`, `at_revision`, `folder`, `state`, `packages`, `apply`,
 `asking`, `read`, `code`, `runs` and `keys`, and, in timber's own, `programs`
 and `place`. It SHALL name `apply` where it names no `code` and no `place`. Any
 other key or form SHALL make it unreadable, naming its table, where it is
@@ -249,20 +249,77 @@ unreadable, naming the installation and the variable.
 - **WHEN** an installation names `credentials = { PATH = "CF_PRODUCTION" }`
 - **THEN** apply answers unreadable naming the installation and `PATH`, and no program is run
 
-### Requirement: A run sees the host's variables less those the definition drops
+### Requirement: A run sees a few of the host's variables and those that are named
 
-Each run SHALL see the host's variables but those `drop` names, each a
-variable's name or a prefix ending `*`, and those named as a credential
-of the installation; then the definition's `env`; then
-the credentials; then, for an apply's run, `TIMBER_INDEX`,
-`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to
-the values of their placeholders, and `TIMBER_PROOF` (118,
+Of the host's variables a run SHALL see `PATH`, `HOME`, `TMPDIR`, those of the
+locale, of certificates and of a proxy, as timber's reference lists them, and
+those that `pass_env` of the installation's own table names, and no other. This
+SHALL hold for its installer, its runs and each read, for each adapter, whoever
+defines it, and whichever branch wrote the version (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac`).
+
+#### Scenario: A variable that nobody named
+
+- **WHEN** timber runs with `FLY_REGION`, `SITE_REGION` and `HTTPS_PROXY` set, the definition names `pass_env = ["FLY_REGION"]`, and the installation names none
+- **THEN** each run sees `HTTPS_PROXY` and `PATH`, and neither `FLY_REGION` nor `SITE_REGION`
+
+#### Scenario: A variable that an installation names
+
+- **WHEN** the table of `production` names `pass_env = ["SITE_REGION"]`, and that of `staging` names none
+- **THEN** each run of `production` sees `SITE_REGION`, and no run of `staging` does
+
+### Requirement: A run sees where a setup keeps its tools
+
+A run SHALL see, unnamed, `PROTO_HOME`, the folder in which the setup `proto` keeps
+its tools, and `PROTO_BUILTIN_REGISTRY_NAMESPACE`, by which proto finds its plugins
+there. It SHALL see no other variable of a setup's: `nix` and `devenv` give their
+tools on `PATH`, and `DEVENV_ROOT` names the checkout. With the few alone, a deploy
+SHALL find the tools of each setup that timber's action installs.
+
+#### Scenario: A proto folder of the run's own
+
+- **WHEN** a job's `PROTO_HOME` names a folder of that run's, the program is started by proto from there, and nobody names the variable
+- **THEN** the deploy finds the program, and timber says nothing of `PROTO_HOME`
+
+#### Scenario: Each setup
+
+- **WHEN** a site is deployed with nothing but the few set, and with the tools of `proto`, of `nix` or of `devenv` in a folder of the run's own
+- **THEN** its deploy finds that setup's tool
+
+#### Scenario: A version that a variable gives proto
+
+- **WHEN** `PROTO_BUN_VERSION` is set where timber runs
+- **THEN** no run sees it, and proto takes the version that the commit's `.prototools` pins
+
+### Requirement: pass_env names whole variables
+
+`pass_env` SHALL be a list of variables, each by its whole name, in a definition,
+in each installation's table and in an integration's that names it for a tell. A prefix ending `*`, a name beginning
+`TIMBER_` and a value that is no list of strings SHALL be unreadable. A
+definition that names `drop` SHALL be unreadable, saying to write `pass_env`.
+
+#### Scenario: A definition that still names drop
+
+- **WHEN** the repository's `[adapters.fly]` names `drop = ["FLY_*"]`
+- **THEN** it is unreadable naming `[adapters.fly]`, `drop` and `pass_env`, and no program is run
+
+#### Scenario: A prefix
+
+- **WHEN** an installation names `pass_env = ["AWS_*"]`
+- **THEN** its apply is unreadable naming `pass_env` and `AWS_*`, and no program is run
+
+### Requirement: What timber sets for a run stands over the host's
+
+Beside the host's variables each run SHALL see the definition's `env`, then the
+installation's credentials, and, for an apply's run, `TIMBER_INDEX`,
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to the values
+of their placeholders, and `TIMBER_PROOF`. No run SHALL see a `TIMBER_` variable
+of the host's, nor one named as a credential of the installation (118,
 `timber-keeps-no-credential`).
 
-#### Scenario: A host's own setting dropped
+#### Scenario: A setting that the definition gives
 
-- **WHEN** a definition names `drop = ["ALCHEMY_*"]` and `env = { ALCHEMY_HOME = "{{scratch}}" }`, and timber runs with `ALCHEMY_PROFILE` and `ALCHEMY_HOME` set
-- **THEN** each run sees no `ALCHEMY_PROFILE`, and `ALCHEMY_HOME` is the operation's own empty folder
+- **WHEN** a definition names `env = { ALCHEMY_HOME = "{{scratch}}" }`, and timber runs with `ALCHEMY_HOME` set
+- **THEN** `ALCHEMY_HOME` of each run is the operation's own empty folder
 
 #### Scenario: The version in an apply's variables
 
@@ -274,39 +331,119 @@ the values of their placeholders, and `TIMBER_PROOF` (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
-### Requirement: A bolt's program sees nothing that proves who runs it
+### Requirement: A definition's pass_env asks and passes nothing
 
-A bolt wrote the program that its version's runs start. For such a version no run
-of an adapter, its installer among them, SHALL see a variable by which a CI job, a
-cloud's role, a key store or an SSH agent proves who runs it, nor one of the name
-of any credential of the policy's. `nix_cache` SHALL keep `SSH_AUTH_SOCK`, by which
-Nix fetches a private input (`timber-keeps-no-credential`).
+A definition serves each installation of its adapter, live or a preview. So a
+name in its `pass_env` SHALL pass no variable to a run, whatever it is and
+whoever wrote the definition: it says what the adapter's programs may need, which
+an installation then names. For a version that a bolt wrote, the name of a
+credential of the policy's SHALL NOT pass by the installation's table either.
 
 #### Scenario: Another installation's key
 
 - **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
 - **THEN** its runs see none of the three
 
-#### Scenario: What Nix needs
+#### Scenario: Five names of a definition's
 
-- **WHEN** `nix_cache` applies a bolt's version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
-- **THEN** its run sees `SSH_AUTH_SOCK` and no `AWS_SESSION_TOKEN`
+- **WHEN** `[adapters.folder]` names five variables in `pass_env`, `ACME_MADE_UP` among them, each is set, and `live` and `preview` deploy by it
+- **THEN** neither the runs of `live` nor those of `preview` see any of them
 
-### Requirement: The default branch's own version sees what the host holds
+#### Scenario: One that the preview's table names
 
-For a version of the default branch, each run and the installer SHALL see the
-host's variables but those that the definition drops and the installation's own
-credentials, and nothing more SHALL be withheld.
+- **WHEN** the table of `preview` names `pass_env = ["ACME_MADE_UP"]` too
+- **THEN** the runs of a bolt's version on `preview` see that one, and none of the other four
+
+### Requirement: timber says what it held back from a deploy's program
+
+Where a definition names variables that are set and that the installation's table
+does not name, the apply SHALL say so in one line, on standard error once its programs
+ended well, and in its answer where one fails. The line SHALL name each, never its
+value, and `pass_env` of the installation's own table as where to name it. One
+that `env` or a credential sets, or, for a bolt's version, a credential's name
+in the policy, SHALL NOT be in it.
+
+#### Scenario: Two held back
+
+- **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN`, `ACME_MADE_UP` and `AWS_PROFILE`, the first two are set, and `site/preview` is applied for `bolt/x`
+- **THEN** standard error holds one line that names the two, `pass_env` and `[installations.site.preview.target.folder]`, and no `AWS_PROFILE`
+
+### Requirement: What each terminal sets is held back with no word
+
+The line SHALL stand only where a variable can matter to a deploy. So one that each
+terminal or login sets SHALL NOT be in it, whoever names it in a definition: `TERM`,
+`COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `NO_COLOR`, `FORCE_COLOR`,
+`USER`, `LOGNAME` and `SHELL`. No definition that timber ships and that deploys SHALL
+name `CI`, which each job sets. An installation MAY name each of them.
+
+#### Scenario: A deploy from a terminal
+
+- **WHEN** `live` is applied through `cloudflare_workers` where `TERM` and `USER` alone are set of what it names
+- **THEN** timber says nothing of what it held back
+
+### Requirement: A deploy's program that fails is answered with pass_env beside it
+
+Where a program of an apply, its installer among them, ran and failed, the answer
+SHALL hold after the program's words, unchanged, one line of timber's that names
+`pass_env` and the address of the reference on what a run sees. It SHALL claim no
+cause. This SHALL hold for each adapter, `clan` and `dash0` among them.
+
+#### Scenario: A deploy that fails
+
+- **WHEN** a run of an apply exits 1 printing `no such stage`
+- **THEN** the answer holds `no such stage`, then one line with `pass_env` and `https://timber.dev/guides/integrations/targets/#what-a-run-sees`
+
+### Requirement: A read that fails names what was held back
+
+Where a program of a read ran and failed, and a variable was held back from it, the
+answer SHALL hold after the program's words the line that names each and where to
+name it, as an apply's does. Where none was, it SHALL hold no such line.
+
+#### Scenario: A read with no profile
+
+- **WHEN** `[adapters.folder]` names `AWS_PROFILE`, it is set, the installation does not name it, and the read exits 1 printing `no such stage`
+- **THEN** the answer holds `no such stage`, then a line that names `AWS_PROFILE` and `pass_env`
+
+### Requirement: A repository's own program that fails is answered with what its folder holds
+
+Where a program of the repository's own definition fails in the version's folder, or
+a script there cannot start, in an apply or a read of it, the answer SHALL hold after
+the program's words one line that says what the folder holds: what git tracks alone,
+and so no file that git ignores. Where the definition names no `packages`, the line
+SHALL name `packages = "bun"`. It SHALL claim no cause.
+
+#### Scenario: A file that git ignores
+
+- **WHEN** the program of `[adapters.fly]` reads `.env`, which git ignores, and exits 1 printing `no .env here`
+- **THEN** the answer holds `no .env here`, then the line that says that no file that git ignores is in the folder
+
+#### Scenario: A program that no PATH has
+
+- **WHEN** the definition's program is `flyctl`, and the host has none
+- **THEN** the answer says that it cannot start, and nothing of the folder
+
+### Requirement: Each of timber's own adapters names what it may need
+
+Each definition that timber ships SHALL name in `pass_env` each variable of the
+host's that its programs may need beside the few, so timber can say what it held
+back: `alchemy` those of AWS by a role, a profile or a key, and of Docker;
+`nix_cache` those of Nix and `SSH_AUTH_SOCK`.
 
 #### Scenario: A role's variables
 
-- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live` applies a version of `main` through `alchemy`
-- **THEN** the install, the deploy and the read see both
+- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live`, whose table names no `pass_env`, applies a version of `main` through `alchemy`
+- **THEN** the install, the deploy and the read see neither, and timber says that it held back `AWS_SESSION_TOKEN`
+
+#### Scenario: A role that the installation names
+
+- **WHEN** the table of `live` names `pass_env = ["AWS_SESSION_TOKEN"]`
+- **THEN** the install, the deploy and the read see `AWS_SESSION_TOKEN`, and none sees `GITHUB_TOKEN`
 
 ### Requirement: A run's folder is the checkout's
 
 Each run SHALL run in the checkout `timber apply` runs in, or in the
-folder `folder` names inside it once its placeholders are filled. A
+apply's worktree where it makes one, or in the folder
+`folder` names inside either once its placeholders are filled. A
 `folder` that is absolute, or that leaves the checkout, SHALL answer the
 operation unreadable naming `folder`, and no program SHALL be run.
 
@@ -358,6 +495,22 @@ commit the lockfile. No run of the definition SHALL be run.
 - **WHEN** `package.json` names a package that `bun.lock` does not hold
 - **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and no run of the apply is run
 
+### Requirement: An install runs before a credential is held for a run
+
+The packages SHALL be installed before the operation holds any credential of
+the installation for its runs, as a value or as a file. The refusal of a
+lockfile SHALL name the program's folder by its place in the repository.
+
+#### Scenario: A credential that cannot be held
+
+- **WHEN** a definition names `packages`, and a credential of the installation cannot be held for its runs
+- **THEN** the installer has run and was handed none, the apply answers unreadable, and no run of the definition is run
+
+#### Scenario: A program in a folder
+
+- **WHEN** a version is applied in a worktree of its own, and its program's folder `app` has no `bun.lock`
+- **THEN** the refusal names the repository's `app`, and not the worktree
+
 ### Requirement: An install is handed no key and says why it failed
 
 The install SHALL see what a read's run sees, less every credential of
@@ -378,23 +531,230 @@ hidden (`an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run`).
 - **WHEN** the install exits 1 saying `GET https://ci:pa55@npm.example.com/a - 401`
 - **THEN** the apply answers unreadable carrying `GET https://[hidden]@npm.example.com/a - 401`, and no run of the apply is run
 
-### Requirement: An apply at the version's revision needs the checkout there
+### Requirement: An apply at the version's revision makes a worktree there
 
-Where a definition names `at_revision = true`, its apply SHALL be
-refused, naming both revisions, unless the checkout's head is the
-revision the verified index names, and refused, naming the checkout,
-where a tracked file differs from that head. An index that names no
-revision SHALL be refused naming the index. No program SHALL be run.
+Where a definition names `at_revision = true`, its apply SHALL make a detached
+worktree at the revision that the verified index names, once the version is
+judged, and make its runs there. The checkout `timber apply` runs in SHALL stay
+as it is, and nothing of it SHALL go into the deploy. An index that names no
+revision SHALL be refused naming the index, with no program run. The runs of a
+host's definition, or of timber's own, that names none SHALL be made in the checkout.
 
 #### Scenario: A checkout at another revision
 
 - **WHEN** the definition names `at_revision = true`, the index names the revision `r2`, and the checkout's head is `r3`
-- **THEN** apply is refused naming `r2` and `r3`, and no program is run
+- **THEN** each run of the apply is made in a worktree at `r2`, and the checkout stays at `r3`
 
 #### Scenario: A checkout with a change
 
-- **WHEN** the checkout's head is `r2`, the index names `r2`, and a tracked file holds a change
-- **THEN** apply is refused naming the checkout, and no program is run
+- **WHEN** a tracked file of the checkout holds a change
+- **THEN** the apply goes on, no run of it sees the change, and the file is as it was
+
+#### Scenario: A definition that asks for no revision
+
+- **WHEN** a host's definition does not name `at_revision`
+- **THEN** no worktree is made, and each run is made in the checkout
+
+### Requirement: The worktree of an apply stands outside the checkout
+
+A program looks for its packages and its settings in each folder above its own. So
+a worktree SHALL stand in timber's state folder, `$XDG_STATE_HOME/timber` or
+`~/.local/state/timber`, in a folder of its repository's own, and beside it an
+empty `node_modules`, without which bun gets a package that no folder holds from
+its registry. Where neither variable is set, the apply SHALL be unreadable.
+
+#### Scenario: A package that the checkout has alone
+
+- **WHEN** the checkout has the package `helper` installed, the version's program asks for it, and its lockfile does not name it
+- **THEN** the program does not find `helper`, and the deploy fails
+
+#### Scenario: A configuration that a later merge put at the root
+
+- **WHEN** a version holds `wrangler.toml` at its root, and the checkout, at a later commit, holds `wrangler.json` there
+- **THEN** the version goes out by its own `wrangler.toml`
+
+### Requirement: A state folder inside the checkout is refused
+
+Where timber's state folder lies in the checkout, or in the main checkout of a linked
+one, a worktree in it would have that checkout above it. So an apply that makes one
+SHALL be refused, naming the folder, the checkout and `XDG_STATE_HOME`, with no
+folder made there and no program run.
+
+#### Scenario: A state folder of the repository's
+
+- **WHEN** `XDG_STATE_HOME` names `.state` of the checkout, and an apply would make a worktree
+- **THEN** it is refused saying to name a folder outside the checkout, and `.state` is not made
+
+### Requirement: The worktree of an apply goes away with it
+
+The worktree SHALL be removed once the apply ends, whether it put the version
+live, failed, found it running or was declined, but one that holds state. One
+that cannot be removed SHALL be said in one line. A worktree that a killed apply
+left SHALL be removed by the next that makes one, as `installation-apply` says of
+a preview's, and both SHALL be made in one way and under one folder.
+
+#### Scenario: A version that runs already
+
+- **WHEN** the read before the deploy, made in a worktree, answers the version's index
+- **THEN** nothing is deployed, the report is read in that worktree, and it is gone after
+
+#### Scenario: A deploy that fails
+
+- **WHEN** a run of the apply exits 1
+- **THEN** the apply answers in its words, and `git worktree list` names no worktree of an apply
+
+#### Scenario: A kill
+
+- **WHEN** timber is killed while the deploy runs, and the same apply runs again
+- **THEN** the version goes out, and `git worktree list` names no worktree of an apply
+
+### Requirement: The worktree of an apply holds every file of the version
+
+The worktree SHALL hold every file that the version's commit holds, whatever
+part of the tree the checkout is set to hold. A version whose commit holds a
+submodule, whose files timber does not fetch, SHALL be refused naming the
+submodule, with no worktree made and no program run.
+
+#### Scenario: A sparse checkout
+
+- **WHEN** the checkout is a sparse one without `pages/`, and the version's commit holds `pages/one.txt`
+- **THEN** the apply's runs find `pages/one.txt`, and the checkout stays without it
+
+#### Scenario: A submodule
+
+- **WHEN** the version's commit holds the submodule `libraries/shared`
+- **THEN** the apply is refused naming `libraries/shared`, and nothing goes out
+
+### Requirement: A definition names where its program keeps state on a disk
+
+A definition whose runs are made at the version's revision MAY name `state`, a
+folder inside the one that its runs run in, which names nothing of the version.
+`state` that is no string, that names the version, or that a host's definition
+names beside no `at_revision = true` SHALL make the definition unreadable. One
+that fills to an absolute path, or that leaves the checkout, SHALL answer the
+apply unreadable naming `state`.
+
+#### Scenario: State without a worktree
+
+- **WHEN** a host's definition names `state = "state"` and no `at_revision`
+- **THEN** it is unreadable naming `state` and `at_revision`
+
+#### Scenario: State of the repository's own
+
+- **WHEN** the repository's own definition names `state = "state"` and no `at_revision`
+- **THEN** it is read, and its apply runs in a worktree that stays where a run wrote state
+
+### Requirement: A deploy whose state is in a folder is refused
+
+Before a run or an install, an apply SHALL look for a file in the definition's
+`state`, filled for the installation: in the version's commit, in the checkout,
+and in each worktree that an earlier deploy left. Where one is there, it SHALL
+be refused naming the place, and saying to keep the state in a store that the
+program reaches from anywhere. State of another stage SHALL stop nothing.
+
+#### Scenario: State in the checkout
+
+- **WHEN** `state` fills to `.alchemy/state/web/production`, and that folder of the checkout holds a file
+- **THEN** the apply is refused naming that folder, and no program is run
+
+#### Scenario: A person's own stage
+
+- **WHEN** the checkout holds `.alchemy/state/web/dev` alone, and `production` is applied
+- **THEN** the version goes out
+
+### Requirement: A worktree in which a deploy left state is never removed
+
+A worktree SHALL stay for as long as the folder that `state` names, up to its
+first placeholder, holds a file that a run wrote, whether the deploy went well,
+failed or was killed. The apply SHALL name the state's path: in its report's
+note, or after the words of the run that failed.
+
+#### Scenario: A deploy that writes state
+
+- **WHEN** a deploy goes well and writes `.alchemy/state/web/production/one.json` in its worktree
+- **THEN** the apply answers the version live with a note naming that folder, the file stays, and the next apply is refused naming it
+
+#### Scenario: A kill
+
+- **WHEN** timber is killed after a run wrote state, and another apply makes a worktree
+- **THEN** the first worktree stays, until the state is moved away
+
+### Requirement: A repository's own adapter runs at the version's revision
+
+An apply through a definition of the repository's own SHALL be as one of
+`at_revision = true`, whatever the definition says and whether it takes a key or
+none. Each read of it, the first among them, SHALL be made in the apply's
+worktree and never in the checkout. An apply that cannot have the version's files
+SHALL be refused before the first read.
+
+#### Scenario: A definition that says otherwise
+
+- **WHEN** `[adapters.fly]` of the repository names `at_revision = false` and no `credentials`, the version is of `r2`, and the checkout is at `r3`
+- **THEN** the read before the deploy, the deploy and the report run in a worktree at `r2`
+
+#### Scenario: A script that is not in git
+
+- **WHEN** the checkout is at `r2` and holds a script that git does not track, which the read names
+- **THEN** the script is not run, and the read fails
+
+#### Scenario: A version with no revision
+
+- **WHEN** the version's index names no revision
+- **THEN** the apply is refused naming the index, and no program is run
+
+### Requirement: An apply's reads are made at the version's revision
+
+Where a definition of timber's own or of a host names `at_revision = true`, the read before the deploy SHALL
+be made in the checkout where its head is the version's revision and no tracked
+file holds a change, and in the apply's worktree everywhere else, as in a bare
+repository. The report SHALL be read in the worktree where the apply made one, and
+in the checkout otherwise. No read SHALL be made before the version is judged, and
+none SHALL name a placeholder of the version.
+
+#### Scenario: A Worker that a later merge renamed
+
+- **WHEN** the version's commit names the Worker `shop`, the checkout's head names `store`, and `store` answers that it runs the version
+- **THEN** `shop` is asked, deployed and reported, and `store` is neither asked nor changed
+
+#### Scenario: A checkout as the version landed
+
+- **WHEN** the checkout's head is the version's revision, no tracked file holds a change, and the read answers the version's index
+- **THEN** the read and the report run in the checkout, and no worktree is made
+
+### Requirement: The checkout's status is read with no lock
+
+Where timber has git read whether a tracked file of a checkout holds a change, git
+SHALL take no lock on that checkout's index.
+
+#### Scenario: A commit made meanwhile
+
+- **WHEN** a person commits in the checkout while an apply reads its status
+- **THEN** the commit finds no lock of timber's, and the index is as the person left it
+
+### Requirement: A commit that the clone lacks is unreadable
+
+Where the repository of the checkout does not hold the version's commit, no
+worktree SHALL be made and no run of the definition run. The answer SHALL be
+unreadable, naming the commit and saying in one line which command of git gets
+it from the clone's remote.
+
+#### Scenario: A clone without the commit
+
+- **WHEN** the index names `r2`, and the clone, whose remote is `origin`, does not hold it
+- **THEN** the apply answers unreadable naming `r2` and `git fetch origin r2`
+
+### Requirement: A checkout given to an adapter is held to the revision
+
+Where a target was given a checkout in place of the one it is bound in, as for a
+bolt's preview, an apply with `at_revision = true` SHALL make no worktree and run
+there. It SHALL be refused naming both revisions where that checkout's head is
+another than the index's, and naming the checkout where a tracked file of it
+holds a change, with no run of the definition run.
+
+#### Scenario: Given at another revision
+
+- **WHEN** the target is given a checkout at `r3`, and the index names `r2`
+- **THEN** apply is refused naming `r2` and `r3`, and no run of the definition is run
 
 ### Requirement: An apply hands its runs the version's files
 
@@ -673,6 +1033,19 @@ the reason, and no program SHALL be run.
 - **WHEN** the checkout has no remote, and a definition's read names `{{repository}}`
 - **THEN** current answers unreadable with the reason, and no program is run
 
+### Requirement: No answer shows a script
+
+An answer that names a command run SHALL show `<script>` for each argument of
+more than one line. A failed read of a definition that timber ships SHALL name
+the installation, and give on one line what matters of its program's words: the
+line with its service's error code, else the first; and, unless the
+definition's own script says why, what to check.
+
+#### Scenario: A script that fails
+
+- **WHEN** the run `["bun", "-e", "<a script of many lines>"]` of an apply exits 1 saying `no such version`
+- **THEN** the answer names `bun -e <script>`, carries `no such version`, and holds no line of the script
+
 ### Requirement: An apply hands its runs the version's notes
 
 Before its first run, an apply of a definition that names `{{notes}}`
@@ -744,7 +1117,7 @@ it and the role.
 
 Current, report and apply of a definition that names `code` SHALL be
 answered by that code, which runs each role it picks as every run of a
-definition is run, through `drop`, `env`, the credentials and the
+definition is run, through `pass_env`, `env`, the credentials and the
 folder, and reads what each printed and how it exited. desired SHALL
 answer the head, once the table is read, and no program SHALL be run
 (88, 89, 91).
@@ -752,7 +1125,7 @@ answer the head, once the table is read, and no program SHALL be run
 #### Scenario: A host's run for a role
 
 - **WHEN** the host's `[adapters.github_release]` is timber's own definition with the role `latest` running `/opt/gh/bin/gh` in place of `gh`, and current is asked
-- **THEN** `/opt/gh/bin/gh` is run with the role's arguments, seeing the variables the definition sets and none it drops
+- **THEN** `/opt/gh/bin/gh` is run with the role's arguments, seeing the variables that the definition sets
 
 #### Scenario: The head of a code definition
 
@@ -763,13 +1136,13 @@ answer the head, once the table is read, and no program SHALL be run
 
 Under `path`, where the host cannot hold the credential's file in
 memory, the operation SHALL answer unreadable naming the credential,
-with the system's words. No program SHALL be run, and the credential
-SHALL be written to no disk in its place.
+with the system's words. No run of the definition SHALL be run, and the
+credential SHALL be written to no disk in its place.
 
 #### Scenario: No memory for the file
 
 - **WHEN** a definition hands credentials by path, and the host refuses the file in memory
-- **THEN** apply answers unreadable naming the credential with the host's words, no program is run, and no file on a disk holds the credential
+- **THEN** apply answers unreadable naming the credential with the host's words, no run of the definition is run, and no file on a disk holds the credential
 
 ### Requirement: An output setting names one output every system keeps by its name
 
@@ -889,6 +1262,17 @@ the policy unreadable naming the table and the key.
 
 - **WHEN** the table names `credentials = "value"` and `credential = "TIMBER_TOKEN"`, or a `credential` and no `credentials`
 - **THEN** the policy is unreadable naming the table and `credential`
+
+### Requirement: A definition of a tell passes nothing of the host's
+
+`pass_env` in `[adapters.<name>.tells.deployment]` SHALL make the policy
+unreadable. The refusal SHALL hold the line to write and the table of each
+integration that names the adapter, or `[integrations.<name>]` where none does.
+
+#### Scenario: A tell that names pass_env
+
+- **WHEN** `[adapters.tracker.tells.deployment]` names `pass_env = ["TRACKER_SITE"]`, and `[integrations.alerts]` names `adapter = "tracker"`
+- **THEN** the policy is unreadable, and says to write `pass_env = ["TRACKER_SITE"]` in `[integrations.alerts]`
 
 ### Requirement: An apply hands its runs the version's proof
 
@@ -1029,21 +1413,20 @@ session opens the place. No two of timber's definitions SHALL take one scheme.
 
 ### Requirement: A definition's place lists its items by the person's own session
 
-`items` SHALL list what the place holds, and MAY hold an `env` and a `drop` of
-its own. Its runs SHALL see the variables that the definition drops from every
-other run, but those that its own `drop` names, since the person's own session
-reads the items.
+`items` SHALL list what the place holds, and MAY hold an `env` and a `pass_env` of
+its own. Its runs SHALL see the shell's variables that this `pass_env` names
+beside those of every other run, since the person's own session reads the items.
 
 #### Scenario: A person's token
 
-- **WHEN** 1Password's definition drops `OP_SERVICE_ACCOUNT_TOKEN`, its `items` drops `OP_SESSION_*` alone, and the shell holds both
-- **THEN** the run of `items` sees `OP_SERVICE_ACCOUNT_TOKEN` and no `OP_SESSION_*`, and every other run sees neither
+- **WHEN** the `items` of 1Password's definition names `OP_SERVICE_ACCOUNT_TOKEN` alone, and the shell holds it and an `OP_SESSION_` variable
+- **THEN** the run of `items` sees `OP_SERVICE_ACCOUNT_TOKEN` and no `OP_SESSION_` variable, and every other run sees neither
 
 ### Requirement: A definition's key says what it is allowed and what makes it
 
 `keys.<variable>` SHALL hold `provider` and `rights`, what the key must be
 allowed in the provider's words, and MAY hold `page`, the provider's page that
-makes one with those rights filled in, `accounts`, `env`, `pass`, `try`, and, to make
+makes one with those rights filled in, `accounts`, `env`, `pass_env`, `try`, and, to make
 one, `consent`, `session` and `create`. A `create` with no `consent`, and a
 `consent` or a `session` with no `create`, SHALL make the definition
 unreadable.
@@ -1058,15 +1441,15 @@ unreadable.
 - **WHEN** a definition names `keys.X.create` and no `keys.X.consent`
 - **THEN** it is unreadable naming `keys.X` and `consent`
 
-### Requirement: A definition's key names each variable that it lets pass
+### Requirement: A definition's key names each variable that its runs need
 
-`pass` SHALL list variables of the shell's by their whole names, which the
-key's runs see though a `drop` names them.
+`keys.<variable>.pass_env` SHALL list variables of the shell's by their whole
+names, which the key's runs see beside those that the definition names.
 
-#### Scenario: A variable that a drop names
+#### Scenario: A variable that a key names
 
-- **WHEN** a definition's `drop` names `CLOUDFLARE_*`, and a key's `pass` names `CLOUDFLARE_AUTH_USE_KEYRING`
-- **THEN** the key's runs see `CLOUDFLARE_AUTH_USE_KEYRING` and no other variable of that form
+- **WHEN** a key's `pass_env` names `CLOUDFLARE_AUTH_USE_KEYRING`, and the shell sets it and `CLOUDFLARE_ACCOUNT_ID`
+- **THEN** the key's runs see `CLOUDFLARE_AUTH_USE_KEYRING` and no `CLOUDFLARE_ACCOUNT_ID`
 
 ### Requirement: Consent says how the provider asks the person
 

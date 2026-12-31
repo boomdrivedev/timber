@@ -32,12 +32,12 @@ use std::path::Path;
 
 use timber_core::stored::Reach;
 use timber_seams::{
-    DriveStore, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
-    TargetProfile,
+    DriveStore, Installation, RepositoryName, Seam, SeamError, SeamResult, Source, Store, Stores,
+    Target, TargetProfile,
 };
 
 use adapter::definition::Definition;
-use adapter::{Adapter, PlaceOf};
+use adapter::{Adapter, NothingOf, PlaceOf};
 use dash0::Dash0;
 use jira_version::JiraVersion;
 use nix_fleet::push::{self, ClanPush};
@@ -105,14 +105,16 @@ pub fn bound(
     adapters: &[Definition],
 ) -> SeamResult<BTreeMap<TargetProfile, Box<dyn Target>>> {
     let mut bound = code(reaching, checkout, repository.clone())?;
-    let own = SHIPPED.iter().map(|(.., place)| Some(*place));
+    let own = SHIPPED
+        .iter()
+        .map(|(.., place, nothing)| Some((*place, *nothing)));
     let own = shipped()?.into_iter().zip(own);
     let hosts = adapters.iter().map(|definition| (definition.clone(), None));
     for (definition, place) in own.chain(hosts) {
         let name = TargetProfile::new(definition.name.as_str());
         let adapter = Adapter::new(definition, checkout, repository.clone(), reaching()?);
         let adapter = match place {
-            Some(place) => adapter.shipped(place),
+            Some((place, nothing)) => adapter.shipped(place, nothing),
             None => adapter,
         };
         bound.insert(name, Box::new(adapter));
@@ -121,32 +123,38 @@ pub fn bound(
 }
 
 /// The definitions timber ships, each a TOML file embedded in the binary
-/// holding `[adapters.<name>]`, by its name, with where it puts an installation.
-const SHIPPED: &[(&str, &str, PlaceOf)] = &[
+/// holding `[adapters.<name>]`, by its name, with where it puts an installation
+/// and, for a read whose program can say it, how it says that nothing is there.
+const SHIPPED: &[(&str, &str, PlaceOf, Option<NothingOf>)] = &[
     (
         adapter::alchemy::NAME,
         adapter::alchemy::DEFINITION,
         adapter::alchemy::place,
+        Some(adapter::alchemy::nothing),
     ),
     (
         adapter::cloudflare_workers::NAME,
         adapter::cloudflare_workers::DEFINITION,
         adapter::cloudflare_workers::place,
+        Some(adapter::cloudflare_workers::nothing),
     ),
     (
         adapter::github_release::NAME,
         adapter::github_release::DEFINITION,
         adapter::github_release::place,
+        None,
     ),
     (
         adapter::nix_cache::NAME,
         adapter::nix_cache::DEFINITION,
         adapter::nix_cache::place,
+        None,
     ),
     (
         adapter::onepassword::NAME,
         adapter::onepassword::DEFINITION,
         adapter::onepassword::place,
+        None,
     ),
 ];
 
@@ -155,7 +163,7 @@ const SHIPPED: &[(&str, &str, PlaceOf)] = &[
 pub fn shipped() -> SeamResult<Vec<Definition>> {
     SHIPPED
         .iter()
-        .map(|(name, text, _)| read_shipped(name, text))
+        .map(|(name, text, ..)| read_shipped(name, text))
         .collect()
 }
 
@@ -174,6 +182,18 @@ pub fn read_shipped(name: &str, text: &str) -> SeamResult<Definition> {
         .and_then(toml::Value::as_table)
         .ok_or_else(|| unreadable(format!("it holds no [adapters.{name}]")))?;
     adapter::definition::read_own(table, name, &origin).map_err(unreadable)
+}
+
+/// That nothing is live on `installation` yet, answered only where what the
+/// target reads through says so: a read that failed is unreadable
+/// (absent-refused-and-unreadable-are-three-answers).
+fn nothing_live(source: &Source, installation: &Installation) -> SeamError {
+    let component = installation.channel.component_name();
+    let what = format!(
+        "version live on installation {} of {component}",
+        installation.name
+    );
+    SeamError::absent(source, what)
 }
 
 /// The three target profiles timber holds in code, by their names.
@@ -290,7 +310,7 @@ mod tests {
                 u.said.as_deref(),
                 Some(
                     "the table names token, which the github_release adapter does not read; the \
-                     github_release adapter reads draft, files, proof and credential"
+                     github_release adapter reads draft, files, proof, credential and pass_env"
                 ),
                 "{u:?}"
             ),
@@ -308,12 +328,14 @@ mod tests {
             Ok(Digest::of(b"head"))
         );
         match target.desired(&github(table), &head) {
-            Err(SeamError::Unreadable(u)) => assert!(
-                u.said
-                    .as_deref()
-                    .is_some_and(|said| said.ends_with("the github_release adapter reads no key")),
-                "{u:?}"
-            ),
+            Err(SeamError::Unreadable(u)) => {
+                assert!(
+                    u.said.as_deref().is_some_and(
+                        |said| said.ends_with("the github_release adapter reads pass_env")
+                    ),
+                    "{u:?}"
+                )
+            }
             other => panic!("the host's github_release answered {other:?}"),
         }
     }

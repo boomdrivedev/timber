@@ -28,7 +28,7 @@
 //! ([`super::hosted`]). The client of a run's push takes the login that the
 //! run's own Docker configuration holds, and runs no helper.
 
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::Read as _;
@@ -44,7 +44,7 @@ use timber_seams::{Digest, SeamError, SeamResult, Source, Why};
 use ureq::http::{HeaderMap, Method, Request, StatusCode, Uri};
 use ureq::ResponseExt as _;
 
-use super::hosted::Hosted;
+use super::hosted::{none_given, Attached, Hosted};
 use crate::profiles::run::Tool;
 use crate::profiles::sent::{status_line, Sent};
 use crate::profiles::store::oci::{self, Referrers};
@@ -65,6 +65,9 @@ pub(super) struct Answered {
     /// through, as a redirect leads to one; none where the registry's own
     /// host gave it.
     elsewhere: Option<Address>,
+    /// What is said before the words of a refusal where a sign-in was asked
+    /// and none was given.
+    unsigned: Option<String>,
 }
 
 impl Answered {
@@ -123,11 +126,18 @@ impl Answered {
 
     /// The registry's own words: its body, or its status line where the
     /// body is empty, as for a `HEAD`.
+    ///
+    /// Where a sign-in was asked and none was given, what says so stands
+    /// before them.
     pub(super) fn words(&self) -> String {
-        self.told(match self.body.is_empty() {
+        let words = self.told(match self.body.is_empty() {
             true => self.status_line(),
             false => String::from_utf8_lossy(&self.body).into_owned(),
-        })
+        });
+        match &self.unsigned {
+            Some(unsigned) => format!("{unsigned}: {words}"),
+            None => words,
+        }
     }
 
     /// `words` made of the answer, or of what was read from it, as timber
@@ -400,7 +410,10 @@ pub(super) struct Client {
     home: Home,
     source: Source,
     authorization: RefCell<BTreeMap<String, String>>,
-    hosted: Option<Hosted>,
+    hosted: OnceCell<Hosted>,
+    /// The sign-in of a reader on an attached host, which gives `hosted` at
+    /// a challenge that names the cloud's realm.
+    attached: Option<Attached>,
     /// The folder of the Docker configuration that alone gives the login,
     /// with no helper run, where a pool's run gives it.
     run: Option<PathBuf>,
@@ -423,7 +436,8 @@ impl Client {
             home: Home::new(host),
             source: source.clone(),
             authorization: RefCell::new(BTreeMap::new()),
-            hosted: None,
+            hosted: OnceCell::new(),
+            attached: None,
             run: None,
             sent: RefCell::default(),
             end: End::default(),
@@ -470,7 +484,12 @@ impl Client {
     /// registry where `hosted` is given, and through the host's Docker configuration
     /// otherwise.
     pub(super) fn signing_in(&mut self, hosted: Option<Hosted>) {
-        self.hosted = hosted;
+        self.hosted = hosted.map(OnceCell::from).unwrap_or_default();
+    }
+
+    /// The client of a reader on an attached host, where it is given.
+    pub(super) fn attached(&mut self, attached: Option<Attached>) {
+        self.attached = attached;
     }
 
     /// The client taking the login that the Docker configuration in `run`
@@ -546,7 +565,7 @@ impl Client {
             };
         }
         let held = self.authorization.borrow().get(repository).cloned();
-        let first = self.once(&method, url, headers, body, held.as_deref())?;
+        let mut first = self.once(&method, url, headers, body, held.as_deref())?;
         if first.status != StatusCode::UNAUTHORIZED {
             return Ok(first);
         }
@@ -556,13 +575,19 @@ impl Client {
         if let Challenge::Bearer { realm, .. } = &challenge {
             self.may_name(realm, first.elsewhere.as_ref())?;
         }
-        let Some(authorization) = self.authorize(&challenge, &method, repository)? else {
+        let (authorization, unsigned) = self.authorize(&challenge, &method, repository)?;
+        let Some(authorization) = authorization else {
+            first.unsigned = unsigned;
             return Ok(first);
         };
         self.authorization
             .borrow_mut()
             .insert(repository.to_string(), authorization.clone());
-        self.once(&method, url, headers, body, Some(&authorization))
+        let mut second = self.once(&method, url, headers, body, Some(&authorization))?;
+        if [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN].contains(&second.status) {
+            second.unsigned = unsigned;
+        }
+        Ok(second)
     }
 
     /// Refused where the login may not go to `realm`, which a 401 names: one
@@ -683,6 +708,7 @@ impl Client {
             body,
             sent: authorization.map(Sent::authorizing).unwrap_or_default(),
             elsewhere,
+            unsigned: None,
         })
     }
 
@@ -740,16 +766,24 @@ impl Client {
     /// none where the host holds no credential for the registry, so the
     /// challenge is the answer. The hosted registry's client answers a
     /// `Basic` challenge with none, and a realm not at the cloud's origin
-    /// is refused before any token is asked.
+    /// is refused before any token is asked. Beside it, what a refusal says
+    /// where the host holds no credential ([`none_given`]).
     fn authorize(
         &self,
         challenge: &Challenge,
         method: &Method,
         repository: &str,
-    ) -> SeamResult<Option<String>> {
-        if let Some(hosted) = &self.hosted {
+    ) -> SeamResult<(Option<String>, Option<String>)> {
+        if let (None, Some(attached), Challenge::Bearer { realm, .. }) =
+            (self.hosted.get(), &self.attached, challenge)
+        {
+            if let Some(hosted) = attached.at(&self.host, realm, self.end, &self.source)? {
+                self.hosted.get_or_init(|| hosted);
+            }
+        }
+        if let Some(hosted) = self.hosted.get() {
             match challenge {
-                Challenge::Basic => return Ok(None),
+                Challenge::Basic => return Ok((None, None)),
                 Challenge::Bearer { realm, .. } => {
                     let named = self.named(&Address(realm.clone()));
                     hosted.admits(realm, &named, &self.source)?
@@ -762,21 +796,28 @@ impl Client {
             Challenge::Bearer { .. } => Some(self.scope(method, repository)?),
         };
         let credential = self.credential()?;
-        match challenge {
-            Challenge::Basic => Ok(match credential {
+        let unsigned = credential.is_none().then(|| {
+            let realm = match challenge {
+                Challenge::Basic => None,
+                Challenge::Bearer { realm, .. } => Some(realm.as_str()),
+            };
+            none_given(&self.host, realm, self.attached.as_ref())
+        });
+        let authorization = match challenge {
+            Challenge::Basic => match credential {
                 Some(DockerCredential::UsernamePassword(user, password)) => Some(format!(
                     "Basic {}",
                     base64::engine::general_purpose::STANDARD.encode(format!("{user}:{password}"))
                 )),
                 Some(DockerCredential::IdentityToken(_)) | None => None,
-            }),
+            },
             Challenge::Bearer { realm, service, .. } => {
                 let query: Vec<String> = [("service", service.as_ref()), ("scope", scope.as_ref())]
                     .into_iter()
                     .filter_map(|(k, v)| v.map(|v| format!("{k}={}", encoded(v))))
                     .collect();
                 let realm = Address(realm.clone());
-                let asked = match credential {
+                let mut asked = match credential {
                     Some(DockerCredential::IdentityToken(token)) => {
                         let mut form = query.clone();
                         form.push("grant_type=refresh_token".into());
@@ -811,9 +852,10 @@ impl Client {
                     }
                 };
                 if !asked.status.is_success() {
+                    asked.unsigned = unsigned;
                     // The cloud's own words come from another host than the
                     // registry's, so they name it.
-                    let said = match &self.hosted {
+                    let said = match self.hosted.get() {
                         Some(_) => format!("{}: {}", self.named(&realm), asked.words()),
                         None => asked.words(),
                     };
@@ -826,16 +868,17 @@ impl Client {
                 let token = asked.json::<Token>().ok().filter(|_| table);
                 let token = token.and_then(|token| token.token.or(token.access_token));
                 match token.filter(|token| !token.is_empty()) {
-                    Some(token) => Ok(Some(format!("Bearer {token}"))),
+                    Some(token) => Some(format!("Bearer {token}")),
                     None => {
                         let said =
                             format!("{}, and the answer holds no token", asked.status_line());
                         let realm = self.named(&realm);
-                        Err(SeamError::unreadable(&self.source, realm, Some(said)))
+                        return Err(SeamError::unreadable(&self.source, realm, Some(said)));
                     }
                 }
             }
-        }
+        };
+        Ok((authorization, unsigned))
     }
 
     /// The host's credential for the registry, from its Docker
@@ -849,7 +892,7 @@ impl Client {
     /// Docker configuration is read. A run's push takes the run's own login
     /// alone ([`Client::login_of_a_run`]).
     fn credential(&self) -> SeamResult<Option<DockerCredential>> {
-        if let Some(hosted) = &self.hosted {
+        if let Some(hosted) = self.hosted.get() {
             let token = hosted.token(self.end, &self.source)?;
             return Ok(Some(DockerCredential::IdentityToken(token)));
         }
@@ -1689,6 +1732,7 @@ pub(super) mod tests {
                 body: body.into(),
                 sent: Sent::authorizing(&format!("Basic {basic}")),
                 elsewhere: None,
+                unsigned: None,
             }
         };
         let deep = format!(r#"{}"p\u003cq""#, "[".repeat(500));

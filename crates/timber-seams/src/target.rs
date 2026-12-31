@@ -240,7 +240,26 @@ pub trait Target {
     /// the core read from its chain; absent when the channel is empty.
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest>;
 
-    /// The digest `installation` runs; unreadable with the reason when its
+    /// An apply of `version`, which the reconciler has verified, starts on
+    /// `installation`: asked before [`current`](Target::current), so that a target
+    /// whose program is the repository's own reads what runs by the version's
+    /// program and not by another's. What stops it stops the apply. A target whose
+    /// read does not turn on the version has nothing to do.
+    fn starts(
+        &self,
+        _installation: &Installation,
+        _version: &Verified,
+        _given: &Given,
+    ) -> SeamResult<()> {
+        Ok(())
+    }
+
+    /// The apply that last started is over, however it ended, its report read
+    /// where it came to one: what the target made for it goes away.
+    fn ended(&self) {}
+
+    /// The digest `installation` runs; absent only where the target knows that
+    /// nothing is live there yet; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
     fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest>;
@@ -287,8 +306,8 @@ pub trait Target {
     }
 
     /// What `installation` runs and when it last converged, recorded
-    /// where every asker reads it; unreadable with the reason where the
-    /// target holds no marker of what it applied.
+    /// where every asker reads it; absent as current is; unreadable with
+    /// the reason where the target holds no marker of what it applied.
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running>;
 
     /// The SecretSpec name of each credential that `installation`'s

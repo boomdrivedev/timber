@@ -184,6 +184,7 @@ impl LandingRig for BranchRig {
     fn unreachable(&self) -> String {
         let repo = &self.scratch.repo.path;
         if self.remote {
+            self.scratch.repo.forget_gits_copy();
             fs::remove_dir_all(&self.scratch.remote).unwrap();
             return git_fails(repo, &["ls-remote", "origin", "refs/heads/*"]);
         }
@@ -586,9 +587,9 @@ fn the_default_branch_is_never_the_one_checked_out() {
 }
 
 /// The remote's own word is the default branch, whatever it is called, asked
-/// again at each read. With the remote away it is the one that the clone was
-/// told, and unreadable in the remote's words where the clone holds none, since
-/// `main` would then be a guess.
+/// again at each read. With the remote away it is the one that it named last, by
+/// timber's copy before git's, which no fetch moves, and unreadable in the
+/// remote's words where neither says, since `main` would then be a guess.
 #[test]
 fn the_default_branch_of_a_remote_whose_head_is_not_main() {
     let scratch = Scratch::new();
@@ -605,12 +606,17 @@ fn the_default_branch_of_a_remote_whose_head_is_not_main() {
     head_is("develop");
     assert_eq!(landing.default_branch(), Ok(develop.clone()));
 
-    host.git(&["remote", "set-head", "origin", "--auto"]);
+    // Another clone, which timber never read: git's copy alone says it.
+    let other = scratch.clone_as("other");
+    let unread = PlainBranch::new(&other.path, Some("origin".into()));
     let away = scratch.remote.with_extension("away");
     fs::rename(&scratch.remote, &away).unwrap();
-    assert_eq!(landing.default_branch(), Ok(develop));
+    assert_eq!(landing.default_branch(), Ok(develop.clone()));
     host.git(&["remote", "set-head", "origin", "--delete"]);
-    let answer = landing.default_branch();
+    assert_eq!(landing.default_branch(), Ok(develop.clone()));
+    assert_eq!(unread.default_branch(), Ok(develop));
+    other.git(&["remote", "set-head", "origin", "--delete"]);
+    let answer = unread.default_branch();
     assert!(
         matches!(&answer, Err(SeamError::Unreadable(not)) if not.said.is_some()),
         "{answer:?}"

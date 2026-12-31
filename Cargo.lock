@@ -8536,6 +8536,7 @@ dependencies = [
  "sigstore-verify",
  "sluice-core",
  "sluice-seams",
+ "sluice-setup",
  "ssh-key",
  "tar",
  "tempfile",
@@ -8650,6 +8651,7 @@ dependencies = [
  "serde",
  "serde_json",
  "timber-verify",
+ "wasm-bindgen",
 ]
 
 [[package]]

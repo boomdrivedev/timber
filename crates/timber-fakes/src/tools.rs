@@ -4,7 +4,7 @@
 //! line of what it was not told. A test makes a tool take nothing, or has it
 //! told of no deploy, with words of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 use timber_seams::{
@@ -31,6 +31,7 @@ pub struct ToolsState {
     takes_nothing: BTreeMap<IntegrationName, String>,
     left_out: BTreeMap<IntegrationName, String>,
     handed: BTreeMap<IntegrationName, BTreeMap<CredentialName, Secret>>,
+    withheld: BTreeMap<IntegrationName, BTreeSet<CredentialName>>,
     untold: Vec<Untold>,
     before_unread: Vec<Untold>,
     gives: Vec<(IntegrationName, AppliedBy, CredentialName)>,
@@ -118,6 +119,13 @@ impl FakeTools {
             .cloned();
         handed.unwrap_or_default()
     }
+
+    /// The names that `integration`'s tool was told to keep from its program
+    /// ([`Given::withheld`]).
+    pub fn withheld(&self, integration: &str) -> Option<BTreeSet<CredentialName>> {
+        let integration = IntegrationName::new(integration);
+        self.state().withheld.get(&integration).cloned()
+    }
 }
 
 /// The words that `not` was scripted with.
@@ -175,6 +183,9 @@ impl Tools for FakeTools {
                     if let Some(secret) = key.secret(name) {
                         handed.insert(name.clone(), secret.clone());
                     }
+                }
+                if let Some(names) = key.withheld() {
+                    state.withheld.insert(integration.clone(), names.clone());
                 }
                 match state.left_out.get(&integration) {
                     Some(why) => Err(SeamError::unreadable(
@@ -256,6 +267,7 @@ mod tests {
             credential: None,
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![live()],
         }
     }

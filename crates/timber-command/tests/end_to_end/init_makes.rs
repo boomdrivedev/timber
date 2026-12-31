@@ -44,12 +44,12 @@ fn policy(_: &Path) -> String {
         .to_string()
 }
 
-/// `op` 2, keeping each vault in a folder of the folder `STAND_INS` names, with
-/// its name, its description and its items. A run that no terminal of its own
-/// has, and no account, is SecretSpec's.
+/// `op` 2, keeping each vault in a folder of the bench's stand-ins, with its
+/// name, its description and its items. A run that no terminal of its own has,
+/// and no account, is SecretSpec's.
 const OP: &str = r#"#!/bin/sh
 set -eu
-s=$STAND_INS
+s='@STAND_INS@'
 printf 'op %s\n' "$*" >> "$s/log"
 case "$*" in
   "item "* | "--account "* | *"--format json"*) ;; # SecretSpec's, which sees the shell as it is.
@@ -122,12 +122,12 @@ esac
 /// `npm`, which installs the stand-in for `cf` and nothing else.
 const NPM: &str = r#"#!/bin/sh
 set -eu
-printf 'npm %s\n' "$*" >> "$STAND_INS/log"
+printf 'npm %s\n' "$*" >> '@STAND_INS@/log'
 if env | grep -q '=@OLD@$'; then echo 'npm sees a token of the shell' >&2; exit 1; fi
 [ "$1 $2" = "install --prefix" ]
 case "$*" in *" --ignore-scripts "*" cf@1.4.0") ;; *) exit 1 ;; esac
 mkdir -p "$3/node_modules/.bin"
-cp "$STAND_INS/cf" "$3/node_modules/.bin/cf"
+cp '@STAND_INS@/cf' "$3/node_modules/.bin/cf"
 "#;
 
 /// `cf`, which keeps each profile as a file of `sessions`, opened at a terminal
@@ -135,7 +135,7 @@ cp "$STAND_INS/cf" "$3/node_modules/.bin/cf"
 /// fails to delete one that is not.
 const CF: &str = r#"#!/bin/sh
 set -eu
-s=$STAND_INS
+s='@STAND_INS@'
 printf 'cf %s\n' "$*" >> "$s/log"
 if env | grep -q '=@OLD@$'; then echo 'cf sees a token of the shell' >&2; exit 1; fi
 signed_in() { [ -e "$s/sessions/$1" ] && [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; }
@@ -187,6 +187,8 @@ impl Bench {
         )
         .unwrap();
         let bin = bench.host.bin();
+        let at = bench.stand_ins().display().to_string();
+        let filled = |script: &str| filled(script).replace("@STAND_INS@", &at);
         program(&bin, "op", &filled(OP));
         program(&bin, "npm", &filled(NPM));
         program(&bench.stand_ins(), "cf", &filled(CF));
@@ -219,7 +221,6 @@ impl Bench {
     /// `timber init` in a terminal of its own.
     fn init(&self) -> Terminal {
         let mut command = self.host.command(&["init", "--drive", "d1"]);
-        command.env("STAND_INS", self.stand_ins());
         for name in ["OP_SERVICE_ACCOUNT_TOKEN", "OP_ACCOUNT"] {
             // SecretSpec's own runs of `op` would sign in by either.
             command.env_remove(name);

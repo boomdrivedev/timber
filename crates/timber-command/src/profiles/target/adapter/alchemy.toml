@@ -2,22 +2,94 @@
 # at the version's revision and read from its stack's output, which the
 # program records `timber` in (timber-meets-each-system-through-an-adapter).
 # The program's packages are installed from its own lockfile before the
-# deploy and before the read, which loads the program too. So a program needs
-# a `bun.lock`, committed beside it or at its workspace's root, and the host
-# needs `bun`.
+# deploy and before the read, which loads the program too, and Alchemy is
+# among them: each run is of the version that the lockfile fixes, by `bun x`.
+# So a program needs a `bun.lock`, committed beside it or at its workspace's
+# root, and the host needs `bun`, and no `alchemy`. `bun x` would take one
+# from the PATH, or from a folder above the version's own, where the program
+# has none, so a run before it refuses that.
+# `state` is where Alchemy's own store on a disk, `localState`, keeps a
+# stage. A deploy whose state is there is refused, since it runs in a
+# worktree that goes away. `.alchemy` alone says nothing: Alchemy writes its
+# log there, whatever store the program has.
 # In a terminal, Alchemy shows its plan and asks the person there; with
 # none, as in a job, the deploy is given `--yes`, since no one is there to
 # ask.
+# Its program is the repository's: `pass_env` here says what Alchemy may need of the
+# host's variables, and passes none. The installation names in its own `pass_env`
+# each that its program reads. No run sees the host's own
+# `ALCHEMY_*` or `CLOUDFLARE_*`.
 
 [adapters.alchemy]
 at_revision = true
 folder = "{{folder}}"
+state = ".alchemy/state/{{stack}}/{{stage}}"
 packages = "bun"
 credentials = "value"
-drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
+pass_env = [
+  # AWS as its own tools find it: a role, a profile or a key, and the region.
+  "AWS_ACCOUNT_ID",
+  "AWS_REGION",
+  "AWS_DEFAULT_REGION",
+  "AWS_ENDPOINT_URL",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_PROFILE",
+  "AWS_DEFAULT_PROFILE",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_ROLE_ARN",
+  "AWS_ROLE_SESSION_NAME",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+  "AWS_EC2_METADATA_DISABLED",
+  # The Docker that builds an image.
+  "DOCKER_HOST",
+  "DOCKER_CONFIG",
+  "DOCKER_CONTEXT",
+  # How a person's terminal is.
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  # Where bun keeps its files and finds packages.
+  "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR",
+  "BUN_CONFIG_REGISTRY",
+  "NPM_CONFIG_REGISTRY",
+  "npm_config_registry",
+  "XDG_CACHE_HOME",
+  # The person's own settings of bun.
+  "XDG_CONFIG_HOME",
+  # How NixOS starts a program that a package brings.
+  "NIX_LD",
+  "NIX_LD_LIBRARY_PATH",
+]
 env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }
 apply = [
   [
+    "bun",
+    "-e",
+    '''
+const { existsSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+
+for (let at = process.cwd(); ; at = dirname(at)) {
+  if (existsSync(join(at, "node_modules/.bin/alchemy"))) process.exit(0);
+  if (existsSync(join(at, ".git")) || at === dirname(at)) break;
+}
+console.error("alchemy: the program's lockfile holds no alchemy, and it is deployed with its own alone: run bun add alchemy in its folder, commit package.json and the lockfile, and publish a version of that commit");
+process.exit(2);
+''',
+  ],
+  [
+    "bun",
+    "x",
+    "--no-install",
+    "--bun",
     "alchemy",
     "deploy",
     "{{program}}",
@@ -37,6 +109,25 @@ program = { default = "alchemy.run.ts" }
 [adapters.alchemy.read]
 run = [
   [
+    "bun",
+    "-e",
+    '''
+const { existsSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+
+for (let at = process.cwd(); ; at = dirname(at)) {
+  if (existsSync(join(at, "node_modules/.bin/alchemy"))) process.exit(0);
+  if (existsSync(join(at, ".git")) || at === dirname(at)) break;
+}
+console.error("alchemy: the program's lockfile holds no alchemy, and it is deployed with its own alone: run bun add alchemy in its folder, commit package.json and the lockfile, and publish a version of that commit");
+process.exit(2);
+''',
+  ],
+  [
+    "bun",
+    "x",
+    "--no-install",
+    "--bun",
     "alchemy",
     "state",
     "read",

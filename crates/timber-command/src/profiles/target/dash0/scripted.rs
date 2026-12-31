@@ -188,6 +188,7 @@ impl Backend for Scripted {
     fn validate(
         &self,
         _credential: &CredentialName,
+        _pass_env: &[String],
         files: &[Vec<u8>],
     ) -> SeamResult<Vec<Document>> {
         self.ask(Asked::Validate(files.len()), None)?;

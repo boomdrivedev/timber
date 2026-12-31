@@ -192,6 +192,13 @@ impl Reading {
     pub fn moment(&self) -> &Path {
         &self.moment
     }
+
+    /// Writes that the store was read from its source now. A moment that cannot
+    /// be kept leaves the read from the source as it is; a later read answers
+    /// unreadable where none is kept.
+    pub(super) fn keep(&self) {
+        let _ = keep_moment(&self.moment, now());
+    }
 }
 
 /// The moment now, in seconds since the Unix epoch, by the library's
@@ -362,9 +369,7 @@ impl<'a> LiveDriveStore<'a> {
             kept,
         )?;
         if read == Read::Source {
-            // A moment that cannot be kept leaves the read from the source
-            // as it is; a later read answers unreadable where none is kept.
-            let _ = keep_moment(self.reading.moment(), now());
+            self.reading.keep();
         }
         Ok(read)
     }

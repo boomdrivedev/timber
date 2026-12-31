@@ -88,6 +88,11 @@ nothing there and ask for the thing.
 - **WHEN** the person used `op` in the same terminal a minute before, and agrees to a vault
 - **THEN** the runs start in another terminal than timber's, where 1Password asks for the fingerprint again
 
+#### Scenario: The runs of one place
+
+- **WHEN** the setup starts three programs, one after another, for one place
+- **THEN** all three have the same terminal, also where the end of the first closed each hold on it, and another place's have another
+
 #### Scenario: Refused on the page
 
 - **WHEN** the person refuses on Cloudflare's page
@@ -224,8 +229,8 @@ that hold it SHALL not be repeated.
 ### Requirement: A making program is handed no other provider's secret
 
 A run that makes a thing, and one that fetches its program, SHALL see no
-variable of the shell's that any definition of timber's drops, whichever
-definition's run it is.
+variable of the shell's beside the few that every run sees, those that its own
+definition names for it in `pass_env`, and those by which npm finds packages.
 
 #### Scenario: A token of 1Password's beside Cloudflare's program
 

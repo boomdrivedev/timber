@@ -25,5 +25,24 @@ if [ -n "$sluice" ]; then
   esac
 fi
 
+# Each setup's deploy needs what that setup gives. One that this shell lacks is left
+# out, and named here.
+set --
+lacks_setup() {
+  echo "not run: setups::$1, since this shell has no $2"
+}
+if ! command -v proto >/dev/null || [ -z "${PROTO_HOME:-}" ]; then
+  lacks_setup proto "proto with its folder in PROTO_HOME"
+  set -- "$@" --skip setups::proto
+fi
+if ! command -v nix >/dev/null; then
+  lacks_setup nix nix
+  set -- "$@" --skip setups::nix
+fi
+if [ -z "${DEVENV_PROFILE:-}" ]; then
+  lacks_setup devenv "profile of devenv's in DEVENV_PROFILE"
+  set -- "$@" --skip setups::devenv
+fi
+
 exec cargo test -p timber-command --features tools --test end_to_end -- \
-  --skip live:: ${waiting:+"$waiting"}
+  --skip live:: "$@" ${waiting:+"$waiting"}

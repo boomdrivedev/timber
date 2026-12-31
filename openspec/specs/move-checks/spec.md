@@ -1369,16 +1369,17 @@ no claim as counted by such a move.
 
 ### Requirement: A policy that the clone has not reached is refused as the clone's being behind
 
-Where this clone does not hold the policy revision that a move names, or its
-branch has not reached that revision, the check SHALL be refused naming the
+Where this clone does not hold the policy revision that a move names, or the
+landing that the check goes by, the branch's newest for an apply, has not
+reached that revision, the check SHALL be refused naming the
 revision, saying that the clone is behind, and giving the command that brings
 the branch up to date from the remote that it follows. It SHALL NOT say that
 the move names an older policy.
 
 #### Scenario: A branch behind the move's policy
 
-- **WHEN** a move names the policy at a commit that landed after the one that the clone's `main` is at
-- **THEN** an apply refuses the move naming that commit, and says that the clone is behind and how to bring `main` up to date
+- **WHEN** a move names the policy at the newest landing, and the clone's own `main` is at the landing before
+- **THEN** an apply reads the policy at the newest landing, and runs the version
 
 #### Scenario: A commit that the clone does not hold
 

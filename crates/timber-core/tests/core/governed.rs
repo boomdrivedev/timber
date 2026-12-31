@@ -492,8 +492,10 @@ fn a_bolts_status_and_policy_show_its_own_channel_and_preview() {
         at: AT,
     };
     let shown = serde_json::to_value(overview(&seams, &history, &ask)).unwrap();
-    let installations = &shown["installations"]["installations"];
+    let installations = &shown["installations"]["value"]["installations"];
     assert_eq!(installations.as_array().map(Vec::len), Some(1), "{shown}");
+    assert_eq!(installations[0]["installation"], "preview", "{shown}");
+    assert_eq!(installations[0]["channel"], "alpha/x", "{shown}");
     let words = shown.to_string();
     let mains = ["\"beta\"", "\"live\""];
     assert!(!mains.iter().any(|name| words.contains(name)), "{shown}");

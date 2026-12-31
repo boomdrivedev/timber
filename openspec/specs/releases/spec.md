@@ -13,21 +13,27 @@ follows each landing, and timber's GitHub release follows `beta`.
 ### Requirement: timber and its site are the components of timber's policy
 
 `.config/timber.toml` SHALL declare `timber`, prefix `v`, whose outputs
-`timber-<system>.tar.gz` `cli:dist-<system>` makes, and `site`, prefix
-`site-v`, whose output `timber-site.tar.gz` `site:release` makes, each packed as
+`timber-<system>.tar.gz` `cli:dist-<system>` makes and whose
+`timber-starts-wasm.tar.gz` `starts:dist-wasm` makes, and `site`, prefix
+`site-v`, whose `timber-site.tar.gz` `site:release` makes, each packed as
 `file`, each component's paths holding its tasks' inputs, and
 `breaking_always_bump_major = false`. `root:release` SHALL fail where a
 task is missing or reads outside its component's paths.
 
 #### Scenario: The tree as it lands
 
-- **WHEN** `root:release` reads `.config/timber.toml` and the tasks of `cli` and `site`
+- **WHEN** `root:release` reads `.config/timber.toml` and the tasks of `cli`, `starts` and `site`
 - **THEN** it passes: each output's task is a task of its project, each of its inputs is among its component's paths, and `[version]` gives `breaking_always_bump_major = false`
 
 #### Scenario: timber reads its own policy
 
 - **WHEN** the policy file profile's test `timbers_own_policy_reads` reads the tree's `.config/timber.toml`
-- **THEN** nothing of it is unreadable, and it declares `timber` with its three outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow] action`, since `timber.yml` names timber's action at `v1`
+- **THEN** nothing of it is unreadable, and it declares `timber` with its four outputs and their tasks, `site` with `timber-site.tar.gz` and `site:release`, the installations `github` of `timber` and `live` of `site`, `beta` and `stable` as given, and no `[workflow] action`, since `timber.yml` names timber's action at `v1`
+
+#### Scenario: A policy that leaves out the rule's module
+
+- **WHEN** `.config/timber.toml` names `timber-starts-wasm.tar.gz` in no list of `timber`'s outputs or of the GitHub release's files
+- **THEN** `root:release` fails, naming the component, the installation `github` and that output
 
 #### Scenario: A task that moon lacks
 
@@ -88,7 +94,7 @@ outside `/usr/lib` and `/System`.
 ### Requirement: Main's gate requires the archives, built on the pool
 
 `main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`.
-`main` alone SHALL require each `cli:dist-<system>` and `site:release`,
+`main` alone SHALL require each output's task,
 each on a system that only the pool `forge` has runners for, and `bolt/*`
 SHALL name the same systems. deneb's signer SHALL claim `macos-arm64`
 alone, so no archive is built on deneb. A bolt's gate departs from
@@ -121,7 +127,7 @@ alone, so no archive is built on deneb. A bolt's gate departs from
 
 ### Requirement: Main's gate leaves the pool's builds out until GitHub's jobs run
 
-Each `cli:dist-<system>` and `site:release` is off in `main`'s gate since
+Each output's task is off in `main`'s gate since
 28 December 2026: GitHub's jobs can't fetch moon's plugins at their old
 address. Until a Sluice that gives the new address runs in those jobs,
 `main` SHALL hold them as comments, `root:release` SHALL ask `main` for
@@ -187,7 +193,7 @@ in progress cancelled.
 
 `.config/timber.toml` SHALL declare the installation `github` of
 `timber`: it follows `beta`, GitHub Actions applies it, and its target
-is `github_release`, with the credential `TIMBER_RELEASES` and the three
+is `github_release`, with the credential `TIMBER_RELEASES` and the four
 archives as its assets. So each version that `beta` takes has its
 GitHub release: the tag of the landed commit, with the archives that
 main's gate built. `stable` SHALL stay as timber gives it.

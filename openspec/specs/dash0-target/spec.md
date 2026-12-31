@@ -32,15 +32,16 @@ run.
 
 ### Requirement: The table reads no other key
 
-Any key of the table but the four SHALL make desired, current, apply
-and report unreadable, naming the key and the four the table reads,
+Any key of the table but the four and `pass_env`, which lists variables of the
+host's that the CLI sees beside the few that every run sees, SHALL make desired, current, apply
+and report unreadable, naming the key and those that the table reads,
 with nothing run and the key's value in no words. No token, path or
 profile SHALL be read from the table (45, rule core.21).
 
 #### Scenario: A token in the table
 
 - **WHEN** the table names its four keys and `token = "auth_abc"`
-- **THEN** apply is unreadable naming `token` and the four keys, its words hold no `auth_abc`, and the CLI is not run
+- **THEN** apply is unreadable naming `token`, the four keys and `pass_env`, its words hold no `auth_abc`, and the CLI is not run
 
 ### Requirement: Every run of the CLI takes its settings as flags
 
@@ -57,8 +58,8 @@ subcommand, and the table's `--api-url` and `--dataset` after it
 
 ### Requirement: No run of the CLI reads the host's own settings
 
-Every variable whose name begins `DASH0_` SHALL be removed from each
-run's environment. Each run's `--config-dir` SHALL name an empty folder
+A run SHALL see no variable of the host's that begins `DASH0_`, but one that the
+table's `pass_env` names. Each run's `--config-dir` SHALL name an empty folder
 the operation made for it alone and removes when it ends, so no profile
 of the host's own `dash0` is read (record 0033, rule core.21).
 
@@ -222,8 +223,8 @@ installation's component and name, and names no apply in progress (89).
 
 ### Requirement: current is unread where the marker does not say
 
-current SHALL answer unread with the reason, never a digest, where
-there is no marker, naming the dataset; where it is deleted, naming
+current SHALL answer absent where Dash0 says that it holds no such marker,
+and unread with the reason, never a digest, where it is deleted, naming
 when Dash0 says it was; where it names an apply in progress, naming
 its index and the one before or none; and where it is of another form
 or names another repository, component or installation, saying what it
@@ -232,7 +233,7 @@ holds (119).
 #### Scenario: A dataset timber never applied to
 
 - **WHEN** Dash0 answers `dashboard "<marker>" not found` for the marker
-- **THEN** current is unread naming the dataset, and is no digest
+- **THEN** current is absent
 
 #### Scenario: An apply that did not finish
 

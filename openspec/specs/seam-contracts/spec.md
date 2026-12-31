@@ -940,6 +940,18 @@ never a digest and never converged (119).
 - **WHEN** a version is applied to an installation whose target holds a marker, and report is asked
 - **THEN** it answers the digest applied and when it converged
 
+### Requirement: A target says that nothing is live only where it knows
+
+current and report SHALL answer absent where what the target reads through
+says that nothing was put there yet. Any other failure of the read, such as a
+credential not taken or no network, SHALL be unreadable, never absent
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: Nothing live yet
+
+- **WHEN** current is asked of an installation of the fake target that was never applied
+- **THEN** the answer is absent, and an apply goes on
+
 ### Requirement: A target reads its own settings alone
 
 The installation a target is handed SHALL carry the target's own settings
@@ -2329,17 +2341,22 @@ With no remote bound, the repository itself is the source.
 
 ### Requirement: The landing answers the repository's default branch
 
-The landing SHALL answer the default branch as the remote names it, as git's copy
-of the remote does where the remote does not answer, and `main` where the remote
-names none. With no remote bound it SHALL be `main` where the repository holds
-that branch, and otherwise the one branch that it holds, never the one checked
-out. It SHALL be unreadable where neither the remote nor the copy answers, and
-where such a repository holds several (`the-policy-is-read-from-a-landed-revision`).
+The landing SHALL answer the default branch as the remote names it, `main` where
+it names none, and where it does not answer, the one that it named last, by
+timber's copy, else git's. With no remote bound it SHALL be the repository's
+`main`, else the one branch held, never the one checked out. It SHALL be
+unreadable where the remote and both copies say nothing, and where such a
+repository holds several (`the-policy-is-read-from-a-landed-revision`).
 
 #### Scenario: A repository with a bolt
 
 - **WHEN** the landing lands a revision on `main` and one on `bolt/x`, and the default branch is asked
 - **THEN** it answers `main`
+
+#### Scenario: A remote that went away
+
+- **WHEN** a bare clone, where git keeps no copy of the remote's branches, asked the default branch, and asks again with the remote away
+- **THEN** it answers the same branch, and an apply, a move and a promotion go on by the landing as last read
 
 #### Scenario: No remote and no main
 
@@ -2635,6 +2652,19 @@ of the one that it was bound in, and in the bound one again once none is given.
 
 - **WHEN** timber's `alchemy`, bound in a checkout, is given a worktree, applies, is given none, and applies
 - **THEN** the first deploy runs in the worktree and the second in the bound checkout
+
+### Requirement: A target is told that an apply starts and that it ended
+
+The core SHALL tell a target that an apply starts, with the version that it
+judged and the credentials it read, before it asks what runs, and SHALL end the
+apply with what the target answers where that stops it. It SHALL tell the target
+that the apply ended after every step that ends one, once the report is read
+where there is one. What a target made for the apply SHALL go away then.
+
+#### Scenario: An apply that stops
+
+- **WHEN** a target's apply answers unreadable
+- **THEN** the target is told that the apply ended, and the apply answers those words
 
 ### Requirement: A target says the place where it puts an installation
 

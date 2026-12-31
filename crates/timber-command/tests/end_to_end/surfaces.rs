@@ -139,6 +139,7 @@ impl Page {
             config: state.path().join("no bindings file"),
             home: None,
             data: None,
+            cloud: None,
         };
         let repository = RepositoryName {
             owner: "o".into(),

@@ -781,6 +781,7 @@ fn applying(
         judged.secrets,
         installation.clone(),
         judged.applied_by,
+        judged.withheld.as_ref(),
         Deploy {
             installation: InstallationId::of(&installation.channel, &installation.name),
             channel: installation.channel.name.clone(),
@@ -910,6 +911,16 @@ impl From<Stopped> for Unmade {
     }
 }
 
+/// The target of an apply that started, told that it ended when this is dropped,
+/// whichever step ends it.
+struct Started<'a>(&'a dyn Target);
+
+impl Drop for Started<'_> {
+    fn drop(&mut self) {
+        self.0.ended();
+    }
+}
+
 /// An answer that ends the apply at `step`.
 fn at(step: Step) -> impl Fn(SeamError) -> Stopped {
     move |not| Stopped { step, not }
@@ -1007,6 +1018,12 @@ fn converge(
         None => given,
     };
 
+    // The version is judged, so the target may take its own files up to read
+    // what runs. What it makes for that goes away with this apply.
+    let _started = Started(*target);
+    target
+        .starts(installation, verified, &given)
+        .map_err(at(Step::Apply))?;
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);
 

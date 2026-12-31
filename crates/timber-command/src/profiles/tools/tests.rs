@@ -2,6 +2,7 @@
 //! of one never taken, over stand-ins and a clock that only waits move.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::rc::Rc;
@@ -14,17 +15,22 @@ use timber_seams::{
     AppliedBy, Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
     DeployState, Digest, Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta,
     InstallationAddress, InstallationId, InstallationName, IntegrationName, IssueKey, Manifest,
-    Proof, RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
-    TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
+    Proof, RepositoryName, Revision, Seam, SeamError, SeamResult, Secret, Source, Step, Store,
+    Stores, TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
-use super::{run_address, run_gives_credential, Bound, Tellers, Within};
+use super::{run_address, run_gives_credential, Bound, Folder, Folders, Tellers, Within};
 use crate::credentials::file::stand_in::held;
 use crate::profiles::jira::Client;
 use crate::profiles::run::stand_in::{at_terminal, StandIn};
 use crate::profiles::run::{under_env, Ran};
 use crate::profiles::target::adapter::proof::proven;
+
+/// What follows the last words of a program that found no file or no package: neither
+/// an installed package nor a file that git ignores is in its folder.
+const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
+                      alone, so no installed package is there and no file that git ignores";
 
 /// A clock that runs only as it is waited on, or as a test moves it.
 #[derive(Clone, Default)]
@@ -68,6 +74,12 @@ pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>
     let bound = Bound {
         drive: "drv_home".into(),
         checkout: "/work/site".into(),
+        folders: Box::new(|revision, _| {
+            Ok(Folder {
+                at: Path::new("/work/trees").join(revision.as_str()),
+                made: None,
+            })
+        }),
         repository: Ok(RepositoryName {
             owner: "acme".into(),
             name: "site".into(),
@@ -112,8 +124,8 @@ pub(crate) fn slow<const N: usize>(
     (within, given)
 }
 
-/// `1.2.0` of `site`, holding one file, in `store`.
-fn version(store: &FakeStore) -> Verified {
+/// `1.2.0` of `site`, holding one file, made at `revision`, in `store`.
+fn version_at(store: &FakeStore, revision: Option<&str>) -> Verified {
     let meta = ArtifactMeta::new(
         Ecosystem::new(FILE),
         EcosystemName::new("site.tar.gz"),
@@ -131,13 +143,19 @@ fn version(store: &FakeStore) -> Verified {
         Version::new("1.2.0"),
         vec![Artifact { digest, meta }],
     )
-    .unwrap();
+    .unwrap()
+    .with(revision.map(Revision::new), None);
     Verified::new(
         store.put_artifact(&Manifest::Index(index)).unwrap().digest,
         Version::new("1.2.0"),
         "site-v1.2.0",
         Source::new(Seam::Store, "fake"),
     )
+}
+
+/// [`version_at`] the revision `r2`.
+fn version(store: &FakeStore) -> Verified {
+    version_at(store, Some("r2"))
 }
 
 /// The deploy of [`version`] to `site/production`, at an address.
@@ -162,6 +180,7 @@ pub(crate) fn tracker(tell: serde_json::Value) -> ToolTold {
         credential: None,
         definition: Some(tell),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![],
     }
 }
@@ -257,7 +276,8 @@ fn tries_of_one_state_not_taken_leave_the_next_its_own_minute() {
     let mut telling = tools
         .open(&tool, &deploy(&store), &|| Ok(Given::none()))
         .unwrap();
-    assert_eq!(telling.tell(&DeployState::Started), Err("503".into()));
+    let said = telling.tell(&DeployState::Started);
+    assert_eq!(said, Err("503".into()));
     assert_eq!(telling.tell(&DeployState::Succeeded), Ok(()));
     assert_eq!(program.calls().len(), 7);
     let limits: Vec<Option<u64>> = program
@@ -363,11 +383,11 @@ fn files_that_are_refused_are_read_again_within_their_minute() {
 #[test]
 fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
     let store = FakeStore::new();
-    let still = "503; it still shows the deploy as started";
+    let still = "; it still shows the deploy as started";
     for (takes, end, words) in [
         (1, DeployState::Succeeded, still),
         (1, failed(), still),
-        (0, DeployState::Succeeded, "503"),
+        (0, DeployState::Succeeded, ""),
     ] {
         let (tools, ..) = tellers(&store);
         let ran = Cell::new(0);
@@ -382,7 +402,7 @@ fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
         let none = || Ok(Given::none());
         let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
         assert_eq!(telling.tell(&DeployState::Started).is_ok(), takes == 1);
-        assert_eq!(telling.tell(&end), Err(words.into()));
+        assert_eq!(telling.tell(&end), Err(format!("503{words}")));
     }
 }
 
@@ -413,7 +433,8 @@ fn untold_words_hold_no_line_of_a_key_of_three_lines() {
                 "credential": "TRACKER_TOKEN",
             }));
             let mut telling = tools.open(&tool, &deploy(&store), &key).unwrap();
-            assert_eq!(telling.tell(&DeployState::Started), Err(shown.into()));
+            let said = telling.tell(&DeployState::Started);
+            assert_eq!(said, Err(shown.into()));
         }
     }
 }
@@ -421,7 +442,7 @@ fn untold_words_hold_no_line_of_a_key_of_three_lines() {
 // Requirement: A tool's program gets the deploy in variables
 
 #[test]
-fn program_is_run_as_written_in_the_checkout_with_no_terminal() {
+fn program_is_run_as_written_with_no_terminal() {
     let store = FakeStore::new();
     let (tools, ..) = tellers(&store);
     let program = StandIn::quiet("tracker");
@@ -432,8 +453,82 @@ fn program_is_run_as_written_in_the_checkout_with_no_terminal() {
     at_terminal(|| telling.tell(&DeployState::Started)).unwrap();
     let call = program.calls().remove(0);
     assert_eq!(call.args_text(), ["{{version}}", "two words", "$HOME"]);
-    assert_eq!(call.dir.as_deref(), Some(Path::new("/work/site")));
     assert!(!call.terminal && call.input.is_none());
+}
+
+// Requirement: A tool's program runs in the version's folder
+
+/// Never in the checkout, which can be at any commit; and one folder serves every
+/// state, `inactive` among them.
+#[test]
+fn program_runs_in_one_folder_of_the_versions_for_each_state() {
+    let store = FakeStore::new();
+    let (bound, ..) = bound(&store);
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let asked = made.clone();
+    let folders: Folders = Box::new(move |revision, named| {
+        asked
+            .borrow_mut()
+            .push((revision.to_string(), named.to_vec()));
+        Ok(Folder {
+            at: "/work/trees/r2".into(),
+            made: None,
+        })
+    });
+    let tools = Tellers::new(Bound { folders, ..bound });
+    let program = StandIn::quiet("tracker");
+    let tool = ToolTold {
+        pass_env: vec!["TRACKER_SITE".into()],
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
+    let none = || Ok(Given::none());
+    let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    for state in [
+        DeployState::Started,
+        DeployState::Succeeded,
+        inactive(Ok(vec![])),
+    ] {
+        telling.tell(&state).unwrap();
+    }
+    let ran: Vec<_> = program
+        .calls()
+        .into_iter()
+        .map(|c| c.dir.unwrap())
+        .collect();
+    assert_eq!(ran, [Path::new("/work/trees/r2"); 3]);
+    let named = vec!["TRACKER_SITE".to_string()];
+    assert_eq!(made.take(), [("r2".to_string(), named)]);
+}
+
+#[test]
+fn program_of_a_version_with_no_revision_or_no_folder_is_not_run() {
+    let store = FakeStore::new();
+    for revision in [None, Some("r2")] {
+        let (bound, ..) = bound(&store);
+        let not = SeamError::unreadable(&Source::new(Seam::Host, "git"), "the commit r2", None);
+        let folders: Folders = Box::new(move |_, _| Err(not.clone()));
+        let tools = Tellers::new(Bound { folders, ..bound });
+        let program = StandIn::quiet("tracker");
+        let tool = tracker(json!({ "program": ["tracker"] }));
+        let deploy = Deploy {
+            version: version_at(&store, revision),
+            ..deploy(&store)
+        };
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        let why = telling.tell(&DeployState::Started).unwrap_err();
+        let words = match revision {
+            None => "names no revision",
+            Some(_) => "the commit r2",
+        };
+        assert!(
+            why.contains("the version's folder was not made") && why.contains(words),
+            "{why}"
+        );
+        assert!(
+            program.calls().is_empty(),
+            "it ran in no folder of the version's"
+        );
+    }
 }
 
 #[test]
@@ -475,7 +570,7 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
     }
     assert_eq!(calls[0].var("TIMBER_WHY"), None);
     assert_eq!(calls[0].var("TIMBER_HOME"), None);
-    assert!(calls[0].var("PATH").is_some(), "the host's others are gone");
+    assert!(calls[0].var("PATH").is_some(), "it cannot find a program");
     assert_eq!(calls[1].var("TIMBER_STATE"), Some(OsStr::new("failed")));
     assert_eq!(
         calls[1].var("TIMBER_WHY"),
@@ -483,6 +578,65 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
             "the target's apply ended with exit code 3 (site/production)"
         ))
     );
+}
+
+#[test]
+fn program_sees_of_the_hosts_the_few_and_what_its_integration_names() {
+    let store = FakeStore::new();
+    let (tools, ..) = tellers(&store);
+    let program = StandIn::quiet("tracker");
+    let tool = ToolTold {
+        pass_env: vec!["TRACKER_SITE".into()],
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
+    let host = [("TRACKER_SITE", "acme"), ("TRACKER_OTHER", "theirs")];
+    under_env(&host, || {
+        let deploy = deploy(&store);
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        telling.tell(&DeployState::Started).unwrap();
+    });
+    let call = program.calls().remove(0);
+    assert!(call.var("PATH").is_some() && call.var("HOME").is_some());
+    assert_eq!(call.var("TRACKER_SITE"), Some(OsStr::new("acme")));
+    assert_eq!(call.var("TRACKER_OTHER"), None);
+}
+
+/// The version's own files are the bolt's, so neither its program nor the git that
+/// writes them sees a credential that the policy names for something else.
+#[test]
+fn program_of_a_bolts_version_sees_no_credential_that_its_integration_names() {
+    let store = FakeStore::new();
+    let (bound, ..) = bound(&store);
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let asked = made.clone();
+    let folders: Folders = Box::new(move |_, named| {
+        asked.borrow_mut().push(named.to_vec());
+        Ok(Folder {
+            at: "/work/trees/r2".into(),
+            made: None,
+        })
+    });
+    let tools = Tellers::new(Bound { folders, ..bound });
+    let program = StandIn::quiet("tracker");
+    let names = ["TRACKER_SITE", "FLAKE_RELEASES"];
+    let tool = ToolTold {
+        pass_env: names.map(String::from).to_vec(),
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
+    let others = BTreeSet::from([CredentialName::of("FLAKE_RELEASES").unwrap()]);
+    let bolts = Given::none().for_a_bolts_version(others);
+    for (given, sees) in [(Given::none(), [true, true]), (bolts, [true, false])] {
+        under_env(&names.map(|name| (name, "the host's")), || {
+            let deploy = deploy(&store);
+            let mut telling = tools.open(&tool, &deploy, &|| Ok(given.clone())).unwrap();
+            telling.tell(&DeployState::Started).unwrap();
+        });
+        let call = program.calls().pop().unwrap();
+        assert_eq!(names.map(|name| call.var(name).is_some()), sees);
+        let passed = made.take().pop().unwrap();
+        let passed = names.map(|name| passed.iter().any(|it| it == name));
+        assert_eq!(passed, sees, "git's");
+    }
 }
 
 #[test]
@@ -584,21 +738,63 @@ fn program_that_fails_answers_its_last_words_without_its_key() {
             "credential": "TRACKER_TOKEN",
         }));
         let mut telling = tools.open(&tool, &deploy(&store), &|| Ok(key())).unwrap();
-        assert_eq!(telling.tell(&DeployState::Started), Err(words.into()));
+        let said = telling.tell(&DeployState::Started);
+        assert_eq!(said, Err(words.into()));
     }
 }
 
+/// A runtime says in a line before its last one what it did not find. What a service
+/// answered has nothing to do with the folder, nor has a program that no `PATH` has.
+#[test]
+fn program_that_finds_no_file_is_answered_with_what_its_folder_holds() {
+    let node = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'left-pad'\n\nNode.js v24\n";
+    for (stdout, stderr, last, says) in [
+        ("", node, "Node.js v24", true),
+        (
+            "",
+            "cat: .env: No such file or directory\n",
+            "cat: .env: No such file or directory",
+            true,
+        ),
+        ("ENOENT: .env\n", "", "ENOENT: .env", true),
+        ("ENOENT: .env\n", "503\n", "503", false),
+        ("", "404 Not Found\n", "404 Not Found", false),
+        (
+            "",
+            "env: bun: No such file or directory\n",
+            "env: bun: No such file or directory",
+            false,
+        ),
+    ] {
+        let store = FakeStore::new();
+        let (tools, ..) = tellers(&store);
+        let _program = StandIn::new("tracker", move |_| Ok(Ran::exited(1, stdout, stderr)));
+        let tool = tracker(json!({ "program": ["tracker"] }));
+        let none = || Ok(Given::none());
+        let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+        let folder = if says { FOLDER } else { "" };
+        let said = telling.tell(&DeployState::Started);
+        assert_eq!(said, Err(format!("{last}{folder}")));
+    }
+}
+
+/// A script that git ignores is not in the version's folder, and a program that no
+/// `PATH` has is missing from no folder.
 #[test]
 fn program_that_is_not_there_answers_so() {
-    let store = FakeStore::new();
-    let (tools, ..) = tellers(&store);
-    let _missing = StandIn::missing("tracker");
-    let tool = tracker(json!({ "program": ["tracker"] }));
-    let mut telling = tools
-        .open(&tool, &deploy(&store), &|| Ok(Given::none()))
-        .unwrap();
-    let why = telling.tell(&DeployState::Started).unwrap_err();
-    assert!(why.starts_with("tracker: No such file"), "{why}");
+    for (program, says) in [("tracker", false), ("./tracker", true)] {
+        let store = FakeStore::new();
+        let (tools, ..) = tellers(&store);
+        let _missing = StandIn::missing(program);
+        let tool = tracker(json!({ "program": [program] }));
+        let mut telling = tools
+            .open(&tool, &deploy(&store), &|| Ok(Given::none()))
+            .unwrap();
+        let why = telling.tell(&DeployState::Started).unwrap_err();
+        let start = format!("{program}: No such file");
+        assert!(why.starts_with(&start), "{why}");
+        assert_eq!(why.contains("git ignores"), says, "{why}");
+    }
 }
 
 #[test]
@@ -851,20 +1047,21 @@ fn program_inactive_names_the_version_before_and_nothing_of_the_new_one() {
     assert!(lines.borrow().is_empty(), "{lines:?}");
 }
 
-/// A store whose reads would take longer than the minute is not asked.
+/// A store whose later reads would take longer than the minute is not asked again.
 #[test]
 fn program_inactive_reads_no_file() {
     let store = FakeStore::new();
     let (bound, clock, _) = bound(&store);
-    let (stores, given) = slow(&store, &clock, [70]);
+    let (stores, given) = slow(&store, &clock, [0, 70]);
     let tools = Tellers::new(Bound { stores, ..bound });
     let program = StandIn::quiet("tracker");
     let tool = tracker(json!({ "program": ["tracker"] }));
     let none = || Ok(Given::none());
     let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    telling.tell(&DeployState::Succeeded).unwrap();
     telling.tell(&inactive(Ok(vec![]))).unwrap();
-    assert!(given.take().is_empty(), "a file was read");
-    assert_eq!(program.calls()[0].var("TIMBER_ISSUES"), None);
+    assert_eq!(given.take().len(), 1, "a file was read");
+    assert_eq!(program.calls()[1].var("TIMBER_ISSUES"), None);
 }
 
 /// Said once, though the program is run again.

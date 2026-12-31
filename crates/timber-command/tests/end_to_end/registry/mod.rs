@@ -610,19 +610,41 @@ pub struct Proxy {
     passed: Arc<Mutex<Vec<Passed>>>,
 }
 
+/// One request that came to a [`Proxy`].
+pub struct Asked {
+    pub method: String,
+    pub path: String,
+    pub authorization: Option<String>,
+    pub body: Vec<u8>,
+}
+
+/// What a proxy answers itself: the status, one header's line and the body, and
+/// none for a request that it passes.
+type Answers = dyn Fn(&Asked) -> Option<(u16, String, String)> + Send + Sync;
+
 impl Proxy {
     pub fn before(server: &Server) -> Proxy {
+        Proxy::answering(server, |_, _| None)
+    }
+
+    /// The proxy that answers each request itself which `answers`, given its own
+    /// port, does, and passes every other.
+    pub fn answering(
+        server: &Server,
+        answers: impl Fn(u16, &Asked) -> Option<(u16, String, String)> + Send + Sync + 'static,
+    ) -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let passed = Arc::new(Mutex::new(Vec::new()));
         let upstream = server.port;
         let kept = passed.clone();
+        let answers: Arc<Answers> = Arc::new(move |asked| answers(port, asked));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(stream) = stream else { return };
-                let kept = kept.clone();
+                let (kept, answers) = (kept.clone(), answers.clone());
                 std::thread::spawn(move || {
-                    let _ = pass(stream, upstream, &kept);
+                    let _ = pass(stream, upstream, &kept, &*answers);
                 });
             }
         });
@@ -648,11 +670,17 @@ impl Proxy {
     }
 }
 
-fn pass(client: TcpStream, upstream: u16, passed: &Mutex<Vec<Passed>>) -> std::io::Result<()> {
+fn pass(
+    client: TcpStream,
+    upstream: u16,
+    passed: &Mutex<Vec<Passed>>,
+    answers: &Answers,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(client.try_clone()?);
     let mut head = Vec::new();
     let mut length = 0usize;
     let mut first = String::new();
+    let mut authorization = None;
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -668,6 +696,9 @@ fn pass(client: TcpStream, upstream: u16, passed: &Mutex<Vec<Passed>>) -> std::i
         if let Some(value) = lower.strip_prefix("content-length:") {
             length = value.trim().parse().unwrap_or(0);
         }
+        if lower.starts_with("authorization:") {
+            authorization = line.split_once(':').map(|(_, v)| v.trim().to_string());
+        }
         if lower.starts_with("connection:") {
             continue;
         }
@@ -677,23 +708,36 @@ fn pass(client: TcpStream, upstream: u16, passed: &Mutex<Vec<Passed>>) -> std::i
     let mut body = vec![0; length];
     reader.read_exact(&mut body)?;
     let mut parts = first.split_whitespace();
-    let (method, path) = (
-        parts.next().unwrap_or_default().to_string(),
-        parts.next().unwrap_or_default().to_string(),
-    );
-    let mut server = TcpStream::connect(("127.0.0.1", upstream))?;
-    server.write_all(&head)?;
-    server.write_all(&body)?;
-    let mut answer = Vec::new();
-    server.read_to_end(&mut answer)?;
+    let asked = Asked {
+        method: parts.next().unwrap_or_default().to_string(),
+        path: parts.next().unwrap_or_default().to_string(),
+        authorization,
+        body,
+    };
+    let answer = match answers(&asked) {
+        Some((status, header, body)) => format!(
+            "HTTP/1.1 {status} Answered\r\n{header}\r\ncontent-length: {}\r\n\
+             connection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .into_bytes(),
+        None => {
+            let mut server = TcpStream::connect(("127.0.0.1", upstream))?;
+            server.write_all(&head)?;
+            server.write_all(&asked.body)?;
+            let mut answer = Vec::new();
+            server.read_to_end(&mut answer)?;
+            answer
+        }
+    };
     let status = String::from_utf8_lossy(&answer[..answer.len().min(16)])
         .split_whitespace()
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     passed.lock().unwrap().push(Passed {
-        method,
-        path,
+        method: asked.method,
+        path: asked.path,
         status,
     });
     let mut client = client;

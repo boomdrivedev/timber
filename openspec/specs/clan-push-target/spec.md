@@ -14,16 +14,16 @@ current and report read (42, 45, 119, I3, rule core.73).
 
 The profile's table SHALL hold `machine`, the machine's name in the
 fleet, and `closure`, the name of the component's output that names the
-machine's closure (C.10). Both SHALL be required strings. Any other key
-SHALL make desired, current, apply and report unreadable, naming the key
-and the two the table reads. No credential, host address or key path
-SHALL be read from the table: the machine is reached as the fleet
-reaches it (45).
+machine's closure (C.10). Both SHALL be required strings. Any other
+key but `pass_env` SHALL make desired, current, apply and report
+unreadable, naming the key and those that the table reads. No credential,
+host address or key path SHALL be read from the table: the machine is
+reached as the fleet reaches it (45).
 
 #### Scenario: A host address in the table
 
 - **WHEN** the table names `machine`, `closure` and `host = "root@192.168.1.172"`
-- **THEN** apply is unreadable naming `host`, `machine` and `closure`, and nothing runs
+- **THEN** apply is unreadable naming `host`, `machine`, `closure` and `pass_env`, and nothing runs
 
 #### Scenario: No closure named
 
@@ -143,6 +143,18 @@ read, write and pass no key, and it SHALL keep nothing of the session
 
 - **WHEN** ssh to the machine is refused for want of a key
 - **THEN** apply, current and report answer unreadable with ssh's words verbatim, and timber asks no one for a key
+
+### Requirement: A version sees what the installation names alone
+
+Whichever branch wrote the version, a run of clan, Nix or SSH SHALL see, beside
+the few that every run sees, only the variables that the table's `pass_env` names, so
+`SSH_AUTH_SOCK` and `NIX_CONFIG` only where it names them. An apply that held some
+back SHALL say so, as for each adapter.
+
+#### Scenario: A version on a machine
+
+- **WHEN** a version of `main` or of a bolt is applied, `SSH_AUTH_SOCK` is set, and the table names no `pass_env`
+- **THEN** no run of the apply sees it, and timber says that it held it back
 
 ### Requirement: Apply leaves a marker of what it applied
 

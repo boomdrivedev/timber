@@ -1,10 +1,9 @@
 //! timber's own policy, as the tree holds it and this profile reads it,
 //! governing a landing that makes a version of each of its two
-//! components: `timber`, its two Linux archives and its macOS one, and
-//! `site`, its site's archive. Each version is followed to `beta` under
+//! components: `timber`, its two Linux archives, its macOS one and its rule of
+//! when as WebAssembly, and `site`, its site's archive. Each version is followed to `beta` under
 //! the policy's `[acceptance]`, which requires the pool's verdict of all
-//! four tasks,
-//! and is asked its own tasks' verdicts alone
+//! five tasks, and is asked its own tasks' verdicts alone
 //! (the-policy-names-the-artifacts-each-claim-is-asked-of,
 //! each-check-of-a-move-works-out-the-acceptance). Every seam but the
 //! policy is a fake.
@@ -17,7 +16,7 @@ use super::*;
 
 /// Each output of timber's policy with the task `[build.outputs]` names
 /// for it, by component.
-const OUTPUTS: [(&str, &str, &str); 4] = [
+const OUTPUTS: [(&str, &str, &str); 5] = [
     (
         "timber",
         "timber-x86_64-linux.tar.gz",
@@ -33,6 +32,7 @@ const OUTPUTS: [(&str, &str, &str); 4] = [
         "timber-aarch64-darwin.tar.gz",
         "cli:dist-aarch64-darwin",
     ),
+    ("timber", "timber-starts-wasm.tar.gz", "starts:dist-wasm"),
     ("site", "timber-site.tar.gz", "site:release"),
 ];
 

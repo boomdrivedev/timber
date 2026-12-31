@@ -1,0 +1,54 @@
+[
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}},
+        {"name":"v1.ApplyStarted","args":{"id":"019b3e2a-0000-7000-8000-000000000001","repository":"acme/app","component":"app","installation":"staging","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:15:00Z","at":"2026-12-07T10:00:00Z","by":"cloud","replaces":null,"asked":null}},
+        {"name":"v1.ApplyJobStarted","args":{"repository":"acme/app","component":"app","installation":"staging","start":"019b3e2a-0000-7000-8000-000000000001","at":"2026-12-07T10:01:00Z","run":"019b3e2b-0000-7000-8000-000000000001"}},
+        {"name":"v1.ApplyFinished","args":{"repository":"acme/app","component":"app","installation":"staging","start":"019b3e2a-0000-7000-8000-000000000001","at":"2026-12-07T10:01:00Z","run":"019b3e2b-0000-7000-8000-000000000001","answer":{"type":"refused","source":{"seam":"target","profile":"cloudflare_workers"},"words":"the target's own words"}}},
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"kind":"timber/apply"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:10:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": {"index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:25:00Z","replaces":null,"asked":null},
+        "nothing": null,
+        "stopped": null,
+        "newest": {"id":"019b3e2a-0000-7000-8000-000000000001","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:15:00Z","state":"ended","run":null,"end":{"type":"refused","words":"the target's own words"},"lapses":null},
+        "counts": [false,false,true,true,true,false],
+        "left_out": []
+      }
+    }
+  },
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}},
+        {"name":"v1.ApplyStarted","args":{"id":"019b3e2a-0000-7000-8000-000000000001","repository":"acme/app","component":"app","installation":"staging","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:15:00Z","at":"2026-12-07T10:00:00Z","by":"cloud","replaces":null,"asked":null}},
+        {"name":"v1.ApplyJobStarted","args":{"repository":"acme/app","component":"app","installation":"staging","start":"019b3e2a-0000-7000-8000-000000000001","at":"2026-12-07T10:01:00Z","run":"019b3e2b-0000-7000-8000-000000000001"}},
+        {"name":"v1.ApplyFinished","args":{"repository":"acme/app","component":"app","installation":"staging","start":"019b3e2a-0000-7000-8000-000000000001","at":"2026-12-07T10:01:00Z","run":"019b3e2b-0000-7000-8000-000000000001","answer":{"type":"refused","source":{"seam":"target","profile":"cloudflare_workers"},"words":"the target's own words"}}},
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[],"policy":"auto"},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:10:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": {"index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:25:00Z","replaces":null,"asked":null},
+        "nothing": null,
+        "stopped": null,
+        "newest": {"id":"019b3e2a-0000-7000-8000-000000000001","channel":"beta","index":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","try":1,"wait_until":"2026-12-07T10:15:00Z","state":"ended","run":null,"end":{"type":"refused","words":"the target's own words"},"lapses":null},
+        "counts": [false,false,true,true,true,false],
+        "left_out": []
+      }
+    }
+  }
+]

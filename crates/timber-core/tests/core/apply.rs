@@ -3670,6 +3670,7 @@ fn tool(name: &str) -> ToolTold {
         credential: None,
         definition: Some(json!({ "program": [name] })),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![InstallationId {
             component: Some(ComponentName::new("lib")),
             name: cache(),
@@ -5951,11 +5952,15 @@ fn bolt() -> Bolt {
 
 /// [`bolt`], where the bolt is `bolt/<name>` and its channel `alpha/<name>`.
 fn bolt_of(name: &str) -> Bolt {
+    bolt_over(applying(), name)
+}
+
+/// [`bolt_of`], `it` in place of [`applying`].
+fn bolt_over(mut it: Applying, name: &str) -> Bolt {
     let (own, version) = (
         format!("alpha/{name}"),
         BOLTS.replace(".x.", &format!(".{name}.")),
     );
-    let mut it = applying();
     let others = it.world.fakes.target(&TargetProfile::new("others"));
     let (world, bolt) = (&it.world, Branch::new(format!("bolt/{name}")));
     let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
@@ -5992,12 +5997,15 @@ fn bolt_of(name: &str) -> Bolt {
     policy.names_secrets_at(&head, store("others"));
 
     let host = SignerId::new(crate::world::HOST);
+    // The bolt's own run publishes, so its identity is the one at hand.
+    world.fakes.signer.hold(&host);
     world.fakes.signer.in_run(&host, Some(&bolt));
     let published = world.publish_one(&timber_core::Ask {
         branch: bolt.clone(),
         revision: head.clone(),
         ..world.ask_for("lib")
     });
+    world.fakes.signer.hold(&SignerId::new(GATE));
     let index = index_of(&published.unwrap(), &version);
     crate::world::tested_by(world, &index, GATE);
     crate::world::rebuilt_by(world, &index, REBUILD, true);
@@ -6118,6 +6126,26 @@ fn a_bolts_programs_are_told_to_see_no_credential_that_the_policy_names() {
 
     applied_over(world, &world.fakes.seams(), &ask()).unwrap();
     assert_eq!(bolt.it.target.withheld(), None);
+}
+
+/// The program that tells of the preview's deploy is the bolt's too.
+#[test]
+fn a_bolts_tell_is_told_to_see_no_credential_that_the_policy_names() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let tracker = ToolTold {
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new("lib")),
+            name: preview(),
+        }],
+        ..tool("tracker")
+    };
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    keyed(world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert!(bolt.applied(preview()).unwrap().applied);
+    assert_eq!(told(world), ["started", "succeeded"]);
+    let names = std::collections::BTreeSet::from([CredentialName::of("CACHIX").unwrap()]);
+    assert_eq!(world.fakes.tools.withheld("tracker"), Some(names));
 }
 
 // Requirement: A CI job puts out no bolt's preview
@@ -6396,9 +6424,8 @@ fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides(
 /// (the-policy-is-read-from-a-landed-revision).
 #[test]
 fn a_bolts_preview_takes_its_output_names_from_the_bolts_judging_revision() {
-    let bolt = bolt();
+    let bolt = bolt_over(naming_outputs(), "x");
     let world = &bolt.it.world;
-    bolt.it.target.names_outputs("files", true);
     let judging = Revision::new(JUDGING);
     let landing = &world.fakes.landing;
     landing.land_judged(&bolt.ask.branch, &bolt.head, &judging);

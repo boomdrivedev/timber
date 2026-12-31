@@ -58,6 +58,7 @@ fn jira() -> ToolTold {
         credential: CredentialName::of("JIRA_DEPLOYS").ok(),
         definition: None,
         settings: [("site".to_string(), format!("https://{SITE}"))].into(),
+        pass_env: Vec::new(),
         installations: vec![],
     }
 }

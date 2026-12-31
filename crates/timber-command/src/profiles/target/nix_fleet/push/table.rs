@@ -1,7 +1,8 @@
 //! The installation's `clan` table, read at every operation of the
 //! target: `machine`, the machine's name in the fleet's inventory, and
 //! `closure`, the component's output whose file names the machine's
-//! closure, both required strings, and no other key. The machine is
+//! closure, both required strings; `pass_env`, the host's variables that the
+//! runs see beside those that clan needs; and no other key. The machine is
 //! reached as the fleet reaches it, so no host, user, key or credential
 //! is read from the table (timber-keeps-no-credential).
 
@@ -9,8 +10,10 @@ use std::fmt;
 
 use serde_json::Value;
 use timber_seams::{Installation, OutputName, SeamError, SeamResult, Source};
+use timber_verify::policy::PASS_ENV;
 
 use super::PROFILE;
+use crate::profiles::target::adapter::table::named_in;
 
 /// The key naming the machine.
 pub(super) const MACHINE: &str = "machine";
@@ -18,12 +21,13 @@ pub(super) const MACHINE: &str = "machine";
 /// The key naming the closure's output.
 pub(super) const CLOSURE: &str = "closure";
 
-/// What an installation's table names: the machine and the closure's
-/// output.
+/// What an installation's table names: the machine, the closure's output, and
+/// the host's variables that its runs see.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Table {
     pub machine: String,
     pub closure: OutputName,
+    pub pass_env: Vec<String>,
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -64,11 +68,12 @@ impl Table {
                 )),
             ));
         };
-        if let Some(key) = settings.keys().find(|k| *k != MACHINE && *k != CLOSURE) {
+        let known = [MACHINE, CLOSURE, PASS_ENV];
+        if let Some(key) = settings.keys().find(|k| !known.contains(&k.as_str())) {
             return Err(wanting(
                 key,
                 format!(
-                    "the {PROFILE} target reads {MACHINE} and {CLOSURE} and no setting {key}; \
+                    "the {PROFILE} target reads {MACHINE}, {CLOSURE} and {PASS_ENV} and no setting {key}; \
                      clan reaches the machine as the fleet's own inventory names it, with this \
                      host's own ssh"
                 ),
@@ -93,9 +98,11 @@ impl Table {
                 ),
             ));
         }
+        let pass_env = settings.get(PASS_ENV).map_or(Ok(Vec::new()), named_in);
         Ok(Table {
             machine,
             closure: OutputName::new(closure),
+            pass_env: pass_env.map_err(|why| wanting(PASS_ENV, format!("the table {why}")))?,
         })
     }
 }

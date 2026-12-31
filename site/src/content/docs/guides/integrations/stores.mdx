@@ -238,9 +238,11 @@ publish makes the layout, the given one with its parents, the first time
 it asks the store anything, where the path is missing or an empty
 directory, and writes into it thereafter, so a publish refused before it
 asks the store makes none;
-verify and status never make or write one, and answer a layout that is
-not there unreadable naming its path; nothing makes a registry's
-repository.
+verify, status and apply never make one. They read a layout that nobody has
+made as one that holds nothing, so your first look, before you publish, is no
+error. A layout that is there and cannot be read stays an error, and so
+does one that is gone though a version was published to it. `timber rebuild`
+needs the layout to be there. Nothing makes a registry's repository.
 
 ## The names in a registry
 
@@ -319,6 +321,18 @@ cloud's address. A command speaks to a serving process of its own user
 alone. Where a `host.toml` cannot be read, and no other
 names the drive, the command is unreadable naming that file, and nothing is
 pushed.
+
+What reads an account's drive there, promote, follow, apply, verify, status
+and qualify, reads each version in the registry that its record names, and
+signs in the same way at the host of the registry that the cloud marks as its
+own for the drive. So a computer that published a version reads it back with
+nothing set up beside its attachment. The cloud is asked which registry that
+is only once a registry names the cloud's token service. Every other registry
+is read with the host's Docker configuration, or with no login, and gets no
+statement. While the cloud is away, a version in an outside registry is still
+read, and one in the cloud's own is unreadable, saying that the cloud could
+not be asked. Where a registry asks for a sign-in and no login is held for
+it, the refusal says so and names the login that would be used.
 
 A host's push writes to the cloud's own registry alone. Where the account
 names another one, each form of push is refused naming it, before it is

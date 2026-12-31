@@ -2,9 +2,12 @@
 //! what holds, and the events with what the rule answers after them. Each row
 //! also holds which starts, begins, ends, lapses and asks count: all of them
 //! but the `void` ones.
+//!
+//! Each case stands as a file of `tests/cases` too, which bun replays against
+//! the WebAssembly module (`files.rs`).
 
 use serde_json::{json, Value};
-use timber_starts::{Event, Why};
+use timber_starts::Why;
 use timber_verify::events;
 
 use crate::given::*;
@@ -28,7 +31,24 @@ fn example(name: &'static str) -> Given {
 
 macro_rules! cases {
     ($($name:ident => [$($case:expr),+ $(,)?];)+) => {
-        $(#[test] fn $name() { $(let _ = $case;)+ })+
+        /// What each case asks of the rule and what it answers, by its name.
+        mod asked {
+            use super::*;
+            $(pub fn $name() -> Vec<Asked> {
+                let mut asked = Vec::new();
+                $(asked.extend($case.asked());)+
+                asked
+            })+
+        }
+
+        /// Every case by its name, with what its file holds.
+        pub fn all() -> Vec<(&'static str, Vec<Asked>)> {
+            vec![$((stringify!($name), asked::$name())),+]
+        }
+
+        $(#[test] fn $name() {
+            crate::files::hold(stringify!($name), &asked::$name());
+        })+
     };
 }
 
@@ -55,6 +75,53 @@ cases! {
         given([staging(), moves("beta", "A"), policy_of_a_bolt(&[("production", "beta")])])
             .of("production", "beta")
             .at("10:00", nothing(Why::NotDeclared)),
+    ];
+
+    // An event that the rule does not know, as the module takes it.
+
+    an_unknown_event_stops_the_rule_just_before_it => [
+        given([staging(), moves("beta", "A"), unknown(), moves("beta", "B")])
+            .stops("10:00", 2, "v2.ApplyHeld"),
+        given([
+            staging(),
+            moves("beta", "A"),
+            start(1, "A", 1, "10:00", "10:15"),
+            unknown().skippable(false),
+        ])
+        .stops("10:05", 3, "v2.ApplyHeld"),
+    ];
+
+    an_unknown_event_that_is_marked_skippable_is_left_out => [
+        given([staging(), unknown().skippable(true), moves("beta", "A")])
+            .leaves_out("10:00", 1, "v2.ApplyHeld", starts("A", 1, "10:15")),
+    ];
+
+    an_event_that_lacks_a_field_stops_the_rule_whatever_its_mark => [
+        given([staging(), no_fact("v1.Promoted", json!({ "repository": "acme/app" }))])
+            .stops("10:00", 1, "v1.Promoted"),
+        given([
+            staging(),
+            no_fact("v1.Promoted", json!({ "repository": "acme/app" })).skippable(true),
+        ])
+        .stops("10:00", 1, "v1.Promoted"),
+    ];
+
+    what_does_not_read_is_an_answer => [
+        unreadable("", "EOF while parsing"),
+        unreadable("[]", "invalid length 0"),
+        unreadable("{}", "missing field `subject`"),
+        unreadable(
+            r#"{"subject":{"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},"events":[],"taken":{},"now":"yesterday"}"#,
+            "now",
+        ),
+        unreadable(
+            r#"{"subject":{"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},"events":[],"taken":{"run-1":"yesterday"},"now":"2026-12-07T10:00:00Z"}"#,
+            "run-1",
+        ),
+        unreadable(
+            r#"{"subject":{"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},"events":[],"taken":{},"now":"2026-12-07T10:00:00Z","clock":"mine"}"#,
+            "unknown field `clock`",
+        ),
     ];
 
     // An installation wants a start of its channel's version.
@@ -616,7 +683,10 @@ fn an_event_that_the_rule_cannot_read_is_refused_by_its_name() {
         ("v2.ApplyStarted", json!({})),
         ("v1.Promoted", json!({ "repository": "acme/app" })),
     ] {
-        assert_eq!(Event::read(name, &args).unwrap_err().name, name);
+        assert_eq!(
+            timber_starts::Event::read(name, &args).unwrap_err().name,
+            name
+        );
     }
 }
 

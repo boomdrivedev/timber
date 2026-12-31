@@ -2,7 +2,7 @@
 //! the host's and the repository's
 //! (timber-meets-each-system-through-an-adapter): a table of TOML naming
 //! the settings its installations give, how their credentials reach its
-//! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs must not read, the
+//! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs need, the
 //! variables it sets, the runs of its apply, in order, and its read of
 //! what runs. A setting is a string, where its `type` names none, a
 //! boolean, an output of the component or a list of its outputs. Every
@@ -16,7 +16,7 @@
 //! ```toml
 //! [adapters.fly]
 //! credentials = "value"
-//! drop = ["FLY_*"]
+//! pass_env = ["FLY_REGION"]
 //! apply = [["flyctl", "deploy", "--app", "{{app}}", "--image-label", "{{version}}"]]
 //!
 //! [adapters.fly.settings]
@@ -38,6 +38,11 @@
 //! program its runs run, from the program's own lockfile, before any run of
 //! its apply or its read ([`super::packages`]).
 //!
+//! One whose runs are made in a worktree at the version's revision may name
+//! `state`, the folder in which its program can keep state of its own, which a
+//! worktree would lose: a deploy whose state is in such a folder is refused, and a
+//! worktree in which one left some stays ([`super::Adapter`]).
+//!
 //! A definition may name `code`, a code of timber's own that reads its
 //! system where one run does not say enough ([`super::code`]). It then
 //! names, under `runs`, each run that code asks for by its role, and no
@@ -58,9 +63,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 use timber_verify::policy::{
-    no_variable_of_a_credential, DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
-    DEFINITION_MAKING_KEYS as MAKING_KEYS, DEFINITION_READ_KEYS as READ_KEYS,
-    DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
+    no_variable_of_a_credential, pass_env, DEFINITION_ASKING_KEYS as ASKING_KEYS,
+    DEFINITION_KEYS as KEYS, DEFINITION_MAKING_KEYS as MAKING_KEYS,
+    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, PASS_ENV,
+    PASS_ENV_IN_PLACE_OF_DROP, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
@@ -305,6 +311,9 @@ pub struct Definition {
     pub origin: String,
     pub at_revision: bool,
     pub folder: Option<String>,
+    /// The folder, inside the one that its runs run in, where its program keeps
+    /// the state of what it deployed, where it keeps that on a disk.
+    pub state: Option<String>,
     /// What installs its program's packages before its runs, where it
     /// names one.
     pub packages: Option<Installer>,
@@ -312,7 +321,11 @@ pub struct Definition {
     /// The variable its one credential is handed in, where it names one:
     /// its installations then name that credential by `credential`.
     pub credential: Option<String>,
-    pub drop: Vec<String>,
+    /// The host's variables that its programs may need beside the few that every
+    /// program sees ([`SEEN`](crate::profiles::run::SEEN)). A deploy's see one
+    /// only where the installation's own table names it
+    /// ([`held_back`](super::held_back)); those that make a key see each.
+    pub pass_env: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// The runs of its apply, in order; none where it names `code`.
     pub apply: Vec<Run>,
@@ -385,8 +398,8 @@ enum Place {
     /// An apply's run: what `Apply` names, and `{{asking}}` as a whole
     /// argument.
     Run,
-    /// A read's run or `folder`: the settings and what timber gives every
-    /// run, nothing of the version.
+    /// A read's run, `folder` or `state`: the settings and what timber gives
+    /// every run, nothing of the version.
     Unversioned,
     /// A setting's default: the component and the installation alone.
     Default,
@@ -411,8 +424,8 @@ impl Reader<'_> {
             None => Ok(false),
             Some(toml::Value::Boolean(b)) => Ok(*b),
             Some(_) => Err(self.no(
-                "names at_revision, which is no boolean: true where the apply runs only in a \
-                 checkout at the version's revision",
+                "names at_revision, which is no boolean: true where the apply runs in a \
+                 worktree at the version's revision",
             )),
         }
     }
@@ -462,26 +475,14 @@ impl Reader<'_> {
         Ok(Some(variable.clone()))
     }
 
-    pub(super) fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
+    /// The variables that `value` names, a `pass_env`; none where there is none.
+    pub(super) fn pass_env(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
         let Some(value) = value else {
             return Ok(Vec::new());
         };
-        let names = strings(value).ok_or_else(|| {
-            self.no(
-                "names drop, which is no list of strings: drop names the host's variables its \
-                 programs must not read, each by its name or by a prefix ending *",
-            )
-        })?;
-        for name in &names {
-            let inner = name.strip_suffix('*').unwrap_or(name);
-            if inner.is_empty() || inner.contains('*') {
-                return Err(self.no(format!(
-                    "names {name} in drop, and drop names variables, each by its name or by a \
-                     prefix ending *"
-                )));
-            }
-        }
-        Ok(names)
+        let items = value.as_array();
+        let items = items.map(|items| items.iter().map(toml::Value::as_str));
+        pass_env(items).map_err(|why| self.no(why))
     }
 
     fn settings(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, Setting>, String> {
@@ -501,6 +502,12 @@ impl Reader<'_> {
                     "names settings.credentials, and credentials is the installation's table of \
                      its credentials, never a setting",
                 ));
+            }
+            if name == PASS_ENV {
+                return Err(self.no(format!(
+                    "names settings.{PASS_ENV}, and {PASS_ENV} is the installation's list of the \
+                     host's variables that its runs see, never a setting"
+                )));
             }
             if name == "credential" {
                 return Err(self.no(
@@ -598,6 +605,32 @@ impl Reader<'_> {
                  runs run in",
             )),
         }
+    }
+
+    /// The folder of state that `value` names, for a definition whose runs are made
+    /// `at_revision`, as each of the repository's own are, none of whose worktrees
+    /// outlives its apply.
+    fn state(
+        &self,
+        value: Option<&toml::Value>,
+        at_revision: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let Some(state) = value.as_str() else {
+            return Err(self.no(
+                "names state, which is no string: state is the path, inside the folder its runs \
+                 run in, where its program keeps its state",
+            ));
+        };
+        if !at_revision && self.origin != super::REPOSITORY {
+            return Err(self.no(
+                "names state and no at_revision = true: state is what a deploy in a worktree \
+                 would lose, and its runs are made in the checkout",
+            ));
+        }
+        Ok(Some(state.to_string()))
     }
 
     fn packages(&self, value: Option<&toml::Value>) -> Result<Option<Installer>, String> {
@@ -960,6 +993,12 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
              none"
         )));
     }
+    if table.contains_key("drop") {
+        return Err(reader.no(format!(
+            "names drop, which is {PASS_ENV} now: remove drop, and write in {PASS_ENV} \
+             {PASS_ENV_IN_PLACE_OF_DROP}"
+        )));
+    }
     let making = making::read(table, name, origin, own)?;
     let held = |key: &str| KEYS.contains(&key) || (own && MAKING_KEYS.contains(&key));
     if let Some(key) = table.keys().find(|k| !held(k)) {
@@ -971,11 +1010,12 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
     }
     let at_revision = reader.at_revision(table.get("at_revision"))?;
     let credentials = reader.credentials(table.get("credentials"))?;
-    let drop = reader.drop(table.get("drop"))?;
+    let pass_env = reader.pass_env(table.get(PASS_ENV))?;
     let settings = reader.settings(table.get("settings"))?;
     let env = reader.env(table.get("env"))?;
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
+    let state = reader.state(table.get("state"), at_revision)?;
     let packages = reader.packages(table.get("packages"))?;
     let code = reader.code(table.get("code"))?;
     let asking = reader.asking(table.get(ASKING))?;
@@ -1030,6 +1070,9 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
     if let Some(folder) = &folder {
         reader.placeholders(folder, "folder", Place::Unversioned, &settings)?;
     }
+    if let Some(state) = &state {
+        reader.placeholders(state, "state", Place::Unversioned, &settings)?;
+    }
     if apply.iter().any(|run| run[0] == braced(ASKING)) {
         return Err(reader.no(format!(
             "names {} as the program of a run in apply, and it stands for arguments alone",
@@ -1064,10 +1107,11 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
         origin: origin.to_string(),
         at_revision,
         folder,
+        state,
         packages,
         credentials,
         credential,
-        drop,
+        pass_env,
         env,
         apply,
         asking,
@@ -1080,6 +1124,11 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
 }
 
 impl Definition {
+    /// The host's variables that it says its programs may need.
+    pub fn named(&self) -> impl Iterator<Item = &str> {
+        self.pass_env.iter().map(String::as_str)
+    }
+
     /// Whether an installation deploys by it: one that makes a place for keys
     /// alone names neither an apply nor a code.
     pub fn deploys(&self) -> bool {
@@ -1087,7 +1136,8 @@ impl Definition {
     }
 
     /// Every string of the definition a placeholder may stand in: each
-    /// run's, `asking`'s, its read's, each role's, `env`'s and `folder`'s.
+    /// run's, `asking`'s, its read's, each role's, `env`'s, `folder`'s and
+    /// `state`'s.
     fn texts(&self) -> impl Iterator<Item = &String> {
         self.apply
             .iter()
@@ -1097,6 +1147,7 @@ impl Definition {
             .chain(self.runs.values().flatten())
             .chain(self.env.values())
             .chain(self.folder.iter())
+            .chain(self.state.iter())
     }
 
     /// Whether any string of the definition names one of `placeholders`.
@@ -1184,10 +1235,11 @@ mod tests {
                 r#"
                 at_revision = true
                 folder = "{{folder}}"
+                state = ".alchemy/state/{{stack}}/{{stage}}"
                 packages = "bun"
                 credentials = "value"
                 credential = "CLOUDFLARE_API_TOKEN"
-                drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
+                pass_env = ["AWS_REGION", "TERM"]
                 env = { ALCHEMY_HOME = "{{scratch}}", RELEASE = "{{tag}}" }
                 apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "{{asking}}"]]
                 asking = { job = ["--yes"] }
@@ -1222,10 +1274,11 @@ mod tests {
                 origin: ORIGIN.into(),
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
+                state: Some(".alchemy/state/{{stack}}/{{stage}}".into()),
                 packages: Some(Installer::Bun),
                 credentials: Some(Handed::Value),
                 credential: Some("CLOUDFLARE_API_TOKEN".into()),
-                drop: vec!["ALCHEMY_*".into(), "CLOUDFLARE_API_TOKEN".into()],
+                pass_env: vec!["AWS_REGION".into(), "TERM".into()],
                 env: BTreeMap::from([
                     ("ALCHEMY_HOME".into(), "{{scratch}}".into()),
                     ("RELEASE".into(), "{{tag}}".into()),
@@ -1399,6 +1452,26 @@ mod tests {
                 prop_assert_eq!(filled(&text, &values), None);
             }
         }
+    }
+
+    // Requirement: A definition names where its program keeps state on a disk
+
+    /// The runs of the repository's own are made at the version's revision whatever
+    /// it says, and a host's in the checkout where it names no `at_revision`.
+    #[test]
+    fn state_with_no_at_revision_is_refused_of_a_hosts_definition_alone() {
+        let text = "state = \"state\"\napply = [[\"flyctl\", \"deploy\"]]\n";
+        let said = read(&table(text), "fly", "/home/a/config.toml").unwrap_err();
+        assert!(
+            said.contains("names state and no at_revision = true"),
+            "{said}"
+        );
+        let own = read(
+            &table(text),
+            "fly",
+            crate::profiles::target::adapter::REPOSITORY,
+        );
+        assert_eq!(own.unwrap().state.as_deref(), Some("state"));
     }
 
     /// Every case of `wrong/definitions/` read as the repository's

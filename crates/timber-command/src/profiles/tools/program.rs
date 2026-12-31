@@ -1,24 +1,31 @@
 //! A tool told by the program that the repository's definition names, run as
-//! written in the checkout, with no shell and no terminal. The deploy comes
+//! written, with no shell and no terminal, in a folder of its own that holds the
+//! files of the version's commit, wherever the checkout is, so what is handed the
+//! tool's key is what the version was judged with. The deploy comes
 //! in variables: an apply's own, [`PROOF`] among them, and [`DRIVE`] to
-//! [`ISSUES`], each unset where it has no value, and none of them the host's.
+//! [`ISSUES`], each unset where it has no value, and none of them the host's. Of the host's
+//! it sees the few that every program of an adapter sees and those that the
+//! integration's own table names in `pass_env`, less, for a version that a bolt
+//! wrote, each credential that the policy names. A definition passes nothing.
 //! At `inactive` those of the version are the ones of the version before, with
 //! no file and no proof.
 
 use std::cell::OnceCell;
 use std::ffi::{OsStr, OsString};
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use serde::Deserialize;
 use tempfile::TempDir;
 use timber_seams::{
-    utc, Deploy, DeployState, Digest, Given, IntegrationName, IssueKey, Seam, SeamError,
-    SeamResult, Source, ToolTold, Version,
+    utc, Deploy, DeployState, Digest, Given, IndexMeta, IntegrationName, IssueKey, Seam, SeamError,
+    SeamResult, Source, Store, ToolTold, Version, Why,
 };
 
-use super::{exited, key_of, said, Bound, Told};
-use crate::profiles::run::Tool;
+use super::{exited, key_of, said, Bound, Folder, Told};
+use crate::profiles::run::{last_line, Ran, Tool};
 use crate::profiles::target::adapter::definition::Handed;
+use crate::profiles::target::adapter::held_back;
 use crate::profiles::target::adapter::proof::{Written, PROOF};
 use crate::profiles::target::adapter::runs::{now, Held, DROPPED};
 use crate::profiles::target::file_artifact::{index, written, Words};
@@ -32,6 +39,37 @@ const RUN: &str = "TIMBER_RUN";
 const WHY: &str = "TIMBER_WHY";
 const ISSUES: &str = "TIMBER_ISSUES";
 const FILES: &str = "TIMBER_FILES";
+
+/// What is said after the last words of a program that found no file or no package:
+/// what it looked for may be in the checkout alone, and the last line of such a
+/// program seldom says so.
+const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
+                      alone, so no installed package is there and no file that git ignores";
+
+/// The words by which the system, and the runtimes that a program is written for, say
+/// that a file or a package is not there.
+const MISSING: [&str; 7] = [
+    "No such file",
+    "ENOENT",
+    "Cannot find module",
+    "Cannot find package",
+    "Module not found",
+    "ModuleNotFoundError",
+    "cannot load such file",
+];
+
+/// Whether `ran`, which failed, said that a file or a package was not there, in what
+/// its last words are of. A program that `env` finds on no `PATH` is missing from no
+/// folder.
+fn misses_a_file(ran: &Ran) -> bool {
+    let said = match last_line(&ran.stderr) {
+        Some(_) => &ran.stderr,
+        None => &ran.stdout,
+    };
+    let said = String::from_utf8_lossy(said);
+    let mut lines = said.lines().filter(|line| !line.starts_with("env: "));
+    lines.any(|line| MISSING.iter().any(|words| line.contains(words)))
+}
 
 const WORDS: Words = Words {
     file: "file",
@@ -71,12 +109,21 @@ pub(super) struct Program<'a> {
     integration: IntegrationName,
     deploy: Deploy,
     tool: Tool,
+    /// Whether the program is named by a path, and so one of its folder's own.
+    is_a_path: bool,
     args: Vec<String>,
     /// The variable that the key is handed in, and the key.
     key: Option<(String, Held)>,
-    /// The key's own name, a variable that the program does not see.
-    named: Option<String>,
+    /// The variables that the program does not see, whoever names them: timber's own,
+    /// the key's own name and, for a bolt's version, each credential of the policy.
+    dropped: Vec<String>,
     source: Source,
+    /// Those of the integration's `pass_env` that the version may see.
+    pass_env: Vec<String>,
+    /// The version's folder, which the program runs in, made before its first run.
+    folder: Option<Folder>,
+    /// The version's index, once it was read.
+    index: OnceCell<IndexMeta>,
     /// The version's files, written before the program is first run.
     files: Option<TempDir>,
     /// The version's proof, written before the program is first run, none
@@ -99,7 +146,16 @@ impl<'a> Program<'a> {
         let mut run = tell.program.into_iter();
         let program = run.next().ok_or("its definition names no program")?;
         let source = Source::new(Seam::Target, program.clone());
-        let mut named = None;
+        let mut dropped = vec![DROPPED.to_string()];
+        dropped.extend(
+            given
+                .withheld()
+                .into_iter()
+                .flatten()
+                .map(ToString::to_string),
+        );
+        let pass_env = held_back::passed(&told.pass_env, &given);
+        let pass_env: Vec<String> = pass_env.into_iter().map(str::to_string).collect();
         let mut key = None;
         if let (Some(how), Some(variable)) = (tell.credentials, tell.credential) {
             let (name, _) = key_of(&given).ok_or("its program takes a key, and it has none")?;
@@ -109,16 +165,20 @@ impl<'a> Program<'a> {
             };
             let held = Held::of(how, &given, name, &deploy.installation, &source);
             key = Some((variable, held.map_err(|not| said(&not))?));
-            named = Some(name.to_string());
+            dropped.push(name.to_string());
         }
         Ok(Program {
             bound,
             integration: told.integration.clone(),
             deploy: deploy.clone(),
-            tool: Tool::new(program, source.clone()),
+            is_a_path: program.contains('/'),
+            tool: Tool::new(program, source.clone()).seeing(&pass_env),
+            pass_env,
+            folder: None,
+            index: OnceCell::new(),
             args: run.collect(),
             key,
-            named,
+            dropped,
             source,
             files: None,
             proof: None,
@@ -139,9 +199,54 @@ impl<'a> Program<'a> {
             .tempdir()
             .map_err(unmade)?;
         let store = (self.bound.stores)(limit).open(version.store())?;
-        let index = index(store.as_ref(), version, &self.source)?;
-        written(store.as_ref(), &index, folder.path(), WORDS, &self.source)?;
+        let index = self.index_in(store.as_ref())?;
+        written(store.as_ref(), index, folder.path(), WORDS, &self.source)?;
         Ok(folder)
+    }
+
+    /// The version's index, read from `store` where it was not yet.
+    fn index_in(&self, store: &dyn Store) -> SeamResult<&IndexMeta> {
+        if self.index.get().is_none() {
+            let read = index(store, &self.deploy.version, &self.source)?;
+            let _ = self.index.set(read);
+        }
+        Ok(self.index.get().expect("the index was read"))
+    }
+
+    /// The folder of the version deployed, at the revision that its index names.
+    fn placed(&self, limit: Duration) -> SeamResult<Folder> {
+        let version = &self.deploy.version;
+        let index = match self.index.get() {
+            Some(index) => index,
+            None => {
+                let store = (self.bound.stores)(limit).open(version.store())?;
+                self.index_in(store.as_ref())?
+            }
+        };
+        let revision = index.revision().ok_or_else(|| {
+            let said = format!(
+                "the index {} of version {} names no revision, and a tell's program runs in the \
+                 files of the version's",
+                version.index(),
+                version.version()
+            );
+            SeamError::refused(&self.source, Why::Said, Some(said))
+        })?;
+        (self.bound.folders)(revision, &self.pass_env)
+    }
+
+    /// Has the version's folder made, where no state before had it.
+    fn place(&mut self, left: &dyn Fn() -> Duration) -> Result<(), String> {
+        if self.folder.is_none() {
+            let folder = self.placed(left()).map_err(|not| {
+                format!(
+                    "it was told nothing of this state, since the version's folder was not made: {}",
+                    said(&not)
+                )
+            })?;
+            self.folder = Some(folder);
+        }
+        Ok(())
     }
 
     /// The version that `state` is of: the one before at `inactive`, and the
@@ -212,14 +317,15 @@ impl Told for Program<'_> {
     /// telling: a later state writes either again only where no state before
     /// it had it. The store is asked nothing for the proof. `inactive` needs
     /// neither, since a store may no longer hold those of the version before;
-    /// the run says here, once, where that version's issues are not known.
+    /// the run says here, once, where that version's issues are not known. Each
+    /// state is told from the folder of the version deployed, made once.
     fn ready(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String> {
         if let DeployState::Inactive { before } = state {
             if let Err(not) = &before.issues {
                 let (bound, version) = (self.bound, &before.version);
                 bound.say_no_issues(&self.integration, version, not);
             }
-            return Ok(());
+            return self.place(left);
         }
         let version = &self.deploy.version;
         if let (None, Some(Ok(proof))) = (&self.proof, version.proof()) {
@@ -230,14 +336,14 @@ impl Told for Program<'_> {
             })?);
         }
         if self.files.is_some() {
-            return Ok(());
+            return self.place(left);
         }
         const UNTOLD: &str =
             "it was told nothing of this state, since the version's files were not read";
         match self.written(left()) {
             Ok(files) => {
                 self.files = Some(files);
-                Ok(())
+                self.place(left)
             }
             Err(_) if left().is_zero() => Err(format!("{UNTOLD} in a minute")),
             Err(not) => Err(format!("{UNTOLD}: {}", said(&not))),
@@ -252,16 +358,26 @@ impl Told for Program<'_> {
                 Some(files.ok_or("the version's files are not written")?.path())
             }
         };
+        let folder = self.folder.as_ref();
+        let folder = folder.ok_or("the version's folder is not made")?;
         let set = self.variables(state, files.map(|files| files.as_os_str()));
         let set: Vec<(&str, &OsStr)> = set
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
-        let mut drop = vec![DROPPED];
-        drop.extend(self.named.as_deref());
+        let drop: Vec<&str> = self.dropped.iter().map(String::as_str).collect();
         let ran = self
             .tool
-            .within(left(), &self.bound.checkout, &self.args, &drop, &set)?;
-        exited(ran).map(|_| ())
+            .limited(left(), &folder.at, &self.args, &drop, &set);
+        let ran = ran.map_err(|e| {
+            // One that no PATH has is missing from no folder of the version's.
+            let of_the_folder = e.kind() == ErrorKind::NotFound && self.is_a_path;
+            let folder = if of_the_folder { FOLDER } else { "" };
+            format!("{e}{folder}")
+        })?;
+        let folder = if misses_a_file(&ran) { FOLDER } else { "" };
+        exited(ran)
+            .map(|_| ())
+            .map_err(|last| format!("{last}{folder}"))
     }
 }

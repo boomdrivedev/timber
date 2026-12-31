@@ -512,6 +512,7 @@ impl Backend for Scripted {
             .iter()
             .map(|(tag, held)| Listed {
                 tag: tag.clone(),
+                draft: held.draft,
                 updated_at: held.updated_at.clone(),
             })
             .collect())

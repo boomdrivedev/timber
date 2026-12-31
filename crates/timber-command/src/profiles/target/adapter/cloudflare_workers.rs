@@ -1,17 +1,19 @@
 //! timber's own `cloudflare_workers` adapter, a definition timber ships
 //! with no code, read by the one reader as a host's or a repository's is,
 //! and bound on every host by its name: a site deployed to a Worker with
-//! static files, in the site's folder of the checkout at the version's
+//! static files, in the site's folder of a worktree at the version's
 //! revision, once the site's packages are installed from its own lockfile
-//! ([`super::packages`]). Its apply unpacks the
+//! ([`super::packages`]). Its apply and its read first refuse a site whose
+//! packages hold no wrangler, and run no other. The apply unpacks the
 //! version's archive into a folder of the operation's own, and runs
-//! `bun x --bun wrangler deploy --assets <folder> --tag <version>
+//! `bun x --no-install --bun wrangler deploy --assets <folder> --tag <version>
 //! --message <index>`; the site's Wrangler configuration names the Worker
 //! and its custom domains. Its last run marks the deploy finished, with a
 //! deployment whose message is `converged <index>`, since wrangler
 //! attaches the domains after it moves the traffic. Its read answers the
 //! index and the time of a latest deployment that holds that mark, and
-//! refuses any other, asked of the wrangler the lockfile fixes. The mark
+//! refuses any other, asked of the wrangler the lockfile fixes. A site whose
+//! settings name a build command is refused before any run ([`super::wrangler`]). The mark
 //! and the read are each a script of bun's in the definition, which
 //! `tests/end_to_end/cloudflare_workers_script.rs` runs. No run reads the
 //! host's own Cloudflare or Wrangler settings, and each credential is
@@ -24,12 +26,16 @@
 //! one by Cloudflare's own `cf`, under a profile of timber's
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
-use timber_seams::{Installation, TargetPlace};
+use timber_seams::{Installation, SeamError, SeamResult, TargetPlace};
 
+use super::runs::Operation;
 use super::table::{names_the_channel, parts, Table};
 
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
+
+/// Where timber's own definition of it is written, as an answer names it.
+pub const ORIGIN: &str = "timber's own cloudflare_workers";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
@@ -54,6 +60,25 @@ pub fn place(installation: &Installation, table: &Table) -> Option<TargetPlace> 
     })
 }
 
+/// How wrangler ends the words of an error that Cloudflare answers for a Worker
+/// that the account does not hold. A key it does not take, an account that the
+/// key does not reach and a network that fails each have other words.
+const NO_WORKER: &str = "[code: 10007]";
+
+/// Whether wrangler failed saying that the account it deploys to holds no such
+/// Worker.
+pub fn nothing(_: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
+    matches!(read, Err(SeamError::Unreadable(u))
+        if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(NO_WORKER)))
+}
+
+/// Whether `script`, one of the definition's, is the one that refuses a site whose
+/// lockfile holds no wrangler.
+#[cfg(test)]
+pub(crate) fn checks(script: &str) -> bool {
+    script.contains("lockfile holds no wrangler")
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -71,7 +96,7 @@ mod tests {
     use super::super::definition::{Definition, Handed, Kind, Typed};
     use super::super::making::encoded_in;
     use super::super::packages::Installer;
-    use super::super::tests::{git_at, locked, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, locked, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -290,7 +315,7 @@ mod tests {
             .into_iter()
             .find(|d| d.name == NAME)
             .expect("timber ships cloudflare_workers");
-        assert_eq!(definition.origin, "timber's own cloudflare_workers");
+        assert_eq!(definition.origin, ORIGIN);
         let settings: Vec<&str> = definition.settings.keys().map(String::as_str).collect();
         assert_eq!(settings, ["archive", "folder"]);
         let (archive, folder) = (
@@ -307,7 +332,8 @@ mod tests {
         assert_eq!(definition.packages, Some(Installer::Bun));
         assert!(definition.code.is_none());
         let read = definition.read.expect("the definition names a read");
-        assert_eq!(read.run.len(), 1);
+        assert!(checks(script(&read.run[0])));
+        assert_eq!(read.run.len(), 2);
         assert_eq!((read.index.as_str(), read.at.as_str()), ("/index", "/at"));
     }
 
@@ -352,6 +378,7 @@ mod tests {
             }),
             crate::profiles::target::one_store(store.clone()),
         )
+        .shipped(place, Some(nothing))
     }
 
     /// A program of `name` that exits 0 printing nothing.
@@ -375,11 +402,16 @@ mod tests {
                     *mark.borrow_mut() = Some(index.to_string());
                     Ran::exited(0, "", "")
                 }
+                ["-e", script] if checks(script) => Ran::exited(0, "", ""),
                 ["-e", _] => match &*mark.borrow() {
                     Some(index) => {
                         Ran::exited(0, json!({ "index": index, "at": MARKED }).to_string(), "")
                     }
-                    None => Ran::exited(2, "", "the latest deployment has no message\n"),
+                    None => Ran::exited(
+                        2,
+                        "",
+                        "cloudflare_workers: the latest deployment has no message\n",
+                    ),
                 },
                 _ => Ran::exited(0, "", ""),
             })
@@ -390,6 +422,20 @@ mod tests {
     fn script(run: &[String]) -> &str {
         assert_eq!(&run[..2], ["bun", "-e"]);
         &run[2]
+    }
+
+    // Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+    /// The runs that ask wrangler themselves too, in a script.
+    #[test]
+    fn no_run_has_bun_get_a_wrangler() {
+        let definition = definition();
+        let read = definition.read.unwrap();
+        let runs = definition.apply.iter().chain(&read.run).flatten();
+        let words: Vec<&str> = runs.map(String::as_str).collect();
+        let text = words.join(" ").replace(['"', ','], "");
+        assert_eq!(text.matches("--bun wrangler").count(), 3);
+        assert_eq!(text.matches("x --no-install --bun wrangler").count(), 3);
     }
 
     #[test]
@@ -406,7 +452,6 @@ mod tests {
             .apply(&live(site_table()), &version, &given())
             .unwrap();
 
-        let folder = checkout.path().join("site");
         let made = mkdir.calls();
         let [made] = made.as_slice() else {
             panic!("mkdir ran {} times", made.len())
@@ -425,13 +470,17 @@ mod tests {
         );
         let buns: Vec<Vec<String>> = bun.calls().iter().map(Call::args_text).collect();
         let index = version.index().to_string();
-        let mark = script(target.definition().apply.last().unwrap());
+        let apply = &target.definition().apply;
+        let (check, mark) = (script(&apply[0]), script(apply.last().unwrap()));
+        assert!(checks(check), "{check}");
         assert_eq!(
             buns,
             [
                 vec!["install", "--frozen-lockfile", "--ignore-scripts"],
+                vec!["-e", check],
                 vec![
                     "x",
+                    "--no-install",
                     "--bun",
                     "wrangler",
                     "deploy",
@@ -446,7 +495,7 @@ mod tests {
             ]
         );
         for call in bun.calls().iter().chain(&tars).chain(&mkdir.calls()) {
-            assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
+            in_a_tree_of_its_own(call.dir.as_deref(), "site");
         }
     }
 
@@ -537,7 +586,8 @@ mod tests {
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("the custom domain is taken"));
+                let said = u.said.unwrap();
+                assert!(said.starts_with("the custom domain is taken\n"), "{said}");
             }
             other => panic!("the apply answered {other:?}"),
         }
@@ -546,16 +596,51 @@ mod tests {
             .iter()
             .map(|c| c.args_text()[0].clone())
             .collect();
-        assert_eq!(first, ["install", "x"]);
+        assert_eq!(first, ["install", "-e", "x"]);
+    }
+
+    // Requirement: No answer shows a script
+
+    #[test]
+    fn a_script_that_fails_is_named_and_not_shown() {
+        let store = FakeStore::new();
+        let _bun = StandIn::new("bun", |call: &Call| {
+            let args = call.args_text();
+            Ok(match args[0].as_str() {
+                "-e" if !checks(&args[1]) => {
+                    Ran::exited(2, "", "cloudflare_workers: another version\n")
+                }
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = quiet("mkdir");
+        let _tar = quiet("tar");
+        let _git = git_at("r2", "");
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
+        let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+        match target.apply(&live(site_table()), &version, &given()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.what, format!("bun -e <script> {}", version.index()));
+                let said = u.said.unwrap_or_default();
+                assert_eq!(
+                    said.lines().next(),
+                    Some("cloudflare_workers: another version")
+                );
+                assert!(!said.contains("const "), "{said}");
+            }
+            other => panic!("the apply answered {other:?}"),
+        }
     }
 
     #[test]
-    fn a_checkout_at_another_revision_deploys_nothing() {
+    fn a_checkout_given_at_another_revision_deploys_nothing() {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r3", "");
         let checkout = locked("site");
         let target = target(&store, checkout.path());
+        target.run_in(Some(checkout.path()));
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Refused(r)) => {
@@ -565,6 +650,36 @@ mod tests {
             other => panic!("the apply answered {other:?}"),
         }
         assert!(bun.calls().is_empty());
+    }
+
+    // Requirement: The cloudflare_workers adapter builds nothing
+
+    /// Refused before the first read, which would be handed the key, in the checkout
+    /// as it landed and in a worktree, and again by an apply that no read began.
+    #[test]
+    fn a_site_whose_settings_name_a_build_command_runs_nothing() {
+        const BUILDS: &str = "{ // ours\n \"build\": { \"command\": \"bun run build\" } }";
+        for head in ["r2", "r3"] {
+            let store = FakeStore::new();
+            let (bun, mkdir, tar) = (quiet("bun"), quiet("mkdir"), quiet("tar"));
+            let _git = git_at(head, "");
+            let checkout = locked("site");
+            std::fs::write(checkout.path().join("site/wrangler.jsonc"), BUILDS).unwrap();
+            let target = target(&store, checkout.path());
+            let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+            let live = live(site_table());
+            for answer in [
+                target.starts(&live, &version, &given()),
+                target.apply(&live, &version, &given()),
+            ] {
+                let said = refused(answer);
+                let words = "site/wrangler.jsonc names build.command, and a deploy builds nothing";
+                assert!(said.contains(words), "{said}");
+            }
+            for program in [bun, mkdir, tar] {
+                assert!(program.calls().is_empty(), "{:?} ran", program.program());
+            }
+        }
     }
 
     #[test]
@@ -589,7 +704,7 @@ mod tests {
                 .unwrap();
             target.current(&live(site_table()), &given()).unwrap();
         });
-        assert_eq!(bun.calls().len(), 5);
+        assert_eq!(bun.calls().len(), 7);
         for call in bun.calls() {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
             assert_eq!(call.var("CF_API_TOKEN"), None);
@@ -621,6 +736,7 @@ mod tests {
         target
             .apply(&live(site_table()), &version, &given())
             .unwrap();
+        target.ended();
         let applied = bun.calls().len();
         let index: Digest = version.index().clone();
         assert_eq!(
@@ -639,6 +755,7 @@ mod tests {
         let asked = [
             vec!["install", "--frozen-lockfile", "--ignore-scripts"],
             vec!["-e", script(&read.run[0])],
+            vec!["-e", script(&read.run[1])],
         ];
         let calls = bun.calls();
         let reads: Vec<Vec<String>> = calls[applied..].iter().map(Call::args_text).collect();
@@ -648,6 +765,47 @@ mod tests {
                 call.dir.as_deref(),
                 Some(checkout.path().join("site").as_path())
             );
+        }
+    }
+
+    #[test]
+    fn nothing_is_live_only_where_cloudflare_names_no_such_worker() {
+        let checkout = locked("site");
+        let target = target(&FakeStore::new(), checkout.path());
+        let current = |words: &'static str| {
+            let _bun = StandIn::new("bun", move |call: &Call| {
+                let install = call.args_text()[0] == "install";
+                Ok(Ran::exited(if install { 0 } else { 1 }, "", words))
+            });
+            target.current(&live(site_table()), &given())
+        };
+        let absent = current("This Worker does not exist on your account. [code: 10007]\n");
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
+        for (words, first) in [
+            (
+                "Authentication error [code: 10000]\n",
+                "Authentication error [code: 10000]",
+            ),
+            (
+                "Could not route to /accounts/x, perhaps your object identifier is invalid? \
+                 [code: 7003]\n",
+                "Could not route to /accounts/x",
+            ),
+            ("\u{1b}[31mfetch failed\u{1b}[0m\n", "fetch failed ("),
+            ("", "exit"),
+        ] {
+            match current(words) {
+                Err(SeamError::Unreadable(u)) => {
+                    let said = u.said.unwrap();
+                    assert!(said.contains(first), "{said}");
+                    assert!(said.contains("check the installation's key"), "{said}");
+                    // What the test's own shell has held back follows on a line.
+                    let own = said.split("\ntimber held back").next();
+                    assert_eq!(own.unwrap().lines().count(), 1, "{said}");
+                    assert_eq!(u.what, "what installation live of site runs");
+                }
+                other => panic!("{words}: {other:?}"),
+            }
         }
     }
 
@@ -662,8 +820,9 @@ mod tests {
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => assert_eq!(
-                    u.said.as_deref(),
-                    Some("the latest deployment has no message")
+                    // What the test's own shell has held back follows.
+                    u.said.unwrap_or_default().lines().next(),
+                    Some("cloudflare_workers: the latest deployment has no message")
                 ),
                 other => panic!("the read answered {other:?}"),
             }

@@ -1578,7 +1578,7 @@ fn channel_pattern_none_declared() {
 /// Two signers and a file of the one pattern `alpha/*`, `keys` its other keys.
 fn patterned(keys: &str) -> String {
     format!(
-        "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"promotion\"]\n\n\
+        "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
          [channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n{keys}"
     )
 }
@@ -1609,7 +1609,10 @@ fn a_channel_that_a_pattern_makes_is_moved_as_a_given_one_is() {
 fn a_gate_that_a_patterns_table_writes_is_never_passed_over() {
     let repo = Repo::new();
     for (key, line) in [
-        ("require", "require = [{ kind = \"provenance\" }]\n"),
+        (
+            "require",
+            "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n",
+        ),
         ("policy", "policy = \"manual\"\n"),
         ("promotes_from", "promotes_from = \"beta\"\n"),
         ("approvers", "approvers = [\"@leads\"]\n"),

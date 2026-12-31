@@ -10,7 +10,6 @@
 code = "github_release"
 credentials = "value"
 credential = "GH_TOKEN"
-drop = ["GH_*", "GITHUB_*"]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]

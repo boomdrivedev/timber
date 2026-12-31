@@ -62,13 +62,13 @@ fn policy(keys: &Path) -> String {
     )
 }
 
-/// `gh` keeping the repository in the folder `GH_STAND_IN` names: a folder
+/// `gh` keeping the repository in the folder `@GH@`: a folder
 /// for each place, with its rule, and a file for each pattern, variable
 /// and secret it holds, by its name. It answers nothing while the file
 /// `hold` is there.
 const GH: &str = r#"#!/bin/sh
 set -eu
-s=$GH_STAND_IN
+s='@GH@'
 printf '%s\n' "$*" >> "$s/log"
 while [ -e "$s/hold" ]; do sleep 0.05; done
 if [ "$1 $2" = "secret set" ]; then
@@ -152,7 +152,15 @@ impl Host {
         let address = "https://github.com/Acme/shop.git";
         git(&repo, &["remote", "add", "origin", address]);
         git(&repo, &["config", "branch.main.remote", "origin"]);
-        program(&root.path().join("bin"), "gh", GH);
+        let gh = root.path().join("gh").display().to_string();
+        let bin = root.path().join("bin");
+        program(&bin, "gh", &GH.replace("@GH@", &gh));
+        // Ahead of this computer's own, which no test runs.
+        program(
+            &bin,
+            "op",
+            "#!/bin/sh\necho 'no test has this op' >&2\nexit 1\n",
+        );
         for folder in ["gh/places", "gh/variables", "keys"] {
             fs::create_dir_all(root.path().join(folder)).unwrap();
         }
@@ -205,7 +213,6 @@ impl Host {
         let path = std::env::var("PATH").unwrap_or_default();
         command
             .env("PATH", format!("{}:{path}", bin.display()))
-            .env("GH_STAND_IN", self.root.path().join("gh"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("TERM", "xterm")
@@ -309,7 +316,7 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     assert_eq!(code, 1, "{printed}{said}");
     for line in [
         "repository/live runs in github-actions: its place holds 0 of 1 key, it needs no sign-in, and its address is in the GitHub environment repository-live", // boom: allow environment
-        "CACHIX_KEY for repository/live is missing",
+        "CACHIX_KEY for repository/live is missing: the target nix_cache needs it",
         "the repository's TIMBER_DRIVE is set to d1",
     ] {
         assert!(printed.lines().any(|l| l == line), "{line} is not in\n{printed}");

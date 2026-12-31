@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/adapter/wrong/definitions/a-state-that-is-no-string.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names state, which is no string: state is the path, inside the folder its runs run in, where its program keeps its state

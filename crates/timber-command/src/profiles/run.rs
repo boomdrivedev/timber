@@ -28,12 +28,72 @@ pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
     "GIT_PREFIX",
 ];
 
+/// The variables of the host's that each program of an adapter sees, whoever
+/// wrote the adapter and whichever branch the version is of; one that ends `*`
+/// is each variable that it begins. The page on targets says for each why it is
+/// here, and `pass_env` names any other
+/// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac).
+pub(crate) const SEEN: [&str; 25] = [
+    // Where programs, the person's files and a program's own files are.
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    // The folder of proto's tools, which a setup of timber's action makes for its run:
+    // a program that proto starts is found by it alone. And the registry that proto's
+    // plugins were fetched from, by whose name it finds each in that folder. The setups
+    // nix and devenv give theirs on PATH, and what else they set names the checkout or a
+    // person's settings.
+    "PROTO_HOME",
+    "PROTO_BUILTIN_REGISTRY_NAMESPACE",
+    // The locale: how text is read, sorted and shown.
+    "LANG",
+    "LANGUAGE",
+    "LC_*",
+    "LOCALE_ARCHIVE",
+    // The certificates that a program trusts a server by.
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NIX_SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "AWS_CA_BUNDLE",
+    // The proxy that a network is reached through.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+];
+
+/// Those that each terminal or login sets and that no deploy turns on: how a program
+/// shows its words, and whose session it is. A run sees one that somebody named, and
+/// timber says nothing of one that it held back.
+pub(crate) const SESSIONS: [&str; 9] = [
+    "TERM",
+    "COLORTERM",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+];
+
 /// A program a profile runs, and the source its answers name: the seam
 /// and the profile that ran it.
 #[derive(Clone, Debug)]
 pub(crate) struct Tool {
     program: PathBuf,
     source: Source,
+    /// The variables of timber's own environment that its runs see, none
+    /// where they see all but those that a run removes.
+    seen: Option<Vec<String>>,
 }
 
 /// Variables set for one run alone, each a name and its value, set after
@@ -87,17 +147,29 @@ pub(crate) fn in_terminal() -> bool {
     stand_in::TERMINAL.with(std::cell::Cell::get)
 }
 
-/// The environment a run starts with: timber's own, less each variable
-/// `env_drop` names, a name ending `*` naming every variable it begins,
-/// and then each of `env_set`, so one set under a dropped prefix is seen.
-fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsString)> {
+/// Whether `pattern` names the variable `name`: by its whole name, or, where
+/// it ends `*`, by what the name begins with.
+pub(crate) fn names(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => name == pattern,
+    }
+}
+
+/// The environment a run starts with: timber's own, or those of it that
+/// `seen` names where it names some, less each variable `env_drop` names, a
+/// name ending `*` naming every variable it begins, and then each of
+/// `env_set`, so one set under a dropped prefix is seen.
+fn environment(
+    seen: Option<&[String]>,
+    env_drop: &[&str],
+    env_set: EnvSet<'_>,
+) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(name, _)| {
             let name = name.to_string_lossy();
-            !env_drop.iter().any(|drop| match drop.strip_suffix('*') {
-                Some(prefix) => name.starts_with(prefix),
-                None => name == *drop,
-            })
+            seen.is_none_or(|seen| seen.iter().any(|one| names(one, &name)))
+                && !env_drop.iter().any(|drop| names(drop, &name))
         })
         .collect();
     for (name, value) in env_set {
@@ -157,6 +229,9 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     })
 }
 
+/// What an answer shows for an argument of more than one line.
+const SCRIPT: &str = "<script>";
+
 /// What is said of a run that was ended at its limit.
 const OVER: &str = "it had not ended when its time was over, and timber ended it";
 
@@ -193,12 +268,14 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    match &call.apart {
-        Some(terminal) => on_a_terminal_apart(&mut command, terminal)?,
+    // Held until the run is over.
+    let _terminal = match &call.apart {
+        Some(terminal) => Some(on_a_terminal_apart(&mut command, terminal)?),
         None => {
             command.process_group(0);
+            None
         }
-    }
+    };
     let mut child = command.spawn()?;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
@@ -237,10 +314,19 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
 }
 
 /// Has `command` begin a session of its own whose controlling terminal is
-/// the one at `terminal`.
-fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<()> {
+/// the one at `terminal`: that terminal, to be held while the command runs. On
+/// macOS an earlier run's end closed every hold on it, and a terminal that
+/// nothing holds open is no run's.
+fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<std::fs::File> {
     use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
+
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(terminal)?;
 
     let path = std::ffi::CString::new(terminal.as_os_str().as_bytes())?;
     let done = |answered: libc::c_int| match answered {
@@ -259,7 +345,7 @@ fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Resul
             Ok(())
         });
     }
-    Ok(())
+    Ok(held)
 }
 
 /// Ends each process of the group that `child`, not yet waited for, leads,
@@ -407,6 +493,20 @@ impl Tool {
         Tool {
             program: program.into(),
             source,
+            seen: None,
+        }
+    }
+
+    /// The tool whose runs see, of timber's own environment, the variables of
+    /// [`SEEN`] and those that `named` names, each by its whole name, and no
+    /// other: a program of an adapter sees what it needs and what somebody
+    /// named for it.
+    pub fn seeing<S: AsRef<str>>(self, named: impl IntoIterator<Item = S>) -> Tool {
+        let named = named.into_iter().map(|name| name.as_ref().to_string());
+        let few = SEEN.into_iter().map(str::to_string);
+        Tool {
+            seen: Some(few.chain(named).collect()),
+            ..self
         }
     }
 
@@ -477,9 +577,24 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
     ) -> Result<Ran, String> {
+        let ran = self.limited(limit, dir, args, env_drop, env_set);
+        ran.map_err(|e| e.to_string())
+    }
+
+    /// [`within`](Tool::within), whose error keeps its kind: `TimedOut` where the
+    /// run was ended at the limit, and else the operating system's.
+    pub fn limited<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+    ) -> std::io::Result<Ran> {
         let mut call = self.call(Some(dir), args, env_drop, env_set);
         call.limit = Some(limit);
-        started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
+        started(&call)
+            .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", self.program.display())))
     }
 
     /// The tool run where timber runs for at most `limit`, as
@@ -550,7 +665,7 @@ impl Tool {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
-            env: environment(env_drop, env_set),
+            env: environment(self.seen.as_deref(), env_drop, env_set),
             input: None,
             terminal: false,
             limit: None,
@@ -584,12 +699,14 @@ impl Tool {
         .ended(ran.code.map(Ended::Code))
     }
 
-    /// Unreadable naming the command run and carrying `said`.
+    /// Unreadable naming the command run and carrying `said`; an argument of
+    /// more than one line, which is a script or a text, is named and not shown.
     pub fn unreadable<S: AsRef<OsStr>>(&self, args: &[S], said: String) -> SeamError {
         let mut what = self.program.display().to_string();
         for arg in args {
             what.push(' ');
-            what.push_str(&arg.as_ref().to_string_lossy());
+            let arg = arg.as_ref().to_string_lossy();
+            what.push_str(if arg.contains('\n') { SCRIPT } else { &arg });
         }
         SeamError::unreadable(&self.source, what, Some(said))
     }
@@ -1003,6 +1120,35 @@ mod tests {
             call.var("PATH").is_some(),
             "the rest of timber's own is kept"
         );
+    }
+
+    #[test]
+    fn a_tool_that_sees_a_few_sees_those_named_and_no_other() {
+        let sh = StandIn::quiet("sh");
+        let host = [
+            ("LC_TIME", "C"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("TIMBER_RUN_NAMED", "a"),
+            ("TIMBER_RUN_NAMED_TOO", "b"),
+            ("TIMBER_RUN_OTHER", "c"),
+        ];
+        let run = tool(sh.program()).seeing(["TIMBER_RUN_NAMED"]);
+        under_env(&host, || {
+            run.ran::<&str>(None, &[], &["LC_*"], &[]).unwrap();
+            run.ran::<&str>(None, &[], &[], &[("TIMBER_RUN_OTHER", OsStr::new("set"))])
+                .unwrap();
+        });
+        let [less, set] = sh.calls().try_into().unwrap();
+        for call in [&less, &set] {
+            assert!(call.var("PATH").is_some());
+            assert_eq!(call.var("TIMBER_RUN_NAMED"), Some(OsStr::new("a")));
+            assert_eq!(call.var("TIMBER_RUN_NAMED_TOO"), None);
+            assert!(call.var("https_proxy").is_some());
+        }
+        assert_eq!(less.var("LC_TIME"), None);
+        assert_eq!(less.var("TIMBER_RUN_OTHER"), None);
+        assert_eq!(set.var("LC_TIME"), Some(OsStr::new("C")));
+        assert_eq!(set.var("TIMBER_RUN_OTHER"), Some(OsStr::new("set")));
     }
 
     #[test]

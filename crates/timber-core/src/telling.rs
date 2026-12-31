@@ -5,9 +5,11 @@
 //! back to the binding, which shows it in the run's output
 //! (a-forges-entry-of-a-deploy-decides-nothing).
 
+use std::collections::BTreeSet;
+
 use timber_seams::{
-    AppliedBy, Before, Deploy, DeployState, Failure, Given, Installation, SeamError, SeamResult,
-    Seams, Secrets, Step, Telling, ToolTold, Untold, Verified,
+    AppliedBy, Before, CredentialName, Deploy, DeployState, Failure, Given, Installation,
+    SeamError, SeamResult, Seams, Secrets, Step, Telling, ToolTold, Untold, Verified,
 };
 
 use crate::place;
@@ -18,6 +20,8 @@ pub(crate) struct Told<'a> {
     secrets: Option<&'a Secrets>,
     installation: Installation,
     applied_by: Option<&'a AppliedBy>,
+    /// Each credential that the policy names, where a bolt wrote the version.
+    withheld: Option<&'a BTreeSet<CredentialName>>,
     deploy: Deploy,
     tools: Vec<&'a ToolTold>,
     /// Each tool that is told, opened at the first state, so an apply that
@@ -28,13 +32,15 @@ pub(crate) struct Told<'a> {
 impl<'a> Told<'a> {
     /// Those of `tools` that are told of `deploy`, which `applied_by` runs
     /// for `installation`, each key read from the place that `secrets`
-    /// gives.
+    /// gives. No program that tells one sees a variable of a name in `withheld`,
+    /// for a version that a bolt wrote.
     pub(crate) fn of(
         seams: &'a Seams,
         tools: &'a [ToolTold],
         secrets: Option<&'a Secrets>,
         installation: Installation,
         applied_by: Option<&'a AppliedBy>,
+        withheld: Option<&'a BTreeSet<CredentialName>>,
         deploy: Deploy,
     ) -> Told<'a> {
         let told = |tool: &&ToolTold| tool.told_of(&deploy.installation);
@@ -44,6 +50,7 @@ impl<'a> Told<'a> {
             secrets,
             installation,
             applied_by,
+            withheld,
             deploy,
             open: None,
         }
@@ -141,7 +148,13 @@ impl<'a> Told<'a> {
         let mut open = Vec::new();
         for tool in &self.tools {
             self.seams.drive_store.let_go();
-            let key = || self.key(tool);
+            let key = || {
+                let given = self.key(tool)?;
+                Ok(match self.withheld {
+                    Some(names) => given.for_a_bolts_version(names.clone()),
+                    None => given,
+                })
+            };
             let telling = self.seams.tools.open(tool, &self.deploy, &key);
             match telling {
                 Ok(telling) => open.push((*tool, telling)),

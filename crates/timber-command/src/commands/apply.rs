@@ -39,7 +39,7 @@
 //! An installation that follows a channel pattern, applied by the default
 //! branch, is applied once for each open bolt that has a version, each answered
 //! on its own and put out from a checkout of its version's revision
-//! ([`worktree`](super::worktree)), and an apply that finds none says so and is
+//! ([`worktree`](crate::profiles::worktree)), and an apply that finds none says so and is
 //! no success ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
 //!
 //! `--params` gives the drive, the component, the installation and the start
@@ -61,8 +61,8 @@ use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
 
-use crate::commands::worktree::Worktree;
 use crate::commands::{in_aws, now, params};
+use crate::profiles::worktree::Worktree;
 use crate::{render, unsigned, Binding};
 
 mod question;
@@ -243,7 +243,9 @@ fn each(
             ..args.clone()
         };
         let own = preview.revision.as_ref();
-        let own = own.map(|revision| Worktree::of(at, revision)).transpose();
+        // A bolt wrote the tree, whose attributes pick the filters that git runs.
+        let own = own.map(|revision| Worktree::of_a_bolt(at, revision));
+        let own = own.transpose();
         let (answer, as_of) = match &own {
             // The one binding goes on, since a job's command holds its drive's
             // store for its own length and a second would wait for it.
@@ -430,7 +432,8 @@ fn part<T>(
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is, by their principal's id, and the
 /// ledger's entry the move counts for good at; then what the
-/// installation ran before and what the target's report says it runs
+/// installation ran before, on one line where the target knows that nothing is
+/// live there yet, and what the target's report says it runs
 /// after, each its digest or its unread answer, and beneath it the report's
 /// note, where it holds one; and the report claim's
 /// digest, or the answer given in its place, and beneath it, where the
@@ -467,7 +470,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     if let Some(stands) = &applied.stands {
         writeln!(out, "    {stands}")?;
     }
-    part(out, "before", &applied.current, ToString::to_string)?;
+    match &applied.current {
+        Err(SeamError::Absent(_)) => writeln!(out, "  before: nothing is live yet")?,
+        current => part(out, "before", current, ToString::to_string)?,
+    }
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
@@ -515,6 +521,7 @@ mod tests {
     use crate::commands::MOMENT;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
+    use crate::profiles::target::adapter::cloudflare_workers::checks;
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -1420,6 +1427,11 @@ mod tests {
         assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
     }
 
+    /// What wrangler prints for a Worker that the account does not hold.
+    const NO_WORKER: &str = "\u{2718} [ERROR] A request to the Cloudflare API failed.\n\n  \
+                             This Worker does not exist on your account. [code: 10007]\n\n\n\
+                             If you think this is a bug, please open an issue\n";
+
     /// A Worker as a stand-in `bun` keeps it, `s`'s checkout holding the
     /// lockfile that fixes its packages: the deploy's mark is kept, and read
     /// back with [`CONVERGED`]; the mark beside it.
@@ -1434,12 +1446,13 @@ mod tests {
                     *kept.borrow_mut() = Some(index.clone());
                     Ran::exited(0, "", "")
                 }
+                ("-e", None) if checks(&args[1]) => Ran::exited(0, "", ""),
                 ("-e", None) => match &*kept.borrow() {
                     Some(index) => {
                         let read = json!({ "index": index, "at": CONVERGED });
                         Ran::exited(0, read.to_string(), "")
                     }
-                    None => Ran::exited(1, "", "This Worker does not exist on your account.\n"),
+                    None => Ran::exited(1, "", NO_WORKER),
                 },
                 _ => Ran::exited(0, "", ""),
             })
@@ -1473,10 +1486,7 @@ mod tests {
         assert_eq!(code, render::OK, "{printed}");
         let first: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(first["value"]["applied"], true, "{printed}");
-        assert!(
-            printed.contains("This Worker does not exist on your account."),
-            "{printed}"
-        );
+        assert_eq!(first["value"]["current"]["error"]["kind"], "absent");
         assert_eq!(
             mark.borrow().as_deref(),
             Some(s.second.to_string().as_str())
@@ -1491,6 +1501,62 @@ mod tests {
         assert_eq!(second["value"]["report"], first["value"]["report"]);
         assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
         assert_eq!(deploys(), 1, "deployed again");
+    }
+
+    // Requirement: A first deploy says in one line that nothing is live yet
+
+    /// The lines of `live`'s apply that say what it ran before, the read
+    /// failing with `words`.
+    fn before(words: &'static str) -> String {
+        let s = Scratch::new();
+        s.declares(
+            "live",
+            "beta",
+            "cloudflare_workers",
+            json!({ "archive": COMPONENT }),
+        );
+        fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
+        let _bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", None) if !checks(&args[1]) => Ran::exited(1, "", words),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let (_, printed) = s.run_over(&Ok(s.binding_of_targets()), &["apply", "live"]);
+        assert!(!printed.contains("Bun.spawnSync"), "a script: {printed}");
+        let (_, after) = printed.split_once("  before:").expect("what ran before");
+        let (before, _) = after.split_once("  runs:").expect("what runs");
+        before.to_string()
+    }
+
+    #[test]
+    fn a_first_deploy_says_in_one_line_that_nothing_is_live_yet() {
+        assert_eq!(before(NO_WORKER), " nothing is live yet\n");
+    }
+
+    #[test]
+    fn a_read_that_failed_is_an_error_in_two_lines_and_never_nothing_live() {
+        let said = before(
+            "\u{2718} [ERROR] A request to the Cloudflare API failed.\n\n  \
+             Authentication error [code: 10000]\n\n\nIf you think this is a bug\n",
+        );
+        let lines: Vec<&str> = said.trim().lines().map(str::trim).collect();
+        assert_eq!(lines.len(), 2, "{said}");
+        assert!(
+            lines[0].ends_with(&format!(
+                "could not read what installation live of {COMPONENT} runs"
+            )),
+            "{said}"
+        );
+        assert_eq!(
+            lines[1],
+            "Authentication error [code: 10000] (check the installation's key, its account and \
+             the network, then apply again)"
+        );
+        assert!(!said.contains("nothing is live"), "{said}");
     }
 
     // Requirement: Apply counts a person's head through the counted
@@ -1582,6 +1648,7 @@ mod tests {
                 credential: None,
                 definition: Some(json!({ "program": ["tracker"] })),
                 settings: Default::default(),
+                pass_env: Vec::new(),
                 installations: vec![timber_seams::InstallationId::of(
                     &of("beta"),
                     &InstallationName::new("cache"),
@@ -1630,6 +1697,7 @@ mod tests {
             credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1660,6 +1728,7 @@ mod tests {
             credential: None,
             definition: Some(json!({ "program": [name] })),
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1789,6 +1858,7 @@ mod tests {
             credential: CredentialName::of(deploys).ok(),
             definition: None,
             settings: [("site".to_string(), at)].into(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),

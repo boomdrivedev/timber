@@ -377,7 +377,7 @@ struct Fleet {
     leaf: String,
     layout: PathBuf,
     verified: Verified,
-    /// The checkout the apply runs in, at the version's revision.
+    /// The checkout the version is applied from, at its revision.
     checkout: PathBuf,
 }
 
@@ -723,7 +723,7 @@ fn realised_by_another_host(fleet: &Fleet) {
 }
 
 /// The proof: the version of a flake's revision applied through timber's
-/// own definition with `build = "packages"`, in the checkout at the
+/// own definition with `build = "packages"`, in a folder of the
 /// revision; the script makes the root, checks it is the list, and pushes
 /// it, attic's command line naming the cache and the root and its
 /// variables no token; then a fresh Nix store realises the root and its

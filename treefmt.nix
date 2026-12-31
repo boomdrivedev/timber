@@ -73,6 +73,9 @@
     # answer.
     "crates/timber-verify/tests/exports/**"
     "crates/timber-verify/tests/channels/**"
+    # The case files of the rule of when, which its crate writes, one event a
+    # line, and compares as text.
+    "crates/timber-starts/tests/cases/**"
     # The example of a version's proof that the site shows, which the same
     # crate's tests compare byte for byte with the one that they make.
     "site/public/examples/**"

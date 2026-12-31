@@ -21,7 +21,7 @@ use super::runs::Fill;
 use super::*;
 use crate::credentials::file::stand_in::given as handing;
 use crate::profiles::run::stand_in::StandIn;
-use crate::profiles::run::Ran;
+use crate::profiles::run::{Call, Ran};
 use crate::profiles::target::one_store;
 use crate::profiles::tree::stand_in as tree;
 
@@ -205,17 +205,49 @@ pub(super) fn locked(folder: &str) -> tempfile::TempDir {
     checkout
 }
 
+/// Each file of `from`, where it is there, put in `to`, which is made.
+fn copied(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).into_iter().flatten() {
+        let from = entry.unwrap().path();
+        let to = to.join(from.file_name().unwrap());
+        match from.is_dir() {
+            true => copied(&from, &to),
+            false => drop(fs::copy(&from, &to).unwrap()),
+        }
+    }
+}
+
+/// That a run in `dir` was made in `folder` of a worktree of its apply's own.
+pub(super) fn in_a_tree_of_its_own(dir: Option<&Path>, folder: &str) {
+    let dir = dir.expect("a run is made in a folder");
+    assert!(dir.ends_with(Path::new("checkout").join(folder)), "{dir:?}");
+    let own = dir.to_string_lossy();
+    let own = own.contains("/timber/worktrees/") && own.contains("/at-");
+    assert!(own, "{dir:?} is in no worktree");
+}
+
 /// A stand-in for git, its checkout at `head`, its tracked files
-/// changed as `status` says.
+/// changed as `status` says. A worktree that it makes holds what the
+/// checkout's folder does.
 pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
+    let common = tempfile::TempDir::new().unwrap();
     StandIn::new("git", move |call| {
         let Some(args) = tree::asked(call) else {
             return Ok(Ran::exited(1, "", ""));
         };
-        let printed = match args.get(2).map(String::as_str) {
-            Some("rev-parse") => format!("{head}\n"),
-            Some("status") => status.to_string(),
-            other => panic!("git was asked {other:?}"),
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let printed = match args[2..] {
+            ["rev-parse", .., "--git-common-dir"] => common.path().display().to_string(),
+            ["rev-parse", "--is-inside-work-tree", "HEAD"] => format!("true\n{head}\n"),
+            ["rev-parse", ..] => format!("{head}\n"),
+            ["status", ..] => status.to_string(),
+            ["worktree", "add", .., made, _] => {
+                copied(Path::new(args[1]), Path::new(made));
+                String::new()
+            }
+            ["cat-file" | "ls-tree", ..] | ["worktree", "remove", ..] => String::new(),
+            ref other => panic!("git was asked {other:?}"),
         };
         Ok(Ran::exited(0, printed, ""))
     })
@@ -361,11 +393,162 @@ mod applies {
         assert!(!files.exists(), "the version's files outlived the apply");
     }
 
+    /// The folders that `tool` ran in, in order.
+    fn folders(tool: &StandIn) -> Vec<PathBuf> {
+        tool.calls().into_iter().map(|c| c.dir.unwrap()).collect()
+    }
+
+    /// The commits that git was asked to make a worktree of.
+    fn made(git: &StandIn) -> Vec<String> {
+        let asked = git.calls().into_iter();
+        let asked = asked.filter_map(|call| tree::asked(&call));
+        let made = asked.filter(|args| args[2..4] == ["worktree", "add"]);
+        made.map(|args| args.last().unwrap().clone()).collect()
+    }
+
+    /// What the core asks of an apply, in its order; the folder of each run.
+    fn read_applied_and_reported(head: &'static str, status: &'static str) -> Vec<PathBuf> {
+        let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
+        let tool = reading(printed);
+        let git = git_at(head, status);
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let none = Given::none();
+        world.target.starts(&production(), &version, &none).unwrap();
+        world.target.current(&production(), &none).unwrap();
+        world.target.apply(&production(), &version, &none).unwrap();
+        world.target.report(&production(), &none).unwrap();
+        world.target.ended();
+        assert_eq!(made(&git), ["r2"], "one worktree for the whole apply");
+        let dirs = folders(&tool);
+        assert!(!dirs[1].exists(), "the worktree outlived the apply");
+        world.target.current(&production(), &none).unwrap();
+        assert_eq!(folders(&tool)[3], Path::new(CHECKOUT));
+        dirs
+    }
+
+    /// The checkout is at another revision, or holds a change, and neither stops
+    /// the deploy nor goes into it: the read before it, its runs and the report
+    /// after are made in one worktree at the version's revision.
     #[test]
-    fn a_checkout_at_another_revision_is_refused_naming_both() {
+    fn an_apply_and_its_reads_run_in_a_worktree_at_the_versions_revision() {
+        for (head, status) in [("r3", ""), ("r2", " M deploy.sh\n")] {
+            let dirs = read_applied_and_reported(head, status);
+            assert_eq!(dirs.len(), 3);
+            for dir in &dirs {
+                in_a_tree_of_its_own(Some(dir), ".");
+                assert_eq!(dir, &dirs[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_checkout_as_the_version_landed_is_read_before_the_apply() {
+        let dirs = read_applied_and_reported("r2", "");
+        assert_eq!(dirs[0], Path::new(CHECKOUT));
+        in_a_tree_of_its_own(Some(&dirs[1]), ".");
+        assert_eq!(dirs[1..], [dirs[1].clone(), dirs[1].clone()]);
+    }
+
+    /// The person can commit at that moment, which takes the index's lock.
+    #[test]
+    fn the_checkouts_status_is_read_with_no_lock_on_its_index() {
+        let _tool = reading("{}");
+        let git = git_at("r2", "");
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let started = world.target.starts(&production(), &version, &Given::none());
+        started.unwrap();
+        let asked: Vec<_> = git.calls().iter().map(|call| call.args_text()).collect();
+        let status = asked.iter().find(|args| args.contains(&"status".into()));
+        let status = status.expect("git is asked for the status");
+        assert!(status.contains(&"--no-optional-locks".into()), "{status:?}");
+        let head = |args: &&Vec<String>| args.contains(&"rev-parse".into());
+        assert_eq!(asked.iter().filter(head).count(), 1, "{asked:?}");
+    }
+
+    /// A bare repository has no files of its own to read in, whatever its head is.
+    #[test]
+    fn a_bare_repository_at_the_versions_revision_is_read_in_a_worktree() {
+        let tool = reading("{}");
+        let common = tempfile::TempDir::new().unwrap();
+        let _git = StandIn::new("git", move |call| {
+            let args = call.args_text();
+            let asks = |word: &str| args.iter().any(|arg| arg == word);
+            Ok(match () {
+                () if asks("status") => Ran::exited(
+                    128,
+                    "",
+                    "fatal: this operation must be run in a work tree\n",
+                ),
+                () if asks("--is-inside-work-tree") => Ran::exited(0, "false\nr2\n", ""),
+                () if asks("--git-common-dir") => {
+                    Ran::exited(0, common.path().display().to_string(), "")
+                }
+                () if asks("rev-parse") => Ran::exited(0, "r2\n", ""),
+                () => Ran::exited(0, "", ""),
+            })
+        });
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let none = Given::none();
+        world.target.starts(&production(), &version, &none).unwrap();
+        let _ = world.target.current(&production(), &none);
+        in_a_tree_of_its_own(tool.calls()[0].dir.as_deref(), ".");
+    }
+
+    /// With no read there is nothing to ask before the deploy, which makes the
+    /// worktree itself.
+    #[test]
+    fn a_definition_that_reads_nothing_makes_no_worktree_to_read_in() {
+        let git = git_at("r3", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let started = world
+            .target
+            .starts(&installation(json!({})), &version, &Given::none());
+        started.unwrap();
+        assert!(git.calls().is_empty());
+    }
+
+    #[test]
+    fn a_worktree_goes_away_where_the_apply_fails() {
+        let tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+        let _git = git_at("r3", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let applied = world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none());
+        assert!(unread(applied).1.starts_with("no such stage\n"));
+        world.target.ended();
+        let ran = folders(&tool).remove(0);
+        in_a_tree_of_its_own(Some(&ran), ".");
+        assert!(!ran.exists(), "the worktree outlived the apply");
+    }
+
+    /// A definition that does not ask for the version's revision runs in the
+    /// checkout, where its program finds what is installed there.
+    #[test]
+    fn an_apply_that_asks_for_no_revision_makes_no_worktree() {
+        let tool = StandIn::quiet("tool");
+        let git = git_at("r3", "");
+        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+        let version = world.publish(Some("r2"), &[], &[]);
+        world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none())
+            .unwrap();
+        assert_eq!(tool.calls()[0].dir.as_deref(), Some(Path::new(CHECKOUT)));
+        assert!(git.calls().is_empty());
+    }
+
+    #[test]
+    fn a_checkout_given_at_another_revision_is_refused_naming_both() {
         let tool = StandIn::quiet("tool");
         let _git = git_at("r3", "");
         let world = World::new(AT_REVISION);
+        world.target.run_in(Some(Path::new(CHECKOUT)));
         let version = world.publish(Some("r2"), &[], &[]);
         let said = refused(
             world
@@ -380,10 +563,11 @@ mod applies {
     }
 
     #[test]
-    fn a_checkout_holding_a_change_is_refused_naming_it() {
+    fn a_checkout_given_that_holds_a_change_is_refused_naming_it() {
         let tool = StandIn::quiet("tool");
         let git = git_at("r2", " M workers/control-plane/alchemy.run.ts\n");
         let world = World::new(AT_REVISION);
+        world.target.run_in(Some(Path::new(CHECKOUT)));
         let version = world.publish(Some("r2"), &[], &[]);
         let said = refused(
             world
@@ -451,10 +635,8 @@ mod applies {
             &version,
             &Given::none(),
         ));
-        assert_eq!(
-            (what.as_str(), said.as_str()),
-            ("tool first", "no such stage")
-        );
+        assert_eq!(what, "tool first");
+        assert!(said.starts_with("no such stage\n"), "{said}");
         let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(ran, [vec!["first"]]);
 
@@ -534,10 +716,11 @@ mod group {
     }
 
     impl Aliased {
-        /// A version of one file published, and read at `digest` as a
-        /// store holds an index at its own.
-        fn verified(&self, digest: &Digest) -> Verified {
-            let published = publish(&self.store, None, &[("worker", "the worker")], &[]);
+        /// A version of one file published at `revision`, and read at `digest`
+        /// as a store holds an index at its own.
+        fn verified(&self, revision: Option<&str>, digest: &Digest) -> Verified {
+            let files = [("worker", "the worker")];
+            let published = publish(&self.store, revision, &files, &[]);
             self.aliases
                 .borrow_mut()
                 .insert(digest.clone(), published.index().clone());
@@ -658,7 +841,7 @@ mod group {
         /// core's place, which makes a `Verified` after its verify
         /// (a-reconciler-verifies-before-every-apply).
         fn verified(&self, digest: &Digest) -> Verified {
-            self.store.verified(digest)
+            self.store.verified(None, digest)
         }
 
         /// The adapter is pushed to, handed the head at desired, so
@@ -752,12 +935,14 @@ mod group {
     }
 
     /// The adapters group's rig over the maker: its store an aliased one,
-    /// its definitions run a stand-in `tool` keeping a marker in memory.
+    /// its definitions run a stand-in `tool` keeping a marker in memory, each in
+    /// a worktree that a stand-in `git` makes at the version's revision.
     struct MadeRig {
         store: Aliased,
         made: Made,
         states: Cell<u32>,
         _tool: StandIn,
+        _git: StandIn,
     }
 
     impl MadeRig {
@@ -773,6 +958,7 @@ mod group {
                 store,
                 states: Cell::new(0),
                 _tool: marking(),
+                _git: git_at("r2", ""),
             }
         }
     }
@@ -808,7 +994,7 @@ mod group {
         }
 
         fn verified(&self, digest: &Digest) -> Verified {
-            self.store.verified(digest)
+            self.store.verified(Some("r2"), digest)
         }
     }
 
@@ -1492,7 +1678,7 @@ fn proof_not_read_or_not_there_runs_no_program() {
     assert!(tool.calls().is_empty() && git.calls().is_empty());
 }
 
-// Requirement: No run of timber's own adapters sees what proves the job
+// Requirement: A run sees the few, and what is named for it
 
 /// The variables by which a job, or the computer, proves who it is or opens the
 /// place of its keys.
@@ -1530,10 +1716,12 @@ const AGENT: &str = "SSH_AUTH_SOCK";
 
 /// The names among [`PROOFS`] that a run of each of timber's own definitions, its
 /// installer among them, finds in its variables, where the host sets every one and
-/// the core hands the runs `given`.
+/// the core hands the runs `given`. None of them sees a variable that nobody named.
 fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     const HOSTS: &str = "the host's";
-    let host: Vec<(&str, &str)> = PROOFS.iter().map(|name| (*name, HOSTS)).collect();
+    const UNNAMED: &str = "ACME_REGION";
+    let host = PROOFS.iter().chain([&UNNAMED]);
+    let host: Vec<(&str, &str)> = host.map(|name| (*name, HOSTS)).collect();
     let mut seen = Vec::new();
     for definition in crate::profiles::target::shipped().unwrap() {
         let settings = match definition.name.as_str() {
@@ -1567,6 +1755,9 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
         let calls = [bun.calls(), tool.calls()].concat();
         let expected = 1 + usize::from(definition.packages.is_some());
         assert_eq!(calls.len(), expected, "{}", definition.name);
+        for call in &calls {
+            assert_eq!(call.var(UNNAMED), None, "{}", definition.name);
+        }
         for name in PROOFS {
             let sees = |call: &crate::profiles::run::Call| {
                 assert!(call.var("PATH").is_some(), "{}", definition.name);
@@ -1582,75 +1773,227 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     seen
 }
 
-/// The default branch's own version sees what the host holds, as a deploy to AWS
-/// by a role's variables needs and as an installer's private registry does, but
-/// what is of the adapter's own system.
+/// A definition serves every installation of it, so none of the variables that
+/// prove who runs a deploy reaches a program by timber's own definitions, neither
+/// the installer nor a run, whichever branch wrote the version.
 #[test]
-fn the_default_branchs_own_version_sees_what_the_host_holds() {
-    let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
-    for definition in [
-        "alchemy",
-        "cloudflare_workers",
-        "github_release",
-        "nix_cache",
-    ] {
-        let of_it = seen.iter().filter(|(name, _)| name == definition);
-        let of_it: Vec<&str> = of_it.map(|(_, name)| *name).collect();
-        let is_its_own = |name: &&str| {
-            *name == "TIMBER_SIGN_IN_TOKEN"
-                || definition == "github_release"
-                    && (name.starts_with("GH_") || name.starts_with("GITHUB_"))
-        };
-        let hosts: Vec<&str> = PROOFS
-            .into_iter()
-            .filter(|name| !is_its_own(name))
-            .collect();
-        assert_eq!(of_it, hosts, "{definition}");
-    }
-}
-
-/// A bolt wrote the program that its version's runs start, so none of them finds
-/// what proves who runs it, nor a credential that the policy names for another
-/// installation. `nix_cache` alone keeps the agent, by which Nix fetches a private
-/// input.
-#[test]
-fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
+fn no_run_sees_what_its_definition_names() {
     let given = handing(&[("RELEASES", "the installation's")]);
-    let given = given.for_a_bolts_version(BTreeSet::new());
-    let kept = ("nix_cache".to_string(), "SSH_AUTH_SOCK");
-    assert_eq!(proofs_seen(&given), [kept]);
+    assert_eq!(proofs_seen(&given), []);
+    let bolts = given.for_a_bolts_version(BTreeSet::new());
+    assert_eq!(proofs_seen(&bolts), []);
 }
 
-/// The same of a definition of the repository's own, which names no variable to
-/// drop, and by the name of the credential.
+/// What a person names for an installation reaches its runs, whichever branch
+/// wrote the version, but a credential that the policy names for another reaches
+/// no bolt's. What nobody names reaches none.
 #[test]
-fn a_credential_of_another_installation_is_withheld_from_a_bolts_version_alone() {
-    let tool = StandIn::quiet("tool");
-    let definition = definition(READS);
-    let installation = installation(json!({ "state": "a" }));
-    let source = Source::new(Seam::Target, NAME);
-    let table = Table::read(&definition, &installation, &source).unwrap();
+fn what_an_installation_names_reaches_a_bolts_version_but_no_credential_of_another() {
     let others = CredentialName::of("FLAKE_RELEASES").unwrap();
     let bolts = Given::none().for_a_bolts_version(BTreeSet::from([others]));
-    for (given, seen) in [(Given::none(), Some(OsStr::new("others"))), (bolts, None)] {
-        let runs = Runs {
-            definition: &definition,
-            table: &table,
-            installation: &installation,
-            checkout: CHECKOUT.into(),
-            repository: &repository(),
-            given: &given,
-            source: &source,
-        };
-        let host = [("FLAKE_RELEASES", "others"), ("GITHUB_TOKEN", "others")];
-        crate::profiles::run::under_env(&host, || {
-            runs.begin().unwrap().run(&definition.apply, None).unwrap();
-        });
-        let call = tool.calls().pop().unwrap();
-        for (name, _) in host {
-            assert_eq!(call.var(name), seen, "{name}");
+    let both = json!({ "state": "a", "pass_env": ["FLAKE_RELEASES", "AWS_PROFILE"] });
+    let none = json!({ "state": "a" });
+    let host = ["FLAKE_RELEASES", "AWS_PROFILE"];
+    for (settings, given, seen) in [
+        (&both, Given::none(), [true, true]),
+        (&both, bolts.clone(), [false, true]),
+        (&none, Given::none(), [false, false]),
+        (&none, bolts, [false, false]),
+    ] {
+        let (saw, line) = run_seeing(&definition(READS), settings, &given, host);
+        assert_eq!(saw, seen, "{settings}");
+        assert_eq!(line, None, "no definition named one");
+    }
+}
+
+/// Which of `host`, each set on the host, a run of `definition` for an
+/// installation of `settings` sees, and what timber says that it held back.
+fn run_seeing<const N: usize>(
+    definition: &Definition,
+    settings: &Value,
+    given: &Given,
+    host: [&str; N],
+) -> ([bool; N], Option<String>) {
+    let tool = StandIn::quiet("tool");
+    let source = Source::new(Seam::Target, NAME);
+    let installation = installation(settings.clone());
+    let table = Table::read(definition, &installation, &source).unwrap();
+    let runs = Runs {
+        definition,
+        table: &table,
+        installation: &installation,
+        checkout: CHECKOUT.into(),
+        repository: &repository(),
+        given,
+        source: &source,
+    };
+    let line = crate::profiles::run::under_env(&host.map(|name| (name, "the host's")), || {
+        runs.begin().unwrap().run(&definition.apply, None).unwrap();
+        runs.held_back().line()
+    });
+    let call = tool.calls().pop().unwrap();
+    (host.map(|name| call.var(name).is_some()), line)
+}
+
+/// A definition serves the live installation and the preview alike. So none of the
+/// five names that it asks for reaches a version, a made-up one as little as
+/// a role: timber says which it held back and where to name them, and the installation's
+/// own table passes the one that it names.
+#[test]
+fn a_version_sees_none_of_what_a_definition_names_but_by_its_installations_table() {
+    const ASKED: [&str; 5] = [
+        "AWS_ROLE_ARN",
+        "NIX_CONFIG",
+        "SSH_AUTH_SOCK",
+        "SOPS_AGE_KEY_FILE",
+        "ACME_MADE_UP",
+    ];
+    let pass_env = json!([&ASKED[..], &["ACME_UNSET", "LANG"]].concat());
+    let definition = definition(&format!("pass_env = {pass_env}\n{READS}"));
+    let bolts = || Given::none().for_a_bolts_version(BTreeSet::new());
+    let (none, named) = (
+        json!({ "state": "a" }),
+        json!({ "state": "a", "pass_env": ["ACME_MADE_UP"] }),
+    );
+
+    let live = run_seeing(&definition, &none, &Given::none(), ASKED);
+    assert_eq!(live.0, [false; 5]);
+    assert!(live.1.unwrap().contains("from the version on"));
+
+    let (saw, line) = run_seeing(&definition, &none, &bolts(), ASKED);
+    assert_eq!(saw, [false; 5]);
+    let line = line.unwrap();
+    let all = format!("held back {} from", ASKED.join(", "));
+    let table = format!("pass_env of [installations.{COMPONENT}.production.target.scripted]");
+    for words in [&all, &table] {
+        assert!(line.contains(words), "{words}: {line}");
+    }
+    assert!(!line.contains("the host's"), "a value is told: {line}");
+
+    let (saw, line) = run_seeing(&definition, &named, &bolts(), ASKED);
+    assert_eq!(saw, [false, false, false, false, true]);
+    let line = line.unwrap();
+    let rest = format!("held back {} from", ASKED[..4].join(", "));
+    assert!(line.contains(&rest), "{line}");
+}
+
+// Requirement: A run sees a few of the host's variables and those that are named
+
+/// A setup of proto's keeps its tools in a folder that this names, and nothing else
+/// says where. A version that proto is told of by a variable is no pin of the
+/// version's own.
+#[test]
+fn a_run_sees_the_folder_of_protos_tools_and_no_other_word_to_proto() {
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    let host = [
+        "PROTO_HOME",
+        "PROTO_BUILTIN_REGISTRY_NAMESPACE",
+        "PROTO_BUN_VERSION",
+        "DEVENV_ROOT",
+    ];
+    for given in [Given::none(), bolts] {
+        let none = json!({ "state": "a" });
+        let (saw, _) = run_seeing(&definition(READS), &none, &given, host);
+        assert_eq!(saw, [true, true, false, false]);
+    }
+}
+
+// Requirement: timber says what it held back from a deploy's program
+
+/// Each terminal sets them, so a line of them would stand beside every deploy.
+#[test]
+fn what_every_terminal_sets_is_held_back_with_no_word() {
+    const TERMINALS: [&str; 5] = ["TERM", "COLORTERM", "NO_COLOR", "USER", "ACME_MADE_UP"];
+    let named = |names: &[&str]| definition(&format!("pass_env = {}\n{READS}", json!(names)));
+    let none = json!({ "state": "a" });
+    let says = |names: &[&str]| run_seeing(&named(names), &none, &Given::none(), TERMINALS);
+    assert_eq!(says(&TERMINALS[..4]), ([false; 5], None));
+    let (saw, line) = says(&TERMINALS);
+    assert_eq!(saw, [false; 5]);
+    let line = line.unwrap();
+    assert!(line.contains("held back ACME_MADE_UP from"), "{line}");
+}
+
+/// The tree's attributes pick the filters that git runs, so git sees of a bolt's
+/// version what its programs see, and of the default branch's what it did, where it
+/// writes the version's tree and where it reads the status of one it is handed.
+#[test]
+fn git_writes_and_reads_a_bolts_tree_seeing_what_its_programs_see() {
+    let _tool = StandIn::quiet("tool");
+    let git = git_at("r2", "");
+    let world = World::new("at_revision = true\napply = [[\"tool\", \"deploy\"]]\n");
+    let version = world.publish(Some("r2"), &[], &[]);
+    let installation = installation(json!({ "pass_env": ["ACME_NAMED"] }));
+    let host = [("ACME_NAMED", "theirs"), ("ACME_REGION", "theirs")];
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for (handed, act) in [(None, "add"), (Some(Path::new(CHECKOUT)), "status")] {
+        world.target.run_in(handed);
+        for (given, seen) in [
+            (Given::none(), [true, true]),
+            (bolts.clone(), [true, false]),
+        ] {
+            crate::profiles::run::under_env(&host, || {
+                let applied = world.target.apply(&installation, &version, &given);
+                applied.unwrap();
+                world.target.ended();
+            });
+            let calls = git.calls();
+            let is = |call: &&Call| call.args_text().iter().any(|arg| arg == act);
+            let call = calls.iter().rev().find(is).unwrap();
+            assert_eq!(
+                host.map(|(name, _)| call.var(name).is_some()),
+                seen,
+                "{act}"
+            );
         }
     }
+}
+
+// Requirement: A deploy's program that fails is answered with pass_env beside it
+
+/// The program's words come first, whole; timber's are one line after them, which
+/// names what was held back.
+#[test]
+fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+    let world = World::new(&format!("pass_env = [\"AWS_PROFILE\"]\n{READS}"));
+    let version = world.publish(None, &[], &[]);
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for given in [Given::none(), bolts] {
+        let applied = crate::profiles::run::under_env(&[("AWS_PROFILE", "theirs")], || {
+            let installation = installation(json!({ "state": "a" }));
+            world.target.apply(&installation, &version, &given)
+        });
+        let (_, said) = unread(applied);
+        let (words, timbers) = said.split_once('\n').unwrap();
+        assert_eq!(words, "no such stage");
+        assert_eq!(timbers.lines().count(), 1, "{said}");
+        assert_eq!(timbers.matches("pass_env").count(), 1, "{said}");
+        assert!(timbers.ends_with(held_back::PAGE), "{said}");
+        assert!(timbers.contains("held back AWS_PROFILE"), "{said}");
+    }
+}
+
+// Requirement: A read that fails names what was held back
+
+/// Before the deploy and after it. Where nothing was held back its words stand alone.
+#[test]
+fn a_failing_read_names_what_was_held_back() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+    let world = World::new(&format!("pass_env = [\"AWS_PROFILE\"]\n{READS}"));
+    let (production, none) = (production(), Given::none());
+    let read = || {
+        let current = world.target.current(&production, &none);
+        let report = world.target.report(&production, &none);
+        [unread(current).1, unread(report).1]
+    };
+    for said in crate::profiles::run::under_env(&[("AWS_PROFILE", "theirs")], read) {
+        assert!(said.starts_with("no such stage\n"), "{said}");
+        assert!(said.contains("held back AWS_PROFILE"), "{said}");
+    }
+    let world = World::new(READS);
+    let read = world.target.current(&production, &none);
+    assert_eq!(unread(read).1, "no such stage");
 }
 
 // Requirement: timber's own definitions make a place, a key and a sign-in
@@ -1676,4 +2019,124 @@ fn a_checkout_in_place_of_the_bound_one_is_let_go_again() {
     assert_eq!(checkout.now(), Path::new("/work/at-x"));
     checkout.run_in(None);
     assert_eq!(checkout.now(), Path::new("/work/checkout"));
+}
+
+// Requirement: A repository's own adapter runs at the version's revision
+
+/// The repository's own definition `text`, made as an apply makes it, over a store
+/// that holds a version made at `revision`.
+fn repositorys_own(text: &str, revision: Option<&str>) -> (Box<dyn Target>, Verified) {
+    let store = FakeStore::new();
+    let version = publish(&store, revision, &[], &[]);
+    let made = Made::new(
+        Box::new(move || Ok(one_store(store.clone()))),
+        Path::new(CHECKOUT),
+        repository(),
+    );
+    let written: toml::Table = toml::from_str(text).unwrap();
+    let written = serde_json::to_value(written).unwrap();
+    let target = made.defined(&TargetProfile::new(NAME), &written).unwrap();
+    (target, version)
+}
+
+const KEYED: &str = "credentials = \"value\"\n";
+
+/// Whatever the definition says and with a key or none, and also where the checkout
+/// is at the version's revision, since a file there that git does not track is none
+/// of the version's. The installation's own `pass_env` can name a key too.
+#[test]
+fn a_repositorys_own_adapter_reads_and_runs_in_the_versions_files() {
+    let says = ["", "at_revision = false\n", "at_revision = true\n", KEYED];
+    for (text, head) in says
+        .into_iter()
+        .flat_map(|says| [(says, "r2"), (says, "r3")])
+    {
+        let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
+        let tool = reading(printed);
+        let _git = git_at(head, "");
+        let (target, version) = repositorys_own(&format!("{text}{READS}"), Some("r2"));
+        let none = Given::none();
+        let production = installation(json!({ "state": "a", "pass_env": ["FLY_API_TOKEN"] }));
+        target.starts(&production, &version, &none).unwrap();
+        target.current(&production, &none).unwrap();
+        target.apply(&production, &version, &none).unwrap();
+        target.report(&production, &none).unwrap();
+        let calls = tool.calls();
+        assert_eq!(calls.len(), 3);
+        for call in calls {
+            in_a_tree_of_its_own(call.dir.as_deref(), ".");
+        }
+    }
+}
+
+/// One that names where its program keeps state needs no `at_revision` for it.
+#[test]
+fn a_repositorys_own_adapter_may_name_its_state_alone() {
+    let _tool = reading("{}".to_string());
+    let _git = git_at("r2", "");
+    let (target, version) = repositorys_own(&format!("state = \"kept\"\n{READS}"), Some("r2"));
+    target
+        .apply(&production(), &version, &Given::none())
+        .unwrap();
+}
+
+/// Refused before the first read: a version that
+/// names no revision, and a checkout given for it that is at another.
+#[test]
+fn a_repositorys_own_adapter_reads_nothing_where_the_versions_files_are_not_there() {
+    for (revision, given, words) in [
+        (None, None, "names no revision"),
+        (Some("r2"), Some(Path::new("/work/given")), "is at r3"),
+    ] {
+        let tool = reading("{}".to_string());
+        let _git = git_at("r3", "");
+        let (target, version) = repositorys_own(READS, revision);
+        target.run_in(given);
+        let started = target.starts(&production(), &version, &Given::none());
+        let said = refused(started);
+        assert!(said.contains(words), "{said}");
+        assert!(tool.calls().is_empty());
+    }
+}
+
+/// Its program may have read a file that git ignores, or a package installed beside
+/// it, neither of which is in the version's folder: so each failure there says what
+/// the folder holds, before the deploy as at it. The words come after the program's.
+#[test]
+fn a_repositorys_own_program_that_fails_is_answered_with_what_its_folder_holds() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no .env here\n")));
+    let _git = git_at("r2", "");
+    let (target, version) = repositorys_own(READS, Some("r2"));
+    let (production, none) = (production(), Given::none());
+    target.starts(&production, &version, &none).unwrap();
+    let read = unread(target.current(&production, &none)).1;
+    let applied = unread(target.apply(&production, &version, &none)).1;
+    for said in [read, applied] {
+        let mut lines = said.lines();
+        assert_eq!(lines.next(), Some("no .env here"));
+        let folder = lines.next().unwrap_or_default();
+        for words in ["what git tracks alone", "git ignores", "packages = \"bun\""] {
+            assert!(folder.contains(words), "{words}: {said}");
+        }
+    }
+    // Another's definition runs in no folder of the version's.
+    let world = World::new(READS);
+    let read = world.target.current(&production, &none);
+    assert_eq!(unread(read).1, "no .env here");
+}
+
+/// A script that git ignores cannot start there. A program that no `PATH` has is
+/// missing from no folder of the version's.
+#[test]
+fn a_repositorys_own_script_that_is_not_there_is_answered_with_what_its_folder_holds() {
+    for (program, says) in [("./ship", true), ("ship", false)] {
+        let _missing = StandIn::missing(program);
+        let _git = git_at("r2", "");
+        let (target, version) =
+            repositorys_own(&format!("apply = [[\"{program}\"]]\n"), Some("r2"));
+        let applied = target.apply(&installation(json!({})), &version, &Given::none());
+        let said = unread(applied).1;
+        assert!(said.starts_with("No such file"), "{said}");
+        assert_eq!(said.contains("git ignores"), says, "{said}");
+    }
 }

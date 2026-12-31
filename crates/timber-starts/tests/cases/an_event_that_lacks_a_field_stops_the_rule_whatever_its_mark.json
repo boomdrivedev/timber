@@ -1,0 +1,46 @@
+[
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app"}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:00:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": null,
+        "nothing": null,
+        "stopped": {"event":1,"name":"v1.Promoted","words":"missing field `component`"},
+        "newest": null,
+        "counts": [false],
+        "left_out": []
+      }
+    }
+  },
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"beta"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"beta","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app"},"skippable":true}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:00:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": null,
+        "nothing": null,
+        "stopped": {"event":1,"name":"v1.Promoted","words":"missing field `component`"},
+        "newest": null,
+        "counts": [false],
+        "left_out": []
+      }
+    }
+  }
+]

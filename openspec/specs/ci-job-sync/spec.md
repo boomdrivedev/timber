@@ -137,6 +137,18 @@ unreadable naming the store with the sync's words, never absent.
 - **WHEN** in a job, a first job moved `beta` in `timber_d1`, and a second job's new store `timber_d1` connects with nothing waiting and its first pull has no answer for the whole wait
 - **THEN** the read of `beta` is unreadable naming `timber_d1` and saying that its copy has not caught up with its object, and never absent
 
+### Requirement: A job's store is as last read while its own event is on its way
+
+The wait before a job's first act SHALL count as a read of the store from
+its source, and its moment SHALL be kept. A later read, while an event of
+the job's own waits to go, SHALL be answered as last read at the newest
+such moment with the sync's words, and SHALL NOT be unreadable.
+
+#### Scenario: A read after a first write that the object is slow to take
+
+- **WHEN** a job has reached `timber_d1`, its first act writes an event that the object has not taken when the write's wait runs out, and the job then reads the store
+- **THEN** the read is as last read at the moment that the job reached the store, saying that `timber_d1` holds 1 events that its object has not taken
+
 ### Requirement: A job's write waits until its object takes it
 
 In a job, each write to the store SHALL answer only once the store's

@@ -93,8 +93,9 @@
 //! component's version of its tag names, read in the store the record
 //! names, or, where no record names it, the index the bound store resolves
 //! the tag to (a-published-version-stays-where-it-was-published), and
-//! report when GitHub says it was last updated; they answer unread where
-//! GitHub marks none latest, or where its tag names no version of the
+//! report when GitHub says it was last updated; they answer absent where
+//! GitHub lists no published release, unread where it marks none of them
+//! latest, or where its tag names no version of the
 //! component, and never guess.
 //!
 //! For a table that sets `draft = true`, current reads the repository's
@@ -102,7 +103,7 @@
 //! with no leading zero, and answers the index of the one version of the
 //! component tagged at its commit whose index names that commit and that
 //! major, each version found by its record as the latest release's is.
-//! It answers unread where GitHub holds no major version tag, where
+//! It answers absent where GitHub lists no major version tag, unread where
 //! no such version is tagged there, a tag made by hand, and where several
 //! are, naming each, and never guesses: what GitHub holds is the marker,
 //! and timber keeps none of its own
@@ -134,6 +135,7 @@ use super::adapter::code::{Applied, Code, Declared, Handed, Role};
 use super::adapter::definition::{Kind, Typed};
 use super::adapter::proof::published;
 use super::adapter::table::{Named, Table};
+use super::nothing_live;
 use gh::{Asset, At, Backend, Gh, Latest, Release, HOST};
 
 /// The name of the code, and of timber's own definition that names it,
@@ -421,8 +423,9 @@ impl GithubRelease {
     /// For a draft table, the highest major version tag GitHub holds in
     /// the checkout's repository, and the index of the one version of the
     /// installation's component tagged at its commit whose index names
-    /// that commit and that major, with that version's tag; unread naming
-    /// why where GitHub holds no major version tag, where no such version
+    /// that commit and that major, with that version's tag; absent where
+    /// GitHub lists the tags and no major version tag is among them, since an
+    /// apply makes that one; unread naming why where no such version
     /// is tagged there, and where several are, naming each
     /// (a-github-release-target-runs-gh-with-a-token-read-at-use).
     fn majored(&self, handed: &Handed<'_>) -> SeamResult<(Digest, String)> {
@@ -434,13 +437,7 @@ impl GithubRelease {
             .filter_map(|tagged| major_number(&tagged.name).map(|number| (number, tagged)))
             .max_by_key(|(number, _)| *number);
         let Some((number, major)) = highest else {
-            return Err(GithubRelease::unread(
-                handed,
-                format!(
-                    "{HOST}/{repository} holds no major version tag, v and a number, so no \
-                     version of an Action's release is named there"
-                ),
-            ));
+            return Err(nothing_live(handed.source, handed.installation));
         };
         let Some(commit) = &major.commit else {
             return Err(GithubRelease::unread(
@@ -537,8 +534,9 @@ impl GithubRelease {
     /// The release GitHub marks latest in the checkout's repository, and
     /// the index the record of the installation's component's version of
     /// its tag names, read in the store the record names, or the bound
-    /// store's where no record names it ([`stored::of_tag_in`]); unread
-    /// naming why where GitHub marks none latest, where the recorded store
+    /// store's where no record names it ([`stored::of_tag_in`]); absent where
+    /// GitHub lists the repository's releases and none is published; unread
+    /// naming why where it marks none of those published latest, where the recorded store
     /// serves no such index, in its words, where its tag names no version
     /// of the component, and where GitHub
     /// holds the tag at no commit or at another than the index names,
@@ -549,8 +547,14 @@ impl GithubRelease {
         let repository = at.repository;
         let unread = |said: String| GithubRelease::unread(handed, said);
         let Some(latest) = self.backend.latest(&at)? else {
+            // GitHub's 404 is also its answer to a key that may not see the
+            // repository, so only a list that it gives says that none is there.
+            let releases = self.backend.releases(&at)?;
+            if releases.iter().all(|release| release.draft) {
+                return Err(nothing_live(handed.source, handed.installation));
+            }
             return Err(unread(format!(
-                "{HOST}/{repository} marks no release latest, so no version is released there"
+                "{HOST}/{repository} marks no release latest, and holds published ones"
             )));
         };
         let component = handed.installation.channel.component_name();

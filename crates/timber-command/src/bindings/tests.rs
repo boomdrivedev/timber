@@ -699,7 +699,8 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
             "dash0",
             "github_release",
             "jira_version",
-            "nix_cache"
+            "nix_cache",
+            "onepassword"
         ]
     );
     assert!(binding
@@ -813,21 +814,18 @@ fn status_policy_prune_and_promote_name_no_signer_and_the_signing_commands_sign_
 
 /// Over every command, a layout the file names that is not there is
 /// made by the first put of a command that writes, publish or push, and
-/// never by a binding; a command that reads from it, verify, sync,
-/// rebuild, promote, follow or apply, is unreadable in the opening's
-/// words; and status, policy and prune bind over it and make nothing.
+/// never by a binding; a rebuild, which writes the record from it, is
+/// unreadable in the opening's words; every other command binds over it,
+/// makes nothing and reads it as a store that holds nothing.
 #[test]
 fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
     let host = Host::new();
     let layout = host.dir.path().join("layouts").join("laptop");
     own_public_half(&host);
     for (name, command) in COMMANDS {
-        let reads = matches!(
-            command,
-            For::Verify | For::Sync | For::Rebuild | For::Promote | For::Follow | For::Apply
-        );
+        let rebuilds = command == For::Rebuild;
         match bound(&host, &layout, true, command) {
-            Err(SeamError::Unreadable(u)) if reads => {
+            Err(SeamError::Unreadable(u)) if rebuilds => {
                 assert_eq!(u.source.seam, Seam::Store, "{name}");
                 assert!(
                     u.said
@@ -836,7 +834,7 @@ fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
                     "{name}: {u:?}"
                 );
             }
-            Ok(binding) if !reads => {
+            Ok(binding) if !rebuilds => {
                 assert!(!layout.exists(), "binding {name} made {}", layout.display());
                 if matches!(command, For::Publish | For::Push | For::Left) {
                     binding.seams.store.put_bytes(b"abc").unwrap();
@@ -845,6 +843,8 @@ fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
                         "{name}'s first put made no layout"
                     );
                     fs::remove_dir_all(&layout).unwrap();
+                } else if command != For::Policy {
+                    holds_nothing(binding.seams.store.as_ref(), &layout);
                 }
             }
             other => panic!("{name} over no layout answered {:?}", other.err()),
@@ -1228,24 +1228,51 @@ fn opening(layout: &Path) -> SeamError {
         .unwrap_or_else(|| panic!("the layout at {} opened", layout.display()))
 }
 
-/// That every operation `store` is asked answers `not`, so a store that
-/// cannot be opened is read as unreadable in the opening's words.
-fn answers_every_operation(store: &dyn Store, not: &SeamError) {
+/// That `store`, bound over the layout at `layout`, which nobody has made,
+/// is read as one that holds nothing, and answers each write unreadable in
+/// the opening's words.
+fn holds_nothing(store: &dyn Store, layout: &Path) {
     let digest = Digest::of(b"an index");
     let name = Name::new("v0.1.0");
     let eco = Ecosystem::new("eco");
-    let answers = [
-        store.put_bytes(b"abc").map(|_| ()),
+    for read in [
         store.claims_of(&digest).map(|_| ()),
-        store.name(&name, &digest, None),
         store.resolve(&name).map(|_| ()),
         store.read(&digest).map(|_| ()),
-        store
-            .versions(&eco, &EcosystemName::new("timber"))
-            .map(|_| ()),
-    ];
-    for answer in answers {
-        assert_eq!(answer.as_ref().err(), Some(not), "{answer:?}");
+        store.bytes_of(&digest).map(|_| ()),
+    ] {
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+    }
+    let named = EcosystemName::new("timber");
+    assert_eq!(store.versions(&eco, &named), Ok(Vec::new()));
+    assert_eq!(store.cache_entries(), Ok(Vec::new()));
+    let not = opening(layout);
+    for write in [
+        store.put_bytes(b"abc").map(|_| ()),
+        store.name(&name, &digest, None),
+    ] {
+        assert_eq!(write.as_ref().err(), Some(&not), "{write:?}");
+    }
+}
+
+/// A layout that is there and cannot be read is no store that holds nothing:
+/// each command that reads one answers so in the opening's words, and status,
+/// qualify and prune at each operation.
+#[test]
+fn a_layout_that_is_there_and_broken_is_unreadable_for_every_command() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    fs::create_dir_all(&layout).unwrap();
+    fs::write(layout.join("oci-layout"), "no layout's").unwrap();
+    own_public_half(&host);
+    let not = opening(&layout);
+    for (name, command) in COMMANDS {
+        if command == For::Policy {
+            continue;
+        }
+        let read = bound(&host, &layout, true, command)
+            .and_then(|binding| binding.seams.store.resolve(&Name::new("v0.1.0")));
+        assert_eq!(read.err().as_ref(), Some(&not), "{name}");
     }
 }
 
@@ -1765,9 +1792,9 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     );
     unnamed_drive_store(&binding);
     assert_eq!(binding.store, given_store(&host));
-    // A host that never published has no given layout: the store answers
-    // every operation with the opening's words, and none is made.
-    answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
+    // A host that never published has no given layout: the store holds
+    // nothing, and none is made.
+    holds_nothing(binding.seams.store.as_ref(), &host.given_layout());
     assert_eq!(binding.signer, None);
     assert_eq!(binding.seams.signers.len(), 4);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
@@ -1884,13 +1911,8 @@ fn publish_makes_the_given_layout_with_its_parents_and_verify_over_none_makes_no
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     let layout = host.given_layout();
-    match host.bind(&repo, For::Verify) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(u.what.starts_with(&layout.display().to_string()), "{u:?}");
-        }
-        other => panic!("verify over no given layout answered {:?}", other.err()),
-    }
+    let verify = host.bind(&repo, For::Verify).unwrap();
+    holds_nothing(verify.seams.store.as_ref(), &layout);
     assert!(
         !host.data().exists(),
         "verify made {}",
@@ -2529,7 +2551,7 @@ fn timber_qualify_binds_what_status_binds_and_a_landing_that_asks_sluice() {
     let binding = host.bind(&repo, For::Qualify).unwrap();
     assert_eq!(binding.store, given_store(&host));
     unnamed_drive_store(&binding);
-    answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
+    holds_nothing(binding.seams.store.as_ref(), &host.given_layout());
     assert_eq!(binding.signer, None);
     assert_eq!(binding.seams.signers.len(), 4);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
@@ -3224,6 +3246,260 @@ fn an_attached_hosts_push_signs_in_with_its_statement_for_timbers_cloud() {
         }
         Err(other) => panic!("a cloud over plain http answered {other:?}"),
         Ok(_) => panic!("a cloud over plain http bound"),
+    }
+}
+
+// Requirement: An attached host's reader signs in to the hosted registry
+// Requirement: A cloud that is away stops no read of an outside registry
+
+/// Every command that reads the versions of an account's drive where their
+/// records name them, and sync, which binds the file's store.
+const READERS: [For; 7] = [
+    For::Promote,
+    For::Follow,
+    For::Apply,
+    For::Verify,
+    For::Status,
+    For::Qualify,
+    For::Sync,
+];
+
+/// What `binding` answers for the name `v0.1.0` in the store that a record
+/// names `registry <root>`, under the Docker configuration in `login`.
+fn read_at(binding: &Binding, root: &str, login: &Path) -> SeamResult<timber_seams::Digest> {
+    let named = Source::new(Seam::Store, format!("registry {root}"));
+    crate::profiles::store::registry::under_docker_config(login, || {
+        let store = binding.seams.stores.open(&named)?;
+        store.resolve(&Name::new("v0.1.0"))
+    })
+}
+
+/// How many times `process` was asked for the drive's registry.
+fn registries_asked(process: &serving::StandIn) -> usize {
+    let asks = |line: &&String| {
+        let asked = serde_json::from_str::<Asked>(line).unwrap();
+        asked.ask == Ask::Registry
+    };
+    process.heard().iter().filter(asks).count()
+}
+
+#[test]
+fn an_attached_hosts_readers_sign_in_with_its_statement_at_the_hosted_registry() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let stub = asking_a_token_of(port);
+    let login = passwords(&[&stub]);
+    let at = format!("127.0.0.1:{}/acme", stub.port);
+    let process = a_serving_process_naming(&host, &at, true);
+    for (n, command) in READERS.into_iter().enumerate() {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        assert_eq!(
+            registries_asked(&process),
+            n,
+            "{command:?} asked in binding"
+        );
+        // The drive's own record, and one of another drive at the same host.
+        for path in ["shop", "tools"] {
+            let read = read_at(&binding, &format!("{at}/{path}"), login.path());
+            assert!(
+                matches!(read, Err(SeamError::Absent(_))),
+                "{command:?}: {read:?}"
+            );
+        }
+        assert_eq!(registries_asked(&process), n + 1, "{command:?}");
+    }
+    let realmed = asked.lock().unwrap().clone();
+    let scopes: Vec<_> = realmed
+        .iter()
+        .filter_map(|ask| ask.field("scope"))
+        .collect();
+    let each = ["shop", "tools"].map(|path| format!("repository:acme/{path}/acme/site:pull"));
+    assert_eq!(scopes, READERS.map(|_| each.clone()).concat());
+    for (n, ask) in realmed.iter().enumerate() {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        let statement = format!("statement-{}", n + 1);
+        assert_eq!(ask.field("refresh_token"), Some(statement));
+    }
+    assert_eq!(statements_asked(&process), vec![cloud; realmed.len()]);
+    let sent = stub.asked();
+    let basic = |sent: &str| sent.starts_with("Basic ");
+    assert!(
+        !sent
+            .iter()
+            .any(|a| a.authorization.as_deref().is_some_and(basic)),
+        "a person's login was sent"
+    );
+}
+
+#[test]
+fn an_attached_hosts_reader_reads_an_outside_registry_with_its_docker_login_and_asks_no_cloud() {
+    use crate::profiles::store::registry::stand_ins::{basic, passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (cloud, at_cloud) = realm();
+    let cloud = format!("http://127.0.0.1:{cloud}");
+    let (other, asked) = realm();
+    let outside = asking_a_token_of(other);
+    let login = passwords(&[&outside]);
+    let process = a_serving_process_naming(&host, "registry.example/acme", true);
+    for command in READERS {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        let root = format!("127.0.0.1:{}/r1", outside.port);
+        let read = read_at(&binding, &root, login.path());
+        assert!(
+            matches!(read, Err(SeamError::Absent(_))),
+            "{command:?}: {read:?}"
+        );
+    }
+    let realmed = asked.lock().unwrap().clone();
+    assert_eq!(realmed.len(), READERS.len());
+    for ask in &realmed {
+        assert_eq!(ask.method, "GET", "{ask:?}");
+        let sent = format!("Basic {}", basic());
+        assert_eq!(ask.authorization.as_deref(), Some(sent.as_str()));
+    }
+    assert!(process.heard().is_empty(), "the cloud was asked");
+    assert!(at_cloud.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_registry_that_names_the_clouds_realm_and_is_not_the_drives_gets_no_statement() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let other = asking_a_token_of(port);
+    let login = passwords(&[&other]);
+    let root = format!("127.0.0.1:{}/acme/shop", other.port);
+    // Another host, and the same host where the cloud marks it not its own.
+    for (name, hosted) in [
+        ("registry.example/acme".to_string(), true),
+        (format!("127.0.0.1:{}/acme", other.port), false),
+    ] {
+        let process = a_serving_process_naming(&host, &name, hosted);
+        let verify = host
+            .bind_attached_with(&repo, For::Verify, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("verify bound nothing: {not}"));
+        let read = read_at(&verify, &root, login.path());
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+        assert_eq!(registries_asked(&process), 1);
+        assert!(
+            statements_asked(&process).is_empty(),
+            "a statement was asked"
+        );
+    }
+    let methods: Vec<_> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.method.clone())
+        .collect();
+    assert_eq!(methods, ["GET", "GET"]);
+}
+
+#[test]
+fn a_cloud_that_is_away_fails_the_hosted_registry_alone_and_says_so() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, at_cloud) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let hosted = asking_a_token_of(port);
+    let open = Stub::start(Behaviour::default(), &[]);
+    let (other, _) = realm();
+    let outside = asking_a_token_of(other);
+    let login = passwords(&[&hosted, &outside]);
+    let process = a_serving_process(&host, |_| {
+        let answer = Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "drive, timber_d1"),
+            "the drive's registry",
+            Some("the cloud answered 503".into()),
+        ));
+        Does::Says(serde_json::to_string(&Answer { answer }).unwrap())
+    });
+    for command in READERS {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        for stub in [&open, &outside] {
+            let read = read_at(
+                &binding,
+                &format!("127.0.0.1:{}/r1", stub.port),
+                login.path(),
+            );
+            assert!(
+                matches!(read, Err(SeamError::Absent(_))),
+                "{command:?}: {read:?}"
+            );
+        }
+        let at = format!("127.0.0.1:{}", hosted.port);
+        let before = registries_asked(&process);
+        for _ in 0..2 {
+            match read_at(&binding, &format!("{at}/acme/shop"), login.path()) {
+                Err(SeamError::Unreadable(not)) => {
+                    let said = format!("{}: {}", not.what, not.said.unwrap());
+                    for word in [&at, &cloud, "could not be asked", "the cloud answered 503"] {
+                        assert!(said.contains(word), "no {word}: {said}");
+                    }
+                }
+                other => panic!("{command:?} answered {other:?}"),
+            }
+        }
+        assert_eq!(registries_asked(&process), before + 1, "{command:?}");
+    }
+    assert!(at_cloud.lock().unwrap().is_empty());
+    assert!(
+        hosted.asked().iter().all(|a| a.authorization.is_none()),
+        "a login was sent to the hosted registry"
+    );
+}
+
+#[test]
+fn an_attached_hosts_reader_with_no_login_says_whose_sign_in_the_registry_wants() {
+    use crate::profiles::store::registry::stub::{Asks, Behaviour, Stub};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let none = TempDir::new().unwrap();
+    let wants = Stub::start(
+        Behaviour {
+            asks: Some(Asks::Basic),
+            ..Behaviour::default()
+        },
+        &[],
+    );
+    let verify = host.bind_attached(&repo, For::Verify, &accounts).unwrap();
+    let at = format!("127.0.0.1:{}", wants.port);
+    match read_at(&verify, &format!("{at}/r1"), none.path()) {
+        Err(SeamError::Refused(refused)) => {
+            let said = refused.said.unwrap();
+            for word in [
+                format!("{at} asks for a sign-in, and none was given"),
+                format!("docker login {at}"),
+                "authentication required".into(),
+            ] {
+                assert!(said.contains(&word), "no {word}: {said}");
+            }
+        }
+        other => panic!("a registry with no login answered {other:?}"),
     }
 }
 

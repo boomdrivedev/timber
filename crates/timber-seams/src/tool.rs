@@ -59,8 +59,9 @@ impl fmt::Display for InstallationId {
 /// with, where its table names one; `definition`, the repository's own
 /// definition of the tell as written, none where timber's own tells it;
 /// `settings`, those of the integration's table that timber's own code tells
-/// it with, by their keys; and the installations that it is told of, in their
-/// order.
+/// it with, by their keys; `pass_env`, the host's variables that the table names
+/// for a program that tells it; and the installations that it is told of, in
+/// their order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolTold {
     pub integration: IntegrationName,
@@ -71,6 +72,8 @@ pub struct ToolTold {
     pub definition: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pass_env: Vec<String>,
     pub installations: Vec<InstallationId>,
 }
 
@@ -348,6 +351,7 @@ mod tests {
             credential: None,
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("production"),

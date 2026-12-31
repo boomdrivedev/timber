@@ -1,0 +1,3 @@
+# A pass_env written as one name.
+pass_env = "FLY_REGION"
+apply = [["flyctl", "deploy"]]

@@ -134,8 +134,8 @@ branch, beside the others, which go out. Its exit SHALL not be 0
 ### Requirement: Each open branch's preview goes out from its own revision
 
 Where one apply is of each open branch's preview, each SHALL be made in a
-detached worktree at its version's revision, under the repository's common git
-directory, removed once that apply is over. The act SHALL open its drive's store
+detached worktree at its version's revision, in timber's state folder, removed
+once that apply is over. The act SHALL open its drive's store
 once for all of them. The checkout that the apply was asked in SHALL stay as it is
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
@@ -147,7 +147,21 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 #### Scenario: The person's checkout
 
 - **WHEN** that checkout holds a change to a tracked file
-- **THEN** its head and that file are as they were, and `git worktree list` names it alone
+- **THEN** its head and that file are as they were, and `git worktree list` names no worktree that the apply made
+
+### Requirement: An apply goes out once the branch moved on
+
+An installation SHALL be applied as well where the branch landed more since its
+version. The branch's newest landing SHALL say the installation, its channel,
+its target, its settings but those that name outputs, its address and its keys
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). An adapter that asks
+for the version's revision SHALL take the program and its files from there
+(`adapter-definitions`).
+
+#### Scenario: Two landings later
+
+- **WHEN** `production` follows `beta`, which is at a version of the commit `a`, `main` landed `b` with another deploy program and another place for `production`, and `timber apply production` runs in a checkout at `b`
+- **THEN** the version goes out by the program of `a`, to the place that the policy of `b` names
 
 ### Requirement: A worktree that a killed apply left is removed by the next
 
@@ -159,7 +173,7 @@ lock it cannot read, and any other of the repository's.
 #### Scenario: A kill
 
 - **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
-- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+- **THEN** the version goes out, `git worktree list` names no worktree that an apply made, and the checkouts of the builds stay
 
 #### Scenario: Two at once
 
@@ -182,8 +196,8 @@ Where timber has git make a worktree, or read the status of the tree that an
 adapter applies, git SHALL run no hook of the repository, neither one in the
 folder of its hooks nor one that its configuration names, and no monitor of its
 files, and SHALL see no `TIMBER_*` variable. For a tree that a bolt wrote, whose
-attributes pick the filters that git runs, it SHALL see nothing that proves who
-runs it (`timber-keeps-no-credential`).
+attributes pick the filters that git runs, it SHALL see no more of the host's
+variables than a program of that version does (`timber-keeps-no-credential`).
 
 #### Scenario: A hook that writes a file
 
@@ -597,6 +611,23 @@ target's apply SHALL be the answer, in the target's words verbatim (59).
 
 - **WHEN** the head is applied to an installation whose target answers current and report unreadable, saying it holds no marker
 - **THEN** the apply is asked, and the answer names the version applied with current before and the report after as those unreadable answers, never as converged
+
+### Requirement: A first deploy says in one line that nothing is live yet
+
+Where the target's `current` answers absent, apply SHALL print `before:
+nothing is live yet` and go on. A target SHALL answer so only where what it
+reads through says that nothing is there; any other failure is unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A site's first deploy
+
+- **WHEN** `live` follows `beta` with `cloudflare_workers`, and Cloudflare answers that it holds no such Worker
+- **THEN** apply prints `  before: nothing is live yet`, deploys, and prints no other line of what ran before
+
+#### Scenario: A key that Cloudflare does not take
+
+- **WHEN** the read before the deploy fails with `Authentication error [code: 10000]`
+- **THEN** what ran before is an error of two lines, the second those words with what to check, and no line says that nothing is live
 
 ### Requirement: Apply moves no name and makes no store
 

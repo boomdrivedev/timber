@@ -15,7 +15,11 @@ The code takes sluice's shape
 crates under `crates/`, with sluice's gate and flake. `timber-verify` is
 the check of a drive's export, the check of a move and the policy file's
 reading, which the page runs as WebAssembly. `timber-starts` is the rule of
-when an apply starts, pure, for the binary, the cloud and the page.
+when an apply starts, pure, for the binary, the cloud and the page. Its cases
+stand in one table and, as files, in `tests/cases`, which bun replays against
+the WebAssembly module: after a change of a case or an answer,
+`sluice exec main -- cargo run -p timber-starts --example write_cases` writes
+them, and the diff is read.
 `timber-command` is the whole command line, and `timber` the program, which
 holds the id of its files and nothing else, so a commit compiles no library
 again: put no code there. The language is Rust. Every cargo and moon command
@@ -118,9 +122,10 @@ shell per command, `devenv shell -- <command>`.
 Every branch's gate requires `check-static`, for the projects a candidate
 affects. Main's alone requires `check-fast` and `check-tools` too, and the
 archives, `check-binary`, each built on its own system on timber's pool, the two
-Linux ones on its Linux runners and the macOS one on its Mac, and the
+Linux ones on its Linux runners and the macOS one on its Mac, the rule of
+when as WebAssembly, `starts:dist-wasm`, and the
 site's archive `site:release` on the pool. A bolt's gate requires none of
-these. Once deneb's Sluice is the one that checks after a merge, the four
+these. Once deneb's Sluice is the one that checks after a merge, the five
 archives come back to it, as checks that run after the merge
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`).
 Three tests of `command:tools` wait for a Sluice that holds its commit

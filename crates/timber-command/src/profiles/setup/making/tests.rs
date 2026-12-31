@@ -153,7 +153,7 @@ pub(crate) fn coffer() -> Definition {
     own(
         "coffer",
         r#"
-        drop = ["COFFER_*"]
+        pass_env = ["COFFER_FOLDER"]
         env = { ADAPTERS_OWN = "seen by its apply alone" }
         programs = { coffer = { version = "2.*" } }
         [place]
@@ -165,7 +165,7 @@ pub(crate) fn coffer() -> Definition {
         env = { COFFER_ACCOUNT = "{{account}}", COFFER_APP = "true" }
         accounts = { run = [["coffer", "accounts"]], id = "/id", name = "/at/name" }
         list = { run = [["coffer", "list"]], id = "/id", name = "/name" }
-        items = { run = [["coffer", "items", "{{place}}"]], id = "/id", name = "/title", env = { COFFER_ACCOUNT = "{{account}}" }, drop = ["COFFER_SESSION"] }
+        items = { run = [["coffer", "items", "{{place}}"]], id = "/id", name = "/title", env = { COFFER_ACCOUNT = "{{account}}" }, pass_env = ["COFFER_TOKEN", "AWS_PROFILE"] }
         mark = { run = [["coffer", "get", "{{place_id}}"]], text = "/words" }
         create = { run = [["coffer", "make", "{{place}}", "{{mark}}"]], id = "/id" }
         sign_in = { run = [["coffer", "token", "{{sign_in_name}}"]], values = { access_token = "" } }
@@ -180,7 +180,7 @@ pub(crate) fn skyline() -> Definition {
         r#"
         apply = [["skyline", "deploy"]]
         credentials = "value"
-        drop = ["SKYLINE_*"]
+        pass_env = ["SKYLINE_FOLDER"]
         env = { ADAPTERS_OWN = "seen by its apply alone" }
         programs = { sky = { version = "1.4.0", installer = "npm" } }
         [keys.SKYLINE_TOKEN]
@@ -189,7 +189,7 @@ pub(crate) fn skyline() -> Definition {
         page = "https://keys.skyline.example/new?name={{key_name}}"
         consent = "browser"
         env = { SKYLINE_ACCOUNT = "{{account}}" }
-        pass = ["SKYLINE_IN_KEYCHAIN"]
+        pass_env = ["SKYLINE_IN_KEYCHAIN"]
         session = { open = [["sky", "in", "{{session}}"]], close = [["sky", "out", "{{session}}"]], list = { run = [["sky", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["sky", "accounts", "--as", "{{session}}"]], id = "/id", name = "/name" }
         create = { run = [["sky", "keys", "make", "--as", "{{session}}", "{{key_name}}"]], value = "/value" }
@@ -369,7 +369,8 @@ fn terminal_of_a_places_runs_is_one_of_their_own_and_the_same_for_each() {
                 .map(Into::into)
                 .to_vec(),
             dir: None,
-            env: std::env::vars_os().collect(),
+            // Read while no other test has its own `PATH` set.
+            env: under_env(&[], || std::env::vars_os().collect()),
             input: Some(Vec::new()),
             terminal: false,
             limit: Some(LIMIT),
@@ -436,13 +437,14 @@ fn terminal_run_ended_at_its_limit_may_have_made_the_thing() {
 // Requirement: Placeholders of a making run stand there alone
 
 #[test]
-fn sees_the_shells_variables_less_those_dropped_and_then_its_own() {
+fn sees_the_few_and_what_its_definition_names_and_then_its_own() {
     let bench = Bench::new(&["coffer"], versioned("2.0.0", "[]"));
     let coffer = coffer();
     let shell = [
         ("COFFER_TOKEN", "old"),
         ("COFFER_APP", "false"),
-        ("TIMBER_TEST_KEPT", "kept"),
+        ("COFFER_FOLDER", "/home/a/.coffer"),
+        ("SHELLS_OWN", "theirs"),
     ];
     bench.under(&shell, |programs| {
         let before = known(&[("place", "one")]);
@@ -457,17 +459,18 @@ fn sees_the_shells_variables_less_those_dropped_and_then_its_own() {
     for call in [version, accounts, list] {
         assert_eq!(call.var("COFFER_TOKEN"), None);
         assert_eq!(call.var("ADAPTERS_OWN"), None);
-        assert_eq!(call.var("TIMBER_TEST_KEPT"), Some(OsStr::new("kept")));
+        assert_eq!(call.var("SHELLS_OWN"), None);
+        assert!(call.var("COFFER_FOLDER").is_some() && call.var("PATH").is_some());
     }
     assert_eq!(accounts.var("COFFER_APP"), Some(OsStr::new("true")));
     assert_eq!(accounts.var("COFFER_ACCOUNT"), None);
     assert_eq!(list.var("COFFER_ACCOUNT"), Some(OsStr::new("A2")));
 }
 
-/// A variable that a definition passes is the person's word of where a
+/// A variable that a key's `pass_env` names is the person's word of where a
 /// session is kept, so its own runs see it, and npm does not.
 #[test]
-fn sees_what_the_definition_passes_as_the_shell_has_it() {
+fn sees_what_the_key_names_as_the_shell_has_it() {
     let skyline = skyline();
     for shell in [&[("SKYLINE_IN_KEYCHAIN", "true")][..], &[]] {
         let bench = Bench::new(&["npm"], |_| Ran::exited(0, "[]", ""));
@@ -487,7 +490,7 @@ fn sees_what_the_definition_passes_as_the_shell_has_it() {
 /// Each program gets what is its own alone: npm and the programs of one
 /// provider see no secret of another's.
 #[test]
-fn sees_nothing_that_any_definition_drops() {
+fn sees_no_secret_that_its_definition_does_not_name() {
     let bench = Bench::new(&["coffer", "npm"], versioned("2.0.0", "[]"));
     let (coffer, skyline) = (coffer(), skyline());
     let shell = [
@@ -515,7 +518,7 @@ fn sees_nothing_that_any_definition_drops() {
 }
 
 /// The items are read as SecretSpec reads them a moment later, by the person's
-/// own sign-in, and still see no secret of another provider's.
+/// own sign-in, by the variables that `items` names and by no other.
 #[test]
 fn sees_the_persons_own_sign_in_where_the_items_are_read() {
     let coffer = coffer();
@@ -544,10 +547,10 @@ fn sees_the_persons_own_sign_in_where_the_items_are_read() {
         assert_eq!(call.var("COFFER_TOKEN"), Some(OsStr::new("theirs")));
         assert_eq!(call.var("COFFER_SESSION"), None);
         // What a bolt's deploy never sees, a person's store may be opened by.
-        for own in ["AWS_PROFILE", "SSH_AUTH_SOCK"] {
-            assert_eq!(call.var(own), Some(OsStr::new("theirs")), "{own}");
+        assert_eq!(call.var("AWS_PROFILE"), Some(OsStr::new("theirs")));
+        for other in ["CLOUDFLARE_API_TOKEN", "SSH_AUTH_SOCK"] {
+            assert_eq!(call.var(other), None, "{other}");
         }
-        assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
         assert_eq!(call.var("COFFER_ACCOUNT"), account);
         assert!(call.apart.is_none());
     }

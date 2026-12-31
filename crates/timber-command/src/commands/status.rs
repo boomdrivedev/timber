@@ -31,9 +31,9 @@ use std::path::Path;
 use clap::Args;
 use serde_json::Value;
 use timber_core::{
-    overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
-    Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
-    Logged, MovesOn, Overview, OverviewAsk, State, Status, Unversioned,
+    overview, overview_kept, overview_unbound, unanswered, AskedMove, Between, Channel,
+    ChannelStatus, Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus,
+    Installations, Logged, MovesOn, Overview, OverviewAsk, State, Status, Unversioned,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
@@ -629,7 +629,7 @@ fn installation(
         Ok(State::Converged) => "running what it should",
         Ok(State::Behind) => "behind",
         Ok(State::Waiting) => "waiting",
-        Err(_) => "unreadable",
+        Err(not) => unanswered(not),
     };
     let mut parts = Vec::new();
     let mut reasons: Vec<&SeamError> = Vec::new();
@@ -827,7 +827,8 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
 mod versions_printed {
     use timber_core::Runs;
     use timber_seams::{
-        ChannelId, DeclaredChannel, Moved, PromotionPolicy, Revision, Satisfied, SignerId, Version,
+        ChannelId, DeclaredChannel, Moved, PromotionPolicy, Revision, Satisfied, Seam, SignerId,
+        Source, Version,
     };
 
     use super::*;
@@ -896,8 +897,49 @@ mod versions_printed {
 
     /// The lines of `srv`, which runs `version` and should run it.
     fn of_installation(version: &str) -> Vec<String> {
-        let at = moved(version);
+        lines(|out| installation(out, &srv(version), 3))
+    }
+
+    /// The state that a line of `srv` shows where the store holds no `what`.
+    fn state_without(what: &str) -> String {
+        let not = SeamError::absent(&Source::new(Seam::Store, "bound"), what);
         let status = InstallationStatus {
+            runs: Err(not.clone()),
+            state: Err(not),
+            ..srv("1.0.0")
+        };
+        let lines = lines(|out| installation(out, &status, 3));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let (state, _) = lines[0].split_once(" on cli/beta").expect("its state");
+        state.trim_start_matches("  srv  ").to_string()
+    }
+
+    // Requirement: An installation that has not reported is shown as no fault
+
+    #[test]
+    fn an_installation_that_has_not_reported_is_not_unreadable() {
+        for (what, state) in [
+            (
+                "report yet of what installation srv of cli runs",
+                "no report yet",
+            ),
+            (
+                "version of installation srv of cli: nothing is live yet, its channel beta is empty",
+                "nothing is live yet",
+            ),
+            (
+                "a counted report of installation srv of cli: the policy lets no signer claim one",
+                "unreadable",
+            ),
+        ] {
+            assert_eq!(state_without(what), state);
+        }
+    }
+
+    /// `srv`, which runs `version` and should run it.
+    fn srv(version: &str) -> InstallationStatus {
+        let at = moved(version);
+        InstallationStatus {
             installation: InstallationName::new("srv"),
             component: ComponentName::new("cli"),
             channel: ChannelName::new("beta"),
@@ -922,8 +964,7 @@ mod versions_printed {
             }),
             state: Ok(State::Converged),
             between: None,
-        };
-        lines(|out| installation(out, &status, 3))
+        }
     }
 
     /// No one of `lines` begins as a CI job's command.
