@@ -132,12 +132,18 @@ name as the repository's own.
 Where the store has the cloud, a host SHALL wait up to 30 seconds for the cloud to
 take its start, and then its begin, before it reads whether each counts. Where the
 cloud took it not, the apply SHALL be unreadable with the sync's words and change
-nothing. A store with no backend SHALL be its own order.
+nothing, and a begin SHALL get its end, `unreadable`. A store with no backend SHALL
+be its own order.
 
 #### Scenario: The cloud is away
 
 - **WHEN** the store's sync is not connected, and the start is not taken in 30 seconds
 - **THEN** the apply is unreadable with the sync's words, exits 3, and the fake target records no call
+
+#### Scenario: A begin that the cloud takes late
+
+- **WHEN** the cloud does not take the begin in 30 seconds, and takes what this computer wrote later
+- **THEN** the run's end `unreadable` stands after its begin, no run holds the installation, and the next try waits as after any other
 
 #### Scenario: The cloud's own start came first
 
@@ -189,12 +195,18 @@ A run SHALL make its id, a UUID version 7, and record its begin under its start
 before it reads a key, tells a tool or hands the target anything. It SHALL go on
 only where its own begin counts (`one-apply-of-an-installation-runs-at-a-time`).
 Where the begin can't be recorded or does not count, it SHALL change nothing and
-write no end.
+write no end. Where the write of the begin fails, it SHALL first read whether the
+store holds it.
 
 #### Scenario: Two runs under one start
 
 - **WHEN** two runs record a begin under one start
 - **THEN** the first in the store's order applies, and the other says which run holds the start, touches no target and writes no end
+
+#### Scenario: A begin whose write was not answered
+
+- **WHEN** the store holds the begin, and the answer of its write is lost
+- **THEN** the run goes on under that begin and records its end
 
 #### Scenario: A begin that the store does not take
 

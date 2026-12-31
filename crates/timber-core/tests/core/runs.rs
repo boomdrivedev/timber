@@ -608,7 +608,8 @@ fn a_begin_that_the_store_does_not_take_changes_nothing() {
 }
 
 /// The cloud goes away once the run wrote its begin: the answer is an error
-/// that names the start and the run.
+/// that names the start and the run. The begin can reach the cloud later, so its end
+/// is written beside it, and the installation is not held.
 #[test]
 fn a_begin_that_the_cloud_does_not_take_is_named_with_its_start() {
     let it = std::rc::Rc::new(declared());
@@ -632,7 +633,46 @@ fn a_begin_that_the_cloud_does_not_take_is_named_with_its_start() {
     let under = went.under.as_ref().expect("the start is named");
     assert_eq!((&under.start, &under.run), (&given.id, &Some(id(1))));
     assert_eq!((under.version.as_str(), under.try_), ("0.2.0", 1));
+    let words = "the drive's service did not answer";
+    assert_eq!(went.waiting.as_deref(), Some(words));
+    assert_eq!(recorded(&it), ["begin", "unreadable"]);
+    let Some(ApplyRecord::End { end, .. }) = store.applies_recorded().pop() else {
+        panic!("the last record is no end")
+    };
+    assert_eq!((&end.start, &end.run), (&given.id, &id(1)));
+    let ApplyAnswer::Unreadable { words: said, .. } = &end.answer else {
+        panic!("ended {end:?}")
+    };
+    assert!(said.contains(words), "{said}");
     unchanged(&it);
+
+    store.cloud_back();
+    let next = self::went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));
+    let why = stopped_short(&next, 3);
+    assert!(why.contains(&utc(APPLIED_AT + 15 * 60)), "{why}");
+    let next = Computer::at(APPLIED_AT + 15 * 60);
+    assert_eq!(converged(&self::went(&it, Goes::ByTheRule, &next)).try_, 2);
+}
+
+/// The store took the begin and its answer was lost: the run looks, finds it and
+/// goes on, since a begin left with no end holds the installation.
+#[test]
+fn a_begin_whose_answer_was_lost_is_the_runs_own() {
+    let it = std::rc::Rc::new(declared());
+    let store = &it.world.fakes.drive_store;
+    let given = start(&it, &id(90), APPLIED_AT);
+    store.place_apply(&ApplyRecord::Start(given.clone()));
+    let lost = Fault::Unreadable("the answer was lost".into());
+    store.fault_recording(Recording::Begin, lost, Times::Once);
+    let on = Computer::new();
+    let (held, own) = (std::rc::Rc::clone(&it), begin(&given, &id(1), APPLIED_AT));
+    on.at_begin.replace(Some(Box::new(move || {
+        let store = &held.world.fakes.drive_store;
+        store.place_apply(&ApplyRecord::Begin(own));
+    })));
+    let went = went(&it, Goes::Under(&given.id), &on);
+    assert_eq!(converged(&went).run, Some(id(1)));
+    assert_eq!(recorded(&it), ["converged with its report"]);
 }
 
 /// The channel moves back to 0.1.0 as the run of a start of 0.2.0 begins: the

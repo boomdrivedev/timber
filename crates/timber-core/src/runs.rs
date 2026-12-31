@@ -668,9 +668,16 @@ impl<'a> Apply<'a> {
         self.settled(Some(record.of()), &what)
     }
 
-    /// The begin of `under` written, whether or not the cloud took it yet.
+    /// The begin of `under` written, whether or not the cloud took it yet. An
+    /// error only where the store holds none of it: the answer of a write can be
+    /// lost, and a begin with no end holds its installation for an hour.
     fn begins(&self, under: &Under<'_>) -> SeamResult<()> {
-        self.seams.drive_store.record_apply(&under.begin())?;
+        let store = &self.seams.drive_store;
+        if let Err(not) = store.record_apply(&under.begin()) {
+            if !matches!(under.holds(self.seams, "v1.ApplyJobStarted"), Ok(Some(_))) {
+                return Err(not);
+            }
+        }
         if let Some(had) = self.had.borrow_mut().as_mut() {
             had.run = Some(under.run.clone());
         }
@@ -1224,7 +1231,15 @@ impl<'a> Apply<'a> {
         let under = Under::of(&asked.of, &asked.channel, &start, &run, self.host);
         self.begins(&under)?;
         let what = format!("whether the cloud took {}", under.begin().what());
-        let facts = self.settled(Some(&asked.of), &what)?;
+        let facts = match self.settled(Some(&asked.of), &what) {
+            Ok(facts) => facts,
+            // The cloud can take the begin later, which would then hold the
+            // installation for an hour with no run at work.
+            Err(not) => {
+                under.stopped(self.seams, &not, self.refusing());
+                return Ok(under.went(Went::of(Err(not))));
+            }
+        };
         let judged = self.judged(&facts, asked, self.host.now());
         let holds = judged.newest.as_ref().is_some_and(|now| {
             now.id == newest.id
