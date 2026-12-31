@@ -18,7 +18,9 @@
 //! moon's own files, which say whether that check makes files ([`tasks`]). Of
 //! git's own copy of the remote it reads which branch is the default one, and
 //! warns where that is not the one that the policy releases from
-//! ([`warnings`]). It reads nothing else: no bindings file, no key, no credential, no store and no network,
+//! ([`warnings`]). It warns too of each variable that a definition of the
+//! repository's mentions and that no run of it sees ([`variables`]). It reads
+//! nothing else: no bindings file, no key, no credential, no store and no network,
 //! and it runs no program. An installation that reads a key where the
 //! policy holds no `[secrets]` is refused, whatever runs it; but the
 //! address that `timber init` kept is on GitHub or on the machine that
@@ -47,6 +49,7 @@ pub(super) mod release;
 pub(crate) mod runs;
 mod scripts;
 pub(crate) mod tasks;
+mod variables;
 mod workflows;
 
 use std::io::{self, Write};
@@ -230,7 +233,8 @@ type Checked = Result<Vec<CheckedInstallation>, Vec<Refusal>>;
 /// otherwise the exit of the worst of its refusals.
 pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
     let checked = check(at, args.strict_workflows);
-    let warnings = warnings(at);
+    let mut warnings = warnings(at);
+    warnings.extend(unseen(at));
     let _ = if args.json {
         let mut value = document(&checked);
         render::with_warnings(&mut value, &warnings);
@@ -263,6 +267,22 @@ fn warnings(at: &Path) -> Vec<String> {
         )
     });
     warned.into_iter().collect()
+}
+
+/// The warnings of the repository's own definitions in the checkout that holds
+/// `at` ([`variables::unseen`]). A policy that cannot be read is refused by
+/// [`check`], and warned of here in no way.
+fn unseen(at: &Path) -> Vec<String> {
+    let read = || {
+        let root = History::working_tree_of(at).ok()?;
+        let text = std::fs::read_to_string(root.join(POLICY_FILE)).ok()?;
+        let file: toml::Table = toml::from_str(&text).ok()?;
+        let stated = PolicyFile::new(&root).stated_in(&root).ok()?;
+        let installations = stated.installations.unwrap_or_default();
+        let adapters = file.get("adapters")?.as_table()?;
+        Some(variables::unseen(adapters, &installations))
+    };
+    read().unwrap_or_default()
 }
 
 /// The checkout that holds `at` judged whole: the reading's refusals
@@ -1315,6 +1335,28 @@ jobs:
         let (code, printed) = Scratch::of(&live("target.fly = { app = \"web\" }")).check();
         assert_eq!(code, render::ABSENT, "{printed}");
         assert!(printed.contains("holds no target profile fly"), "{printed}");
+    }
+
+    // Requirement: timber check names each variable that a definition mentions
+    // and no run of it sees
+
+    #[test]
+    fn a_variable_that_no_run_sees_is_warned_of_until_the_installation_names_it() {
+        let of = |more: &str| {
+            Scratch::of(&format!(
+                "[adapters.fly]\napply = [[\"sh\", \"-c\", \"flyctl deploy $FLY_REGION\"]]\n\n{}",
+                live(&format!("target.fly = {{ {more} }}"))
+            ))
+            .check()
+        };
+        let (code, printed) = of("");
+        assert_eq!(code, render::OK, "{printed}");
+        let warned = printed.lines().last().unwrap();
+        assert!(warned.starts_with("warning: [adapters.fly]"), "{printed}");
+        assert!(warned.contains("pass_env = [\"FLY_REGION\"]"), "{printed}");
+        let (code, printed) = of("pass_env = [\"FLY_REGION\"]");
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(!printed.contains("warning"), "{printed}");
     }
 
     // Requirement: timber check refuses an installation that is applied

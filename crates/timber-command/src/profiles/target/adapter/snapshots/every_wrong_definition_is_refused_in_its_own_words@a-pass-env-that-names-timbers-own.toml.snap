@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-pass-env-that-names-timbers-own.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names TIMBER_INDEX in pass_env, and a variable beginning TIMBER_ is timber's to set

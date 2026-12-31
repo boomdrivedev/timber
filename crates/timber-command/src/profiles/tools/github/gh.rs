@@ -94,7 +94,6 @@ pub(super) trait Backend {
 #[serde(deny_unknown_fields)]
 struct Definition {
     credential: String,
-    drop: Vec<String>,
     env: BTreeMap<String, String>,
     runs: BTreeMap<String, Vec<String>>,
 }
@@ -188,9 +187,9 @@ impl Gh {
             &definition.credential,
             OsStr::from_bytes(self.token.as_bytes()),
         ));
-        let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
-        drop.extend([DROPPED, self.named.as_str()]);
-        let tool = Tool::new(program, Source::new(Seam::Target, "github"));
+        let drop = [DROPPED, self.named.as_str()];
+        let few: [&str; 0] = [];
+        let tool = Tool::new(program, Source::new(Seam::Target, "github")).seeing(few);
         let ran = tool.within(left(), &self.checkout, args, &drop, &set)?;
         Ok(exited(ran)?.stdout)
     }

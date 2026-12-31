@@ -15,6 +15,9 @@
 # In a terminal, Alchemy shows its plan and asks the person there; with
 # none, as in a job, the deploy is given `--yes`, since no one is there to
 # ask.
+# Its program is the repository's: a variable that it reads and that is not
+# named here, the installation names in `pass_env`. No run sees the host's own
+# `ALCHEMY_*` or `CLOUDFLARE_*`.
 
 [adapters.alchemy]
 at_revision = true
@@ -22,7 +25,50 @@ folder = "{{folder}}"
 state = ".alchemy/state/{{stack}}/{{stage}}"
 packages = "bun"
 credentials = "value"
-drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
+pass_env = [
+  # AWS as its own tools find it: a role, a profile or a key, and the region.
+  "AWS_ACCOUNT_ID",
+  "AWS_REGION",
+  "AWS_DEFAULT_REGION",
+  "AWS_ENDPOINT_URL",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_PROFILE",
+  "AWS_DEFAULT_PROFILE",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_ROLE_ARN",
+  "AWS_ROLE_SESSION_NAME",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+  "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+  "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+  "AWS_EC2_METADATA_DISABLED",
+  # The Docker that builds an image.
+  "DOCKER_HOST",
+  "DOCKER_CONFIG",
+  "DOCKER_CONTEXT",
+  # How a person's terminal is, and whether one is there.
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "CI",
+  # Where bun, and a proto that starts it, keep their files and find packages.
+  "PROTO_HOME",
+  "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR",
+  "BUN_CONFIG_REGISTRY",
+  "NPM_CONFIG_REGISTRY",
+  "npm_config_registry",
+  "XDG_CACHE_HOME",
+  # The person's own settings of bun.
+  "XDG_CONFIG_HOME",
+  # How NixOS starts a program that a package brings.
+  "NIX_LD",
+  "NIX_LD_LIBRARY_PATH",
+]
 env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }
 apply = [
   [

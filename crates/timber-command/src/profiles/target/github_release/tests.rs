@@ -2360,6 +2360,7 @@ proptest! {
                     "GH_TOKEN".to_string(),
                     CredentialName::of(credential).unwrap(),
                 )]),
+                pass_env: Vec::new(),
             })
         );
     }

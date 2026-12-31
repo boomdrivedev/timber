@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -432,10 +432,10 @@ fn a_path_no_substituter_holds_is_refused_in_nixs_words_and_clan_is_not_run() {
         root()
     );
     world.fleet.lacks(&root(), &words);
-    assert_eq!(
-        refused_said(world.target.apply(&srv(), &world.version(), &Given::none())),
-        words
-    );
+    let said = refused_said(world.target.apply(&srv(), &world.version(), &Given::none()));
+    let (nixs, timbers) = said.split_once('\n').unwrap();
+    assert_eq!(nixs, words);
+    assert!(timbers.contains("pass_env"), "{said}");
     assert_eq!(world.fleet.ran(), ["eval", "realise"]);
 }
 
@@ -771,4 +771,27 @@ fn the_closure_is_the_one_output_setting() {
         }])
     );
     assert!(world.fleet.asked().is_empty(), "the fleet was asked");
+}
+
+// Requirement: No hook runs where timber has git write a tree
+
+/// The filters that a bolt's tree picks see what clan does for its version: what
+/// the installation names alone.
+#[test]
+fn git_writes_a_bolts_tree_seeing_what_the_installation_names_alone() {
+    let named = json!({ "machine": MACHINE, "closure": COMPONENT, "pass_env": ["ACME_NAMED"] });
+    let host = [("ACME_NAMED", "theirs"), ("SSH_AUTH_SOCK", "/run/agent")];
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for (given, expected) in [(Given::none(), [true, true]), (bolts, [true, false])] {
+        let world = World::new();
+        crate::profiles::run::under_env(&host, || {
+            let srv = installation("srv", named.clone());
+            world.target.apply(&srv, &world.version(), &given).unwrap();
+        });
+        let calls = world.git.calls();
+        let adds =
+            |call: &&crate::profiles::run::Call| call.args_text().iter().any(|arg| arg == "add");
+        let add = calls.iter().find(adds).unwrap();
+        assert_eq!(host.map(|(name, _)| add.var(name).is_some()), expected);
+    }
 }

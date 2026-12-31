@@ -11,7 +11,7 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A target's definition SHALL be a table of `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `state`, `packages`, `apply`,
+`credential`, `pass_env`, `env`, `at_revision`, `folder`, `state`, `packages`, `apply`,
 `asking`, `read`, `code`, `runs` and `keys`, and, in timber's own, `programs`
 and `place`. It SHALL name `apply` where it names no `code` and no `place`. Any
 other key or form SHALL make it unreadable, naming its table, where it is
@@ -249,20 +249,54 @@ unreadable, naming the installation and the variable.
 - **WHEN** an installation names `credentials = { PATH = "CF_PRODUCTION" }`
 - **THEN** apply answers unreadable naming the installation and `PATH`, and no program is run
 
-### Requirement: A run sees the host's variables less those the definition drops
+### Requirement: A run sees a few of the host's variables and those that are named
 
-Each run SHALL see the host's variables but those `drop` names, each a
-variable's name or a prefix ending `*`, and those named as a credential
-of the installation; then the definition's `env`; then
-the credentials; then, for an apply's run, `TIMBER_INDEX`,
-`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to
-the values of their placeholders, and `TIMBER_PROOF` (118,
+Of the host's variables a run SHALL see `PATH`, `HOME`, `TMPDIR`, those of the
+locale, of certificates and of a proxy, as timber's reference lists them, and
+those that `pass_env` names in the definition or in the installation's table,
+and no other; for a bolt's version the installation's alone counts. This SHALL
+hold for each adapter, whoever defines it (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
+
+#### Scenario: A variable that nobody named
+
+- **WHEN** timber runs with `FLY_REGION`, `SITE_REGION` and `HTTPS_PROXY` set, the definition names `pass_env = ["FLY_REGION"]`, and the installation names none
+- **THEN** each run sees `FLY_REGION`, `HTTPS_PROXY` and `PATH`, and no `SITE_REGION`
+
+#### Scenario: A variable that an installation names
+
+- **WHEN** the table of `production` names `pass_env = ["SITE_REGION"]`, and that of `staging` names none
+- **THEN** each run of `production` sees `SITE_REGION`, and no run of `staging` does
+
+### Requirement: pass_env names whole variables
+
+`pass_env` SHALL be a list of variables, each by its whole name, in a definition
+and in each installation's table. A prefix ending `*`, a name beginning
+`TIMBER_` and a value that is no list of strings SHALL be unreadable. A
+definition that names `drop` SHALL be unreadable, saying to write `pass_env`.
+
+#### Scenario: A definition that still names drop
+
+- **WHEN** the repository's `[adapters.fly]` names `drop = ["FLY_*"]`
+- **THEN** it is unreadable naming `[adapters.fly]`, `drop` and `pass_env`, and no program is run
+
+#### Scenario: A prefix
+
+- **WHEN** an installation names `pass_env = ["AWS_*"]`
+- **THEN** its apply is unreadable naming `pass_env` and `AWS_*`, and no program is run
+
+### Requirement: What timber sets for a run stands over the host's
+
+Beside the host's variables each run SHALL see the definition's `env`, then the
+installation's credentials, and, for an apply's run, `TIMBER_INDEX`,
+`TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES` and `TIMBER_AT`, set to the values
+of their placeholders, and `TIMBER_PROOF`. No run SHALL see a `TIMBER_` variable
+of the host's, nor one named as a credential of the installation (118,
 `timber-keeps-no-credential`).
 
-#### Scenario: A host's own setting dropped
+#### Scenario: A setting that the definition gives
 
-- **WHEN** a definition names `drop = ["ALCHEMY_*"]` and `env = { ALCHEMY_HOME = "{{scratch}}" }`, and timber runs with `ALCHEMY_PROFILE` and `ALCHEMY_HOME` set
-- **THEN** each run sees no `ALCHEMY_PROFILE`, and `ALCHEMY_HOME` is the operation's own empty folder
+- **WHEN** a definition names `env = { ALCHEMY_HOME = "{{scratch}}" }`, and timber runs with `ALCHEMY_HOME` set
+- **THEN** `ALCHEMY_HOME` of each run is the operation's own empty folder
 
 #### Scenario: The version in an apply's variables
 
@@ -274,34 +308,67 @@ the values of their placeholders, and `TIMBER_PROOF` (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
-### Requirement: A bolt's program sees nothing that proves who runs it
+### Requirement: A bolt's program sees what its installation names alone
 
-A bolt wrote the program that its version's runs start. For such a version no run
-of an adapter, its installer among them, SHALL see a variable by which a CI job, a
-cloud's role, a key store or an SSH agent proves who runs it, nor one of the name
-of any credential of the policy's. `nix_cache` SHALL keep `SSH_AUTH_SOCK`, by which
-Nix fetches a private input (`timber-keeps-no-credential`).
+Beside the few that every run sees and what timber sets, a run of a version that
+a bolt wrote, its installer among them, SHALL see of the host's variables only
+those that `pass_env` of the installation's own table names. A name that a
+definition's `pass_env` gives SHALL NOT pass there, whatever it is and whoever
+wrote the definition, nor SHALL the name of any credential of the policy's.
 
 #### Scenario: Another installation's key
 
 - **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
 - **THEN** its runs see none of the three
 
-#### Scenario: What Nix needs
+#### Scenario: Five names of a definition's
 
-- **WHEN** `nix_cache` applies a bolt's version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
-- **THEN** its run sees `SSH_AUTH_SOCK` and no `AWS_SESSION_TOKEN`
+- **WHEN** `[adapters.folder]` names five variables in `pass_env`, `ACME_MADE_UP` among them, each is set, and `live` and `preview` deploy by it
+- **THEN** the runs of `live` see all five, and those of a bolt's version on `preview` see none
 
-### Requirement: The default branch's own version sees what the host holds
+#### Scenario: One that the preview's table names
 
-For a version of the default branch, each run and the installer SHALL see the
-host's variables but those that the definition drops and the installation's own
-credentials, and nothing more SHALL be withheld.
+- **WHEN** the table of `preview` names `pass_env = ["ACME_MADE_UP"]` too
+- **THEN** the runs of a bolt's version on `preview` see that one, and none of the other four
+
+### Requirement: timber says what it held back from a bolt's program
+
+Where a definition names variables that are set and that a bolt's version does
+not see, the apply SHALL say so in one line, on standard error once its programs
+ended well, and in its answer where one fails. The line SHALL name each, never its
+value, and `pass_env` of the installation's own table as where to name it. One
+that `env` or a credential sets, or a credential's name in the policy, SHALL NOT
+be in it.
+
+#### Scenario: Two held back
+
+- **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN`, `ACME_MADE_UP` and `AWS_PROFILE`, the first two are set, and `site/preview` is applied for `bolt/x`
+- **THEN** standard error holds one line that names the two, `pass_env` and `[installations.site.preview.target.folder]`, and no `AWS_PROFILE`
+
+### Requirement: A deploy's program that fails is answered with pass_env beside it
+
+Where a program of an apply, its installer among them, ran and failed, the answer
+SHALL hold after the program's words, unchanged, one line of timber's that names
+`pass_env` and the address of the reference on what a run sees. It SHALL claim no
+cause. This SHALL hold for each adapter, `clan` and `dash0` among them, and for no
+read.
+
+#### Scenario: A deploy that fails
+
+- **WHEN** a run of an apply exits 1 printing `no such stage`
+- **THEN** the answer holds `no such stage`, then one line with `pass_env` and `https://timber.dev/guides/integrations/targets/#what-a-run-sees`
+
+### Requirement: Each of timber's own adapters names what it needs
+
+Each definition that timber ships SHALL name in `pass_env` each variable of the
+host's that its programs need beside the few: `alchemy` those of AWS by a role, a
+profile or a key, and of Docker; `nix_cache` those of Nix and `SSH_AUTH_SOCK`.
+For a version of the default branch each run SHALL see every one that it names.
 
 #### Scenario: A role's variables
 
 - **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live` applies a version of `main` through `alchemy`
-- **THEN** the install, the deploy and the read see both
+- **THEN** the install, the deploy and the read see `AWS_SESSION_TOKEN`, and none sees `GITHUB_TOKEN`
 
 ### Requirement: A run's folder is the checkout's
 
@@ -899,7 +966,7 @@ it and the role.
 
 Current, report and apply of a definition that names `code` SHALL be
 answered by that code, which runs each role it picks as every run of a
-definition is run, through `drop`, `env`, the credentials and the
+definition is run, through `pass_env`, `env`, the credentials and the
 folder, and reads what each printed and how it exited. desired SHALL
 answer the head, once the table is read, and no program SHALL be run
 (88, 89, 91).
@@ -907,7 +974,7 @@ answer the head, once the table is read, and no program SHALL be run
 #### Scenario: A host's run for a role
 
 - **WHEN** the host's `[adapters.github_release]` is timber's own definition with the role `latest` running `/opt/gh/bin/gh` in place of `gh`, and current is asked
-- **THEN** `/opt/gh/bin/gh` is run with the role's arguments, seeing the variables the definition sets and none it drops
+- **THEN** `/opt/gh/bin/gh` is run with the role's arguments, seeing the variables that the definition sets
 
 #### Scenario: The head of a code definition
 
@@ -1184,21 +1251,20 @@ session opens the place. No two of timber's definitions SHALL take one scheme.
 
 ### Requirement: A definition's place lists its items by the person's own session
 
-`items` SHALL list what the place holds, and MAY hold an `env` and a `drop` of
-its own. Its runs SHALL see the variables that the definition drops from every
-other run, but those that its own `drop` names, since the person's own session
-reads the items.
+`items` SHALL list what the place holds, and MAY hold an `env` and a `pass_env` of
+its own. Its runs SHALL see the shell's variables that this `pass_env` names
+beside those of every other run, since the person's own session reads the items.
 
 #### Scenario: A person's token
 
-- **WHEN** 1Password's definition drops `OP_SERVICE_ACCOUNT_TOKEN`, its `items` drops `OP_SESSION_*` alone, and the shell holds both
-- **THEN** the run of `items` sees `OP_SERVICE_ACCOUNT_TOKEN` and no `OP_SESSION_*`, and every other run sees neither
+- **WHEN** the `items` of 1Password's definition names `OP_SERVICE_ACCOUNT_TOKEN` alone, and the shell holds it and an `OP_SESSION_` variable
+- **THEN** the run of `items` sees `OP_SERVICE_ACCOUNT_TOKEN` and no `OP_SESSION_` variable, and every other run sees neither
 
 ### Requirement: A definition's key says what it is allowed and what makes it
 
 `keys.<variable>` SHALL hold `provider` and `rights`, what the key must be
 allowed in the provider's words, and MAY hold `page`, the provider's page that
-makes one with those rights filled in, `accounts`, `env`, `pass`, `try`, and, to make
+makes one with those rights filled in, `accounts`, `env`, `pass_env`, `try`, and, to make
 one, `consent`, `session` and `create`. A `create` with no `consent`, and a
 `consent` or a `session` with no `create`, SHALL make the definition
 unreadable.
@@ -1213,15 +1279,15 @@ unreadable.
 - **WHEN** a definition names `keys.X.create` and no `keys.X.consent`
 - **THEN** it is unreadable naming `keys.X` and `consent`
 
-### Requirement: A definition's key names each variable that it lets pass
+### Requirement: A definition's key names each variable that its runs need
 
-`pass` SHALL list variables of the shell's by their whole names, which the
-key's runs see though a `drop` names them.
+`keys.<variable>.pass_env` SHALL list variables of the shell's by their whole
+names, which the key's runs see beside those that the definition names.
 
-#### Scenario: A variable that a drop names
+#### Scenario: A variable that a key names
 
-- **WHEN** a definition's `drop` names `CLOUDFLARE_*`, and a key's `pass` names `CLOUDFLARE_AUTH_USE_KEYRING`
-- **THEN** the key's runs see `CLOUDFLARE_AUTH_USE_KEYRING` and no other variable of that form
+- **WHEN** a key's `pass_env` names `CLOUDFLARE_AUTH_USE_KEYRING`, and the shell sets it and `CLOUDFLARE_ACCOUNT_ID`
+- **THEN** the key's runs see `CLOUDFLARE_AUTH_USE_KEYRING` and no `CLOUDFLARE_ACCOUNT_ID`
 
 ### Requirement: Consent says how the provider asks the person
 

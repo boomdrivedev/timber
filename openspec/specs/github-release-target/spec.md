@@ -465,7 +465,7 @@ unread with the same reason (91, 119).
 timber's own `github_release` SHALL hand its credential by value in
 `GH_TOKEN`, named by the installation's `credential`; read `files`, of
 type `outputs` and empty where it is not written, and `draft` and `proof`, each a
-boolean false where it is not written; drop the host's `GH_*` and `GITHUB_*`; and
+boolean false where it is not written; name no variable of the host's; and
 set `GH_CONFIG_DIR` to the operation's own empty folder,
 `GH_PROMPT_DISABLED` and `GH_NO_UPDATE_NOTIFIER`
 (`a-github-release-target-runs-gh-with-a-token-read-at-use`).

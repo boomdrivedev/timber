@@ -40,7 +40,6 @@ impl Moon {
                     at.as_os_str(),
                     OsStr::new(commit),
                 ],
-                &[],
             )?;
         }
         self.share_outputs(&at)?;

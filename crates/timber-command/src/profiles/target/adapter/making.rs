@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 
 use timber_verify::policy::{
     is_shown, key_table, key_tables, key_words, makes_nothing, names_no_address, KeyWords, Unread,
-    DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS,
+    DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS, PASS_ENV,
 };
 use toml::{Table, Value};
 
@@ -132,14 +132,15 @@ pub struct Items {
 }
 
 /// The items that a place holds, read as SecretSpec reads them: by the
-/// person's own session, in timber's own terminal, seeing the shell's variables
-/// that the definition drops elsewhere.
+/// person's own session, in timber's own terminal, seeing the variables of
+/// the shell's that open it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Held {
     pub items: Items,
     pub env: BTreeMap<String, String>,
-    /// What SecretSpec takes from the shell's variables all the same.
-    pub drop: Vec<String>,
+    /// The shell's variables that these runs alone see, by which SecretSpec
+    /// reads the items.
+    pub pass_env: Vec<String>,
 }
 
 /// Runs whose last prints one thing, and where its answer holds it.
@@ -187,9 +188,9 @@ pub struct Place {
 pub struct Key {
     pub words: KeyWords,
     pub env: BTreeMap<String, String>,
-    /// The variables of the shell's that the key's runs see though a `drop`
-    /// names them, since they are no secret and a person sets them.
-    pub pass: Vec<String>,
+    /// The variables of the shell's that the key's runs alone see, since they
+    /// are no secret and a person sets them.
+    pub pass_env: Vec<String>,
     pub accounts: Option<Items>,
     /// A first use of the key.
     pub tries: Option<Vec<Run>>,
@@ -572,15 +573,8 @@ impl<'a> At<'a> {
         Ok(env)
     }
 
-    fn pass(&self) -> Result<Vec<String>, String> {
-        let Some(pass) = self.table.get("pass") else {
-            return Ok(Vec::new());
-        };
-        let whole = |names: &Vec<String>| names.iter().all(|name| !name.contains('*'));
-        strings(pass).filter(whole).ok_or_else(|| {
-            self.reader
-                .no("names pass, which is no list of variables, each by its whole name")
-        })
+    fn pass_env(&self) -> Result<Vec<String>, String> {
+        self.reader.pass_env(self.table.get(PASS_ENV))
     }
 
     fn items(&self, key: &str) -> Result<Option<Items>, String> {
@@ -598,7 +592,7 @@ impl<'a> At<'a> {
     /// The table `items`, of a place's items.
     fn held(&self) -> Result<Held, String> {
         let at = self.required("items", self.under("items")?)?;
-        at.holds(&["run", "id", "name", "env", "drop"])?;
+        at.holds(&["run", "id", "name", "env", PASS_ENV])?;
         Ok(Held {
             items: Items {
                 run: at.runs("run")?,
@@ -606,7 +600,7 @@ impl<'a> At<'a> {
                 name: at.pointer("name")?,
             },
             env: at.env()?,
-            drop: at.reader.drop(at.table.get("drop"))?,
+            pass_env: at.pass_env()?,
         })
     }
 
@@ -766,7 +760,7 @@ impl<'a> At<'a> {
         Ok(Key {
             words,
             env: self.env()?,
-            pass: self.pass()?,
+            pass_env: self.pass_env()?,
             accounts: self.items("accounts")?,
             tries,
             makes,
@@ -800,7 +794,7 @@ mod tests {
         env = { VAULT_ACCOUNT = "{{account}}" }
         accounts = { run = [["vault", "accounts"]], id = "/id", name = "/name" }
         list = { run = [["vault", "list", "{{account}}"]], id = "/id", name = "/name" }
-        items = { run = [["vault", "items", "{{place}}"]], id = "/id", name = "/title", env = { VAULT_ACCOUNT = "{{account}}" }, drop = ["VAULT_SESSION_*"] }
+        items = { run = [["vault", "items", "{{place}}"]], id = "/id", name = "/title", env = { VAULT_ACCOUNT = "{{account}}" }, pass_env = ["VAULT_TOKEN"] }
         mark = { run = [["vault", "get", "{{place_id}}"]], text = "/text" }
         create = { run = [["vault", "make", "{{place}}", "{{mark}}"]], id = "/id" }
         sign_in = { run = [["vault", "token", "{{sign_in_name}}"]], values = { role_id = "/role", secret_id = "/secret" } }
@@ -811,7 +805,7 @@ mod tests {
         page = "https://keys.example.com/?name={{key_name}}"
         consent = "browser"
         env = { KEYS_ACCOUNT = "{{account}}" }
-        pass = ["KEYS_IN_KEYCHAIN"]
+        pass_env = ["KEYS_IN_KEYCHAIN"]
         session = { open = [["keys", "in", "{{session}}"]], close = [["keys", "out", "{{session}}"]], list = { run = [["keys", "ins"]], id = "/name", name = "/name" } }
         accounts = { run = [["keys", "accounts"]], id = "/id", name = "/name" }
         create = { run = [["keys", "make", "{{key_name}}"]], value = "/value" }
@@ -848,14 +842,14 @@ mod tests {
         assert_eq!(place.consent, Consent::Fingerprint);
         assert_eq!(place.mark.at, "/text");
         assert_eq!(place.held.items.name, "/title");
-        assert_eq!(place.held.drop, ["VAULT_SESSION_*"]);
+        assert_eq!(place.held.pass_env, ["VAULT_TOKEN"]);
         assert_eq!(place.sign_in.values["secret_id"], "/secret");
         let key = &making.keys["TOKEN"];
         let makes = key.makes.as_ref().unwrap();
         assert_eq!(makes.consent, Consent::Browser);
         assert_eq!(makes.create.at, "/value");
         assert_eq!(key.tries.as_ref().unwrap()[0], ["keys", "list"]);
-        assert_eq!(key.pass, ["KEYS_IN_KEYCHAIN"]);
+        assert_eq!(key.pass_env, ["KEYS_IN_KEYCHAIN"]);
     }
 
     #[test]
@@ -906,7 +900,7 @@ mod tests {
         for pass in ["[\"KEYS_*\"]", "\"KEYS\"", "[1]"] {
             refused(
                 changed("[\"KEYS_IN_KEYCHAIN\"]", pass),
-                &["[adapters.vault.keys.TOKEN]", "pass"],
+                &["[adapters.vault.keys.TOKEN]", "pass_env"],
             );
         }
     }

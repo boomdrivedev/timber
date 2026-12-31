@@ -33,6 +33,7 @@ pub mod cloudflare_workers;
 pub mod code;
 pub mod definition;
 pub mod github_release;
+pub(crate) mod held_back;
 pub mod making;
 pub mod nix_cache;
 pub mod onepassword;
@@ -69,59 +70,6 @@ use definition::Definition;
 use runs::{Applying, Runs, StateAt};
 use table::{Named, Table};
 
-/// The variables, each as a definition's `drop` names it, by which a job or the
-/// computer proves who it is or opens the place of its keys. No run of an adapter
-/// sees them where the version is a bolt's, whose program it is ([`withheld`]).
-pub(crate) const PROVES: [&str; 28] = [
-    "ACTIONS_*",
-    "INPUT_*",
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENV",
-    "GITHUB_PATH",
-    "SIGSTORE_ID_TOKEN",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "AWS_PROFILE",
-    "AWS_DEFAULT_PROFILE",
-    "AWS_CONFIG_FILE",
-    "AWS_SHARED_CREDENTIALS_FILE",
-    "AWS_CONTAINER_*",
-    "AWS_WEB_IDENTITY_TOKEN_FILE",
-    "AWS_ROLE_ARN",
-    "AZURE_*",
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "OP_SERVICE_ACCOUNT_TOKEN",
-    "OP_SESSION_*",
-    "OP_CONNECT_*",
-    "BWS_ACCESS_TOKEN",
-    "VAULT_TOKEN",
-    "BAO_TOKEN",
-    AGENT,
-];
-
-/// The computer's SSH agent.
-const AGENT: &str = "SSH_AUTH_SOCK";
-
-/// The variables of the host's that no run of `definition`, its installer among
-/// them, sees beside those that it drops, each as a `drop` names it: what proves who
-/// runs it, and each credential that the policy names. None where `given` is
-/// for the default branch's own version. `nix_cache` keeps the agent, by which Nix
-/// fetches a private input of the flake.
-pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
-    let Some(names) = given.withheld() else {
-        return Vec::new();
-    };
-    let keeps = |name: &&str| definition.name == nix_cache::NAME && *name == AGENT;
-    let proves = PROVES.into_iter().filter(|name| !keeps(name));
-    proves
-        .chain(names.iter().map(CredentialName::as_str))
-        .collect()
-}
-
 /// What an adapter calls the version's files, as an answer names one.
 const WORDS: Words = Words {
     file: "file",
@@ -138,6 +86,22 @@ const NOTES: Words = Words {
 /// table it is handed read; none where no version overwrites another's
 /// ([`Target::place`]).
 pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
+
+/// What git's own runs of an operation are for: the installation's table, and what
+/// the operation is handed, which says whose version it is.
+#[derive(Clone, Copy)]
+struct Of<'a> {
+    table: &'a Table,
+    given: &'a Given,
+}
+
+impl Of<'_> {
+    /// `git`, seeing what the runs see where a bolt wrote the version
+    /// ([`held_back::git`]).
+    fn git(&self, git: &Tool) -> Tool {
+        held_back::git(git, &self.table.pass_env, self.given)
+    }
+}
 
 /// The checkout that runs are made in: the one bound, or another in its place for
 /// as long as an act says ([`Target::run_in`]).
@@ -481,19 +445,19 @@ impl Adapter {
     }
 
     /// Whether a tracked file of the checkout holds a change.
-    fn changed(&self, withheld: &[&str]) -> SeamResult<bool> {
+    fn changed(&self, git: &Tool) -> SeamResult<bool> {
         // git writes the index of the version's tree as it reads its status.
         let status = ["status", "--porcelain", "--untracked-files=no"];
-        let changed = git_with_no_hook(&self.git, &self.checkout.now(), &status, withheld)?;
+        let changed = git_with_no_hook(git, &self.checkout.now(), &status)?;
         Ok(!changed.stdout.trim_ascii().is_empty())
     }
 
     /// The runs from here on made in a worktree of the apply's own at `revision`,
     /// the one that it has where it is there already.
-    fn in_own(&self, revision: &Revision, withheld: &[&str]) -> SeamResult<()> {
+    fn in_own(&self, revision: &Revision, of: Of<'_>) -> SeamResult<()> {
         let has = |own: &Worktree| own.revision() == revision;
         if !self.own.borrow().as_ref().is_some_and(has) {
-            let own = Worktree::of(&self.checkout.bound, revision, withheld)?;
+            let own = Worktree::of(&self.checkout.bound, revision, &of.git(&worktree::tool()))?;
             *self.own.borrow_mut() = Some(own);
         }
         Ok(())
@@ -504,13 +468,12 @@ impl Adapter {
     /// into the deploy, or in the checkout that was given in place of the bound
     /// one ([`Target::run_in`]), refused where that is at another revision or a
     /// tracked file of it holds a change. An index that names none is refused.
-    /// git sees what the runs would see ([`withheld`]).
-    fn at_revision(&self, index: &IndexMeta, version: &Verified, given: &Given) -> SeamResult<()> {
+    /// git sees what the runs would see ([`held_back::git`]).
+    fn at_revision(&self, index: &IndexMeta, version: &Verified, of: Of<'_>) -> SeamResult<()> {
         let name = &self.definition.name;
         let revision = self.revision_of(index, version)?;
-        let withheld = withheld(&self.definition, given);
         if self.checkout.instead.borrow().is_none() {
-            return self.in_own(revision, &withheld);
+            return self.in_own(revision, of);
         }
         let head = self.head()?;
         if head != revision.as_str() {
@@ -521,7 +484,7 @@ impl Adapter {
                 version.version()
             )));
         }
-        if self.changed(&withheld)? {
+        if self.changed(&of.git(&self.git))? {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
                  a version only from its revision as it landed",
@@ -670,7 +633,7 @@ impl Target for Adapter {
     /// that place's answer is none of this installation's.
     fn starts(
         &self,
-        _installation: &Installation,
+        installation: &Installation,
         version: &Verified,
         given: &Given,
     ) -> SeamResult<()> {
@@ -683,11 +646,15 @@ impl Target for Adapter {
         let store = self.reaching.stores.open(version.store())?;
         let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         let revision = self.revision_of(&index, version)?;
-        let withheld = withheld(&self.definition, given);
-        if self.head()? == revision.as_str() && !self.changed(&withheld)? {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        let of = Of {
+            table: &table,
+            given,
+        };
+        if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
             return Ok(());
         }
-        self.in_own(revision, &withheld)
+        self.in_own(revision, of)
     }
 
     /// The apply's worktree goes away.
@@ -762,7 +729,11 @@ impl Target for Adapter {
         };
         self.holds_outputs(&table, &index)?;
         if self.definition.at_revision {
-            self.at_revision(&index, version, given)?;
+            let of = Of {
+                table: &table,
+                given,
+            };
+            self.at_revision(&index, version, of)?;
         }
         let runs = self.runs(&table, installation, given);
         if let Some(state) = runs.state()? {
@@ -778,7 +749,9 @@ impl Target for Adapter {
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
             proof: proof.file(),
         };
+        let held_back = runs.held_back();
         let applied = self.applied(&runs, &applying, &index);
+        let applied = applied.map_err(|not| held_back.beside(not));
         let left = worktree::state_left(&runs.checkout).map(|at| {
             format!(
                 "the state that this deploy wrote is in {} alone, which timber keeps: move it to a \
@@ -788,6 +761,7 @@ impl Target for Adapter {
         });
         match applied {
             Ok(undone) => {
+                held_back.say();
                 let said: Vec<String> = undone.into_iter().chain(left).collect();
                 let said = (!said.is_empty()).then(|| said.join("; "));
                 self.kept(installation, version, said);

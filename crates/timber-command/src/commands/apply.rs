@@ -62,7 +62,6 @@ use timber_seams::{
 };
 
 use crate::commands::{in_aws, now, params};
-use crate::profiles::target::adapter::PROVES;
 use crate::profiles::worktree::Worktree;
 use crate::{render, unsigned, Binding};
 
@@ -245,7 +244,7 @@ fn each(
         };
         let own = preview.revision.as_ref();
         // A bolt wrote the tree, whose attributes pick the filters that git runs.
-        let own = own.map(|revision| Worktree::of(at, revision, &PROVES));
+        let own = own.map(|revision| Worktree::of_a_bolt(at, revision));
         let own = own.transpose();
         let (answer, as_of) = match &own {
             // The one binding goes on, since a job's command holds its drive's

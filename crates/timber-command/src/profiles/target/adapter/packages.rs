@@ -16,7 +16,8 @@
 //! ([`begin_installed`](super::runs::Runs::begin_installed)).
 //! It is handed no credential of the installation, neither in
 //! the variable that the definition's runs read it in nor under its own
-//! name, and nothing of the version
+//! name, and nothing of the version. Of the host's variables it sees what a run
+//! sees, so a private registry's token is named in `pass_env`
 //! (an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run). Its
 //! failure answers in its own last lines, with each secret that timber
 //! knows of hidden.
@@ -31,7 +32,7 @@ use super::runs::Operation;
 use super::table::Named;
 use crate::credentials::file;
 use crate::credentials::sign_in::trimmed;
-use crate::profiles::run::{Ran, Tool};
+use crate::profiles::run::Ran;
 
 /// What installs a program's packages, as a definition's `packages` names
 /// it.
@@ -130,7 +131,7 @@ impl Operation<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
-        let tool = Tool::new("bun", runs.source.clone());
+        let tool = self.tool("bun");
         let ran = tool.ran(Some(&locked), &INSTALL, &drop, &set)?;
         if ran.code == Some(0) {
             return Ok(());
@@ -291,7 +292,7 @@ mod tests {
 
     /// A definition that installs packages, applies and reads.
     const TOOL: &str = "at_revision = true\nfolder = \"{{folder}}\"\npackages = \"bun\"\n\
-                        credentials = \"value\"\ndrop = [\"CLOUDFLARE_*\"]\n\
+                        credentials = \"value\"\npass_env = [\"ACME_NPM_TOKEN\"]\n\
                         env = { TOOL_HOME = \"{{scratch}}\", TOOL_VERSION = \"{{version}}\" }\n\
                         apply = [[\"tool\", \"deploy\"]]\n\
                         [settings]\nfolder = { default = \".\" }\n\
@@ -364,6 +365,8 @@ mod tests {
             ("CLOUDFLARE_API_TOKEN", "the host's token"),
             ("CF_PRODUCTION", TOKEN),
             ("TIMBER_INDEX", "a host's own"),
+            ("ACME_NPM_TOKEN", "npm_9f8e7d"),
+            ("ACME_OTHER", "the host's"),
         ];
         under_env(&host, || apply(&checkout, "app")).unwrap();
         let [install] = bun.calls().try_into().unwrap();
@@ -378,10 +381,15 @@ mod tests {
             "TIMBER_INDEX",
             "TIMBER_VERSION",
             "TOOL_VERSION",
+            "ACME_OTHER",
         ] {
             assert_eq!(install.var(variable), None, "the installer saw {variable}");
         }
         assert!(install.var("TOOL_HOME").is_some());
+        assert!(
+            install.var("ACME_NPM_TOKEN").is_some(),
+            "its registry's token"
+        );
         assert_eq!(
             tool.calls()[0].var("CLOUDFLARE_API_TOKEN"),
             Some(OsStr::new(TOKEN))
@@ -472,7 +480,8 @@ mod tests {
         let (what, said) = unread(apply(&checkout(&[("bun.lock", "{}")]), "."));
         assert_eq!(what, "bun install --frozen-lockfile --ignore-scripts");
         let lines: Vec<&str> = said.lines().collect();
-        assert_eq!(lines.len(), LINES);
+        assert_eq!(lines.len(), LINES + 1);
+        assert!(lines[LINES].contains("pass_env"), "{said}");
         assert_eq!((lines[0], lines[LINES - 1]), ("line 11", "line 30"));
         assert!(tool.calls().is_empty());
     }
@@ -487,8 +496,9 @@ mod tests {
         let checkout = checkout(&[("bun.lock", "{}")]);
         let host = [("ACME_NPM_TOKEN", "npm_9f8e7d")];
         let (_, said) = unread(under_env(&host, || apply(&checkout, ".")));
+        let (buns, _) = said.rsplit_once('\n').unwrap();
         assert_eq!(
-            said,
+            buns,
             "error: GET https://[hidden]@npm.example.com/a - 401, [hidden]\n\
              at https://npm.example.com/a@1.0.0 with [hidden]"
         );

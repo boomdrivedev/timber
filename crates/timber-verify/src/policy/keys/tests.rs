@@ -295,7 +295,7 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
         (
             "[adapters.linear.tells.deployment]\nrun = [\"linear\"]\n",
             "[adapters.linear.tells.deployment] names run, which timber does not know: \
-             [adapters.linear.tells.deployment] holds program, credentials and credential".into(),
+             [adapters.linear.tells.deployment] holds program, credentials, credential and pass_env".into(),
         ),
         (
             "[secrets]\ntoken = \"SECRET\"\n",
@@ -520,6 +520,12 @@ fn a_former_name_is_refused_with_the_line_to_write() {
             "[cache]\nkeep_days = -1\n",
             "[cache] names keep_days, which is expire_after now: \
              write expire_after in its place, a whole number and one unit such as \"30d\"",
+        ),
+        (
+            "[adapters.fly]\ndrop = [\"FLY_*\"]\n",
+            "[adapters.fly] names drop, which is pass_env now: write pass_env in its place, \
+             a list of the variables of the host's that its runs need beside the few that each \
+             run sees, such as [\"NIX_CONFIG\"]",
         ),
     ] {
         assert_eq!(said(text), [words], "{text}");

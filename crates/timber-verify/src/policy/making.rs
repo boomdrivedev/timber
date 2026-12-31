@@ -25,7 +25,7 @@ pub const DEFINITION_KEY_KEYS: [&str; 3] = ["provider", "rights", "page"];
 /// The keys that `keys.<variable>` holds in timber's own definition alone,
 /// each of which makes or runs a thing.
 pub const DEFINITION_KEY_MAKING_KEYS: [&str; 7] = [
-    "consent", "env", "pass", "session", "accounts", "create", "try",
+    "consent", "env", "pass_env", "session", "accounts", "create", "try",
 ];
 
 /// The one placeholder that a page may name: the key's name.

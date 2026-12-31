@@ -333,7 +333,8 @@ with no key read.
 ### Requirement: A tool's program gets the deploy in variables
 
 A tell's program SHALL be run as written, with no shell and no terminal, in
-the checkout. It SHALL see what an apply's run sees, and `TIMBER_DRIVE`,
+the checkout. It SHALL see what an apply's run sees, of the host's the few and
+those that the tell's `pass_env` names, and `TIMBER_DRIVE`,
 `TIMBER_INSTALLATION` as `<component>/<installation>`, `TIMBER_CHANNEL`,
 `TIMBER_STATE` as `started`, `succeeded`, `failed` or `inactive`, `TIMBER_ADDRESS`,
 `TIMBER_RUN`, the address of the run, and `TIMBER_WHY`, why it failed. One
@@ -343,6 +344,11 @@ that has no value SHALL be unset.
 
 - **WHEN** a job of GitHub Actions deploys `1.2.0` of `site`, whose channel is `stable`, to `production` at `https://acme.example`
 - **THEN** the program sees `TIMBER_VERSION=1.2.0`, `TIMBER_INSTALLATION=site/production`, `TIMBER_CHANNEL=stable`, `TIMBER_STATE=succeeded`, `TIMBER_ADDRESS=https://acme.example`, the drive, and in `TIMBER_RUN` the address of that job's run
+
+#### Scenario: A variable that the tell names
+
+- **WHEN** the tell names `pass_env = ["TRACKER_SITE"]`, and timber runs with `TRACKER_SITE` and `TRACKER_REGION` set
+- **THEN** the program sees `TRACKER_SITE` and no `TRACKER_REGION`
 
 #### Scenario: A host with no address to give
 

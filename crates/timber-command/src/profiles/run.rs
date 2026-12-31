@@ -28,12 +28,50 @@ pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
     "GIT_PREFIX",
 ];
 
+/// The variables of the host's that each program of an adapter sees, whoever
+/// wrote the adapter and whichever branch the version is of; one that ends `*`
+/// is each variable that it begins. The page on targets says for each why it is
+/// here, and `pass_env` names any other
+/// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
+pub(crate) const SEEN: [&str; 23] = [
+    // Where programs, the person's files and a program's own files are.
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    // The locale: how text is read, sorted and shown.
+    "LANG",
+    "LANGUAGE",
+    "LC_*",
+    "LOCALE_ARCHIVE",
+    // The certificates that a program trusts a server by.
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NIX_SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "AWS_CA_BUNDLE",
+    // The proxy that a network is reached through.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+];
+
 /// A program a profile runs, and the source its answers name: the seam
 /// and the profile that ran it.
 #[derive(Clone, Debug)]
 pub(crate) struct Tool {
     program: PathBuf,
     source: Source,
+    /// The variables of timber's own environment that its runs see, none
+    /// where they see all but those that a run removes.
+    seen: Option<Vec<String>>,
 }
 
 /// Variables set for one run alone, each a name and its value, set after
@@ -87,17 +125,29 @@ pub(crate) fn in_terminal() -> bool {
     stand_in::TERMINAL.with(std::cell::Cell::get)
 }
 
-/// The environment a run starts with: timber's own, less each variable
-/// `env_drop` names, a name ending `*` naming every variable it begins,
-/// and then each of `env_set`, so one set under a dropped prefix is seen.
-fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsString)> {
+/// Whether `pattern` names the variable `name`: by its whole name, or, where
+/// it ends `*`, by what the name begins with.
+pub(crate) fn names(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => name == pattern,
+    }
+}
+
+/// The environment a run starts with: timber's own, or those of it that
+/// `seen` names where it names some, less each variable `env_drop` names, a
+/// name ending `*` naming every variable it begins, and then each of
+/// `env_set`, so one set under a dropped prefix is seen.
+fn environment(
+    seen: Option<&[String]>,
+    env_drop: &[&str],
+    env_set: EnvSet<'_>,
+) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(name, _)| {
             let name = name.to_string_lossy();
-            !env_drop.iter().any(|drop| match drop.strip_suffix('*') {
-                Some(prefix) => name.starts_with(prefix),
-                None => name == *drop,
-            })
+            seen.is_none_or(|seen| seen.iter().any(|one| names(one, &name)))
+                && !env_drop.iter().any(|drop| names(drop, &name))
         })
         .collect();
     for (name, value) in env_set {
@@ -407,6 +457,20 @@ impl Tool {
         Tool {
             program: program.into(),
             source,
+            seen: None,
+        }
+    }
+
+    /// The tool whose runs see, of timber's own environment, the variables of
+    /// [`SEEN`] and those that `named` names, each by its whole name, and no
+    /// other: a program of an adapter sees what it needs and what somebody
+    /// named for it.
+    pub fn seeing<S: AsRef<str>>(self, named: impl IntoIterator<Item = S>) -> Tool {
+        let named = named.into_iter().map(|name| name.as_ref().to_string());
+        let few = SEEN.into_iter().map(str::to_string);
+        Tool {
+            seen: Some(few.chain(named).collect()),
+            ..self
         }
     }
 
@@ -550,7 +614,7 @@ impl Tool {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
-            env: environment(env_drop, env_set),
+            env: environment(self.seen.as_deref(), env_drop, env_set),
             input: None,
             terminal: false,
             limit: None,
@@ -1003,6 +1067,35 @@ mod tests {
             call.var("PATH").is_some(),
             "the rest of timber's own is kept"
         );
+    }
+
+    #[test]
+    fn a_tool_that_sees_a_few_sees_those_named_and_no_other() {
+        let sh = StandIn::quiet("sh");
+        let host = [
+            ("LC_TIME", "C"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("TIMBER_RUN_NAMED", "a"),
+            ("TIMBER_RUN_NAMED_TOO", "b"),
+            ("TIMBER_RUN_OTHER", "c"),
+        ];
+        let run = tool(sh.program()).seeing(["TIMBER_RUN_NAMED"]);
+        under_env(&host, || {
+            run.ran::<&str>(None, &[], &["LC_*"], &[]).unwrap();
+            run.ran::<&str>(None, &[], &[], &[("TIMBER_RUN_OTHER", OsStr::new("set"))])
+                .unwrap();
+        });
+        let [less, set] = sh.calls().try_into().unwrap();
+        for call in [&less, &set] {
+            assert!(call.var("PATH").is_some());
+            assert_eq!(call.var("TIMBER_RUN_NAMED"), Some(OsStr::new("a")));
+            assert_eq!(call.var("TIMBER_RUN_NAMED_TOO"), None);
+            assert!(call.var("https_proxy").is_some());
+        }
+        assert_eq!(less.var("LC_TIME"), None);
+        assert_eq!(less.var("TIMBER_RUN_OTHER"), None);
+        assert_eq!(set.var("LC_TIME"), Some(OsStr::new("C")));
+        assert_eq!(set.var("TIMBER_RUN_OTHER"), Some(OsStr::new("set")));
     }
 
     #[test]

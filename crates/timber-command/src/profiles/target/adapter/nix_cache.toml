@@ -9,15 +9,35 @@
 [adapters.nix_cache]
 at_revision = true
 credentials = "value"
-drop = [
-  "CACHIX_*",
-  "GIT_DIR",
-  "GIT_WORK_TREE",
-  "GIT_INDEX_FILE",
-  "GIT_COMMON_DIR",
-  "GIT_OBJECT_DIRECTORY",
-  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-  "GIT_PREFIX",
+pass_env = [
+  # Nix's own settings, a token of a private input among them.
+  "NIX_CONFIG",
+  "NIX_USER_CONF_FILES",
+  "NIX_CONF_DIR",
+  "NIX_PATH",
+  "NIX_REMOTE",
+  "NIX_SSHOPTS",
+  "NIX_STORE_DIR",
+  "NIX_STATE_DIR",
+  "NIX_CACHE_HOME",
+  # What git fetches a private input by.
+  "SSH_AUTH_SOCK",
+  "GIT_SSH",
+  "GIT_SSH_COMMAND",
+  "GIT_CONFIG_GLOBAL",
+  # Where Nix, attic and cachix keep their settings and their files.
+  "USER",
+  "LOGNAME",
+  "XDG_CONFIG_HOME",
+  "XDG_CONFIG_DIRS",
+  "XDG_CACHE_HOME",
+  "XDG_DATA_HOME",
+  "XDG_STATE_HOME",
+  "XDG_RUNTIME_DIR",
+  # How a person's terminal is, and whether one is there.
+  "TERM",
+  "NO_COLOR",
+  "CI",
 ]
 apply = [
   [

@@ -58,9 +58,9 @@ impl Worktree {
     /// The worktree of `revision`, of the repository whose checkout is at `of`;
     /// unreadable, with git's words, where git makes none, and saying how to get
     /// the commit where the repository lacks it; refused where the revision holds a
-    /// submodule. git, and so each filter that the tree's attributes pick, sees no
-    /// variable that `withheld` names.
-    pub fn of(of: &Path, revision: &Revision, withheld: &[&str]) -> SeamResult<Worktree> {
+    /// submodule. `writer` is the git that writes the tree, and each filter that
+    /// the tree's attributes pick sees of the host's variables what it does.
+    pub fn of(of: &Path, revision: &Revision, writer: &Tool) -> SeamResult<Worktree> {
         held(of, revision)?;
         with_no_submodule(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
@@ -86,7 +86,7 @@ impl Worktree {
             _held: held,
         };
         git_with_no_hook(
-            &tool(),
+            writer,
             of,
             &[
                 OsStr::new("-c"),
@@ -98,9 +98,15 @@ impl Worktree {
                 made.path().as_os_str(),
                 OsStr::new(revision.as_str()),
             ],
-            withheld,
         )?;
         Ok(made)
+    }
+
+    /// The worktree of `revision`, which a bolt wrote, as [`of`](Worktree::of) makes
+    /// it: git sees the few variables that every program of an adapter sees, and no
+    /// other, since no installation's table is read yet.
+    pub fn of_a_bolt(of: &Path, revision: &Revision) -> SeamResult<Worktree> {
+        Worktree::of(of, revision, &tool().seeing(std::iter::empty::<&str>()))
     }
 
     /// The runs of `seams`' targets made here until the answer is dropped, and
@@ -335,7 +341,7 @@ fn git(at: &Path, args: &[&OsStr]) -> SeamResult<String> {
     Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
 }
 
-fn tool() -> Tool {
+pub(crate) fn tool() -> Tool {
     Tool::new("git", source())
 }
 
@@ -347,7 +353,32 @@ fn source() -> Source {
 mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
-    use crate::profiles::run::Ran;
+    use crate::profiles::run::{under_env, Ran};
+
+    // Requirement: No hook runs where timber has git write a tree
+
+    /// A bolt wrote the tree, whose attributes pick the filters that git runs, and
+    /// no installation's table is read yet.
+    #[test]
+    fn git_writes_a_bolts_tree_seeing_no_variable_beside_the_few() {
+        let common = tempfile::tempdir().unwrap();
+        let printed = common.path().display().to_string();
+        let git = StandIn::new("git", move |_| Ok(Ran::exited(0, printed.clone(), "")));
+        let host = [
+            ("AWS_PROFILE", "theirs"),
+            ("ACME_MADE_UP", "theirs"),
+            ("LANG", "C"),
+        ];
+        under_env(&host, || {
+            Worktree::of_a_bolt(Path::new("/work"), &Revision::new("r2")).unwrap();
+        });
+        let calls = git.calls();
+        let adds =
+            |call: &&crate::profiles::run::Call| call.args_text().iter().any(|arg| arg == "add");
+        let add = calls.iter().find(adds).unwrap();
+        let seen = host.map(|(name, _)| add.var(name).is_some());
+        assert_eq!(seen, [false, false, true]);
+    }
 
     /// A lock that cannot be read says nothing of who holds it, as another person's
     /// does, so its folder stays.
@@ -373,7 +404,7 @@ mod tests {
                 other => panic!("git was asked {other}"),
             })
         });
-        let not = Worktree::of(Path::new("/work"), &Revision::new("r2"), &[]).err();
+        let not = Worktree::of(Path::new("/work"), &Revision::new("r2"), &tool()).err();
         let Some(SeamError::Unreadable(not)) = not else {
             panic!("answered {not:?}")
         };

@@ -32,17 +32,15 @@ const OFF: &str = "TIMBER_HOOK_ENABLED";
 /// `git` run in the checkout at `at` with `args`, with no hook and no monitor of the
 /// files; unreadable in git's words where it exits other than zero. A filter still
 /// runs, which the tree's own attributes pick among those that the person's
-/// configuration names, so git and each sees none of the variables that `withheld`
-/// names, as a tool's run drops them.
+/// configuration names, so git and each sees of the host's variables what `git` does
+/// and none of timber's.
 pub(crate) fn git_with_no_hook<S: AsRef<OsStr>>(
     git: &Tool,
     at: &Path,
     args: &[S],
-    withheld: &[&str],
 ) -> SeamResult<Ran> {
     let mut drop = GIT_REPOSITORY_ENV.to_vec();
     drop.push(DROPPED);
-    drop.extend(withheld);
 
     let listing = ["config", "--null", "--name-only", "--get-regexp", NAMED];
     let mut all = vec![OsStr::new("-C"), at.as_os_str()];
@@ -107,13 +105,14 @@ mod tests {
             })
         });
         let tool = Tool::new("git", Source::new(Seam::Host, "git"));
+        let tool = tool.seeing(["TIMBER_SIGN_IN_TOKEN"]);
         let host = [
             ("TIMBER_SIGN_IN_TOKEN", "the job's"),
             ("AWS_PROFILE", "the person's"),
             ("LANG", "C"),
         ];
         under_env(&host, || {
-            git_with_no_hook(&tool, Path::new("/work"), &["status"], &["AWS_*"]).unwrap();
+            git_with_no_hook(&tool, Path::new("/work"), &["status"]).unwrap();
         });
         let calls = git.calls();
         for call in &calls {

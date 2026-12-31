@@ -86,11 +86,15 @@ impl<'a> Of<'a> {
         }
     }
 
-    fn pass(self) -> &'a [String] {
-        match self {
-            Of::Place(..) | Of::Held(..) => &[],
-            Of::Key(_, _, key) => &key.pass,
-        }
+    /// The variables of the shell's that its runs see beside the few that every
+    /// program sees: those that its definition names, and its own.
+    fn pass_env(self) -> impl Iterator<Item = &'a String> {
+        let own: &[String] = match self {
+            Of::Place(..) => &[],
+            Of::Held(_, place) => &place.held.pass_env,
+            Of::Key(_, _, key) => &key.pass_env,
+        };
+        self.definition().pass_env.iter().chain(own)
     }
 
     fn env(self) -> &'a BTreeMap<String, String> {
