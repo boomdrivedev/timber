@@ -305,8 +305,9 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 debug = false
 
-# The WebAssembly module's build, which crates/timber-verify/build-wasm.sh
-# builds with (booms-webassembly-judge-is-built-for-size): the release
+# The build of each WebAssembly module, timber-verify's and timber-starts',
+# which crates/timber-verify/build-wasm.sh builds with
+# (a-tools-webassembly-module-has-one-recipe-built-for-size): the release
 # profile, optimised for size, with link-time optimisation in one codegen
 # unit and no debug data. It strips the debug data alone and keeps the
 # symbols, as a module stripped of its symbols loses the section that names

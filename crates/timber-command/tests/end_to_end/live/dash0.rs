@@ -576,12 +576,11 @@ fn the_target_group_passes_and_a_dataset_converges_on_a_b_a_and_c_never_losing_a
         String::from_utf8_lossy(&ran.stderr)
     );
     match proof.target.current(&installation, &proof.given()) {
+        // Dash0 answers a dashboard deleted as one that it does not hold.
+        Err(SeamError::Absent(_)) => {}
         Err(SeamError::Unreadable(u)) => {
             let said = u.said.unwrap_or_default();
-            assert!(
-                said.contains("was deleted at") || said.contains("holds no marker"),
-                "{said}"
-            );
+            assert!(said.contains("was deleted at"), "{said}");
         }
         other => panic!("current with the marker deleted answered {other:?}"),
     }

@@ -238,9 +238,11 @@ publish makes the layout, the given one with its parents, the first time
 it asks the store anything, where the path is missing or an empty
 directory, and writes into it thereafter, so a publish refused before it
 asks the store makes none;
-verify and status never make or write one, and answer a layout that is
-not there unreadable naming its path; nothing makes a registry's
-repository.
+verify, status and apply never make one. They read a layout that nobody has
+made as one that holds nothing, so your first look, before you publish, is no
+error. A layout that is there and cannot be read stays an error, and so
+does one that is gone though a version was published to it. `timber rebuild`
+needs the layout to be there. Nothing makes a registry's repository.
 
 ## The names in a registry
 

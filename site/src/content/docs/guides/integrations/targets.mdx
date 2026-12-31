@@ -1483,6 +1483,18 @@ reads run too, names none either (42). The program records what it runs
 where its read finds it; an apply hands it `TIMBER_INDEX` and
 `TIMBER_AT` to record.
 
+Before a first deploy, an adapter that timber ships knows from its program's
+answer that nothing is there, and the apply says so on one line and goes on:
+
+```text
+live of site follows beta: 0.1.0 (sha256:…) applied
+  before: nothing is live yet
+```
+
+A read that failed for another reason, such as a key that is not taken, an
+account that is not reached or no network, stays an error, with the program's
+words and what to check.
+
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
 runs its runs again (119).
@@ -1794,8 +1806,8 @@ return {
 `current` and `report` run `alchemy state read <stack>/<stage>/output
 --config <program>`, in the program's folder, and take the index from
 `/timber/index` and the time from `/timber/at` (89, 91). The read answers
-the version of the last deploy that finished. A stage never deployed is
-unread in Alchemy's own words, and the apply deploys it. A program that
+the version of the last deploy that finished. Where Alchemy's state
+holds no such stage, nothing is live yet, and the apply deploys it. A program that
 returns no `timber` holds no marker: current is unread naming
 `/timber/index`, never a guess, and every apply deploys again.
 
@@ -2536,8 +2548,8 @@ that did not finish.
 
 current and report read the marker with `dash0 dashboards get <id> -o
 json`. They answer its version applied in full, and report when Dash0
-says the marker was last written. They answer unread, never a digest,
-where there is no marker, naming the dataset; where Dash0 holds it
+says the marker was last written. Where Dash0 holds no such marker, nothing is
+live yet. They answer unread, never a digest, where Dash0 holds it
 deleted, naming when; where it names an apply that did not finish,
 naming both versions; and where it is no record of this form or names
 another repository, component or installation, saying what it holds (89,
@@ -2869,10 +2881,11 @@ marks latest, `gh api
 repos/<owner>/<name>/releases/latest`, and answer the index the store
 names the component's version of its tag at; report answers when GitHub
 says that release was last updated too. They answer unread, never a
-digest, where GitHub marks no release latest, naming the repository,
-and where the latest release's tag names no version of the component in
+digest, where GitHub marks none of the published releases latest, naming the
+repository, and where the latest release's tag names no version of the component in
 the store, naming the tag: a release made by hand, or another
-component's (89, 91, 119). A report claim is signed once the latest
+component's (89, 91, 119). Where GitHub lists no published release, nothing is
+live yet. A report claim is signed once the latest
 release names the index applied, as for the other targets.
 
 GitHub marks one release latest for the whole repository, so one
@@ -3044,9 +3057,9 @@ repository's tags in one paginated GraphQL query, and takes the highest
 major version tag, `v0` or `v` and a number with no leading zero, by its
 number. It answers the index of the component's version whose tag
 GitHub holds at that tag's commit, where the store names that index at
-the version and the index names that commit and that major. It answers
-unread, never a digest, where GitHub holds no major version tag, naming
-the repository; where no version of that major is tagged at its commit,
+the version and the index names that commit and that major. Where GitHub
+lists no major version tag, nothing is live yet. It answers unread, never a
+digest, where no version of that major is tagged at its commit,
 a tag made by hand or another component's, naming the tag and the
 commit; and where several are, naming each (89, 119).
 

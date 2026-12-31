@@ -642,10 +642,9 @@ SHALL be refused before the first read.
 Where a definition of timber's own or of a host names `at_revision = true`, the read before the deploy SHALL
 be made in the checkout where its head is the version's revision and no tracked
 file holds a change, and in the apply's worktree everywhere else, as in a bare
-repository. git SHALL take no lock on the checkout's index for it. The report
-SHALL be read in the worktree where the apply made one, and in the checkout
-otherwise. No read SHALL be made before the version is judged, and none SHALL name
-a placeholder of the version.
+repository. The report SHALL be read in the worktree where the apply made one, and
+in the checkout otherwise. No read SHALL be made before the version is judged, and
+none SHALL name a placeholder of the version.
 
 #### Scenario: A Worker that a later merge renamed
 
@@ -656,6 +655,16 @@ a placeholder of the version.
 
 - **WHEN** the checkout's head is the version's revision, no tracked file holds a change, and the read answers the version's index
 - **THEN** the read and the report run in the checkout, and no worktree is made
+
+### Requirement: The checkout's status is read with no lock
+
+Where timber has git read whether a tracked file of a checkout holds a change, git
+SHALL take no lock on that checkout's index.
+
+#### Scenario: A commit made meanwhile
+
+- **WHEN** a person commits in the checkout while an apply reads its status
+- **THEN** the commit finds no lock of timber's, and the index is as the person left it
 
 ### Requirement: A commit that the clone lacks is unreadable
 
@@ -958,6 +967,19 @@ the reason, and no program SHALL be run.
 
 - **WHEN** the checkout has no remote, and a definition's read names `{{repository}}`
 - **THEN** current answers unreadable with the reason, and no program is run
+
+### Requirement: No answer shows a script
+
+An answer that names a command run SHALL show `<script>` for each argument of
+more than one line. A failed read of a definition that timber ships SHALL name
+the installation, and give on one line what matters of its program's words: the
+line with its service's error code, else the first; and, unless the
+definition's own script says why, what to check.
+
+#### Scenario: A script that fails
+
+- **WHEN** the run `["bun", "-e", "<a script of many lines>"]` of an apply exits 1 saying `no such version`
+- **THEN** the answer names `bun -e <script>`, carries `no such version`, and holds no line of the script
 
 ### Requirement: An apply hands its runs the version's notes
 

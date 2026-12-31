@@ -12,7 +12,7 @@ use std::path::Path;
 
 use timber_seams::{Branch, SeamError, SeamResult};
 
-use super::copy::HEADS;
+use super::copy::{Refs, HEADS};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
 /// How many times the remote is listed for objects it then does not give.
@@ -103,7 +103,8 @@ const MAIN: &str = "main";
 
 /// The default branch of the repository at `repository`, read with `git`, as
 /// [`timber_seams::Landing::default_branch`] says it: by the remote at
-/// `address` where one is bound.
+/// `address` where one is bound, and where that does not answer, by what it
+/// said last, in timber's copy or else in git's.
 pub(super) fn default_branch(
     git: &Tool,
     repository: &Path,
@@ -131,6 +132,7 @@ pub(super) fn default_branch(
         }
         return the_only_one(git, &run);
     };
+    let kept = Refs { git, repository };
     match run(&["ls-remote", "--symref", address, "HEAD"], &[0]) {
         Ok(ran) => {
             let said = String::from_utf8_lossy(&ran.stdout);
@@ -138,9 +140,16 @@ pub(super) fn default_branch(
                 let (branch, name) = line.strip_prefix("ref: ")?.split_once('\t')?;
                 (name == "HEAD").then(|| branch.strip_prefix(HEADS))?
             });
-            Ok(Branch::new(head.unwrap_or(MAIN)))
+            let branch = Branch::new(head.unwrap_or(MAIN));
+            // The answer is the remote's, whether or not it could be kept for
+            // when the remote is away.
+            let _ = kept.keep_default(&branch);
+            Ok(branch)
         }
         Err(not @ SeamError::Unreadable(_)) => {
+            if let Some(branch) = kept.default()? {
+                return Ok(branch);
+            }
             let copy = format!("refs/remotes/{address}/");
             named(&format!("{copy}HEAD"), &copy)?.ok_or(not)
         }

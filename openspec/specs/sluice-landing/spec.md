@@ -449,7 +449,7 @@ every answer says so.
 
 #### Scenario: A landing after the fetch
 
-- **WHEN** sluice lands a revision after the host last fetched the branch, the remote is then removed, and landed is asked of the revision
+- **WHEN** sluice lands a revision after the host last fetched the branch, by timber or by git, the remote is then removed, and landed is asked of the revision
 - **THEN** it answers not landed from the copy, saying when the branch was fetched, never landed
 
 #### Scenario: A branch on one host

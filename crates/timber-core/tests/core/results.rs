@@ -183,12 +183,23 @@ fn a_file_that_a_bolt_pushed_under_the_same_name_is_refused() {
     let since = store.calls().len();
     assert!(matches!(publish_lib(&world), Ok(Published::Version { .. })));
     let calls = store.calls();
-    let read = |digest: &Digest| {
-        let given = |call: &&Call<StoreOp>| call.given.to_string().contains(digest.as_str());
-        calls[since..].iter().any(|call| given(&call))
+    let asked_of = |digest: &Digest| {
+        let given = |call: &Call<StoreOp>| call.given.to_string().contains(digest.as_str());
+        calls[since..].iter().any(given)
     };
-    assert!(read(&made), "main's file was not taken");
-    assert!(!read(&bolts), "the bolt's file was taken");
+    assert!(!asked_of(&bolts), "the bolt's file was taken");
+    // What each restore of the output was given is the file taken for it.
+    let restores = world.fakes.build.calls();
+    let restored: Vec<&str> = restores
+        .iter()
+        .filter(|call| call.given["build"] == build.as_str())
+        .map(|call| call.given["digest"].as_str().unwrap())
+        .collect();
+    assert!(!restored.is_empty(), "no file was taken: {restores:?}");
+    assert!(
+        restored.iter().all(|digest| *digest == made.as_str()),
+        "another file than main's was taken: {restored:?}"
+    );
 }
 
 #[test]

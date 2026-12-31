@@ -1,6 +1,8 @@
 /target
 # The release's archives, which crates/timber/dist.sh packs
 /crates/timber/dist/
+# The rule of when's, which crates/timber-starts/dist-wasm.sh packs
+/crates/timber-starts/dist/
 .devenv/
 .devenv.flake.nix
 devenv.local.nix

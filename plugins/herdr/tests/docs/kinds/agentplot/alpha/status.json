@@ -336,25 +336,25 @@
             "runs": {
               "error": {
                 "kind": "absent",
-                "message": "the store (bound) holds no a counted report of installation web of app",
+                "message": "the store (bound) holds no report yet of what installation web of app runs",
                 "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of installation web of app"
+                "what": "report yet of what installation web of app runs"
               }
             },
             "state": {
               "error": {
                 "kind": "absent",
-                "message": "the store (bound) holds no a counted report of installation web of app",
+                "message": "the store (bound) holds no report yet of what installation web of app runs",
                 "next": [],
                 "source": {
                   "seam": "store",
                   "profile": "bound"
                 },
-                "what": "a counted report of installation web of app"
+                "what": "report yet of what installation web of app runs"
               }
             }
           }

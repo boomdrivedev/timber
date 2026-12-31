@@ -487,7 +487,19 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
         name: OutputName::new("site"),
         files: vec![],
     };
-    write(&host.fakes.seams(), &site, &BuildId::new("c3d4")).unwrap();
+    let c3d4 = BuildId::new("c3d4");
+    let written = write(&host.fakes.seams(), &site, &c3d4).unwrap();
+    // The pass names the file, and the policy lists its signer.
+    host.fakes.landing.pushed(&c3d4, &written.entry.digest);
+    host.fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new("landing"),
+        verified_by: "landing's key".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("test")],
+        root: None,
+        installations: None,
+        machines: None,
+    }]);
 
     let (code, printed) = host.run(&["sync", "--json"]);
     assert_eq!(code, 0, "{printed}");

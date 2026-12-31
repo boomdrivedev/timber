@@ -224,6 +224,7 @@ impl LandingRig for SluiceRig {
 
     /// The remote removed, and git's words for listing it.
     fn unreachable(&self) -> String {
+        self.scratch.repo.forget_gits_copy();
         fs::remove_dir_all(&self.scratch.remote).unwrap();
         git_fails(
             &self.scratch.repo.path,
@@ -805,6 +806,8 @@ fn nothing_is_carried_or_pruned_by_landings_as_last_fetched() {
 
     assert!(read(&rig.landing, MAIN, landed.as_str()).0);
     assert_eq!(newest(&rig.landing).len(), 1);
+    // As each act asks before it goes on.
+    assert_eq!(rig.landing.default_branch(), Ok(main_branch()));
     rig.landed_on(&Branch::new("bolt/x"), &[passed(&bolts)]);
     let gone = rig.scratch.path().join("gone.git");
     fs::rename(&rig.scratch.remote, &gone).unwrap();

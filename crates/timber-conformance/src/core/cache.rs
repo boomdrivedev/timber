@@ -1009,9 +1009,10 @@ fn listed(world: &FakeWorld) -> Vec<BuildId> {
 }
 
 /// A revision `main` landed after the head, with no verdict, so the
-/// head's is a landing before `main`'s newest.
+/// head's is a landing before `main`'s newest: a commit of the history, since a
+/// follow reads the policy at the newest landing.
 fn landed_after_the_head(world: &FakeWorld) -> Revision {
-    let later = Revision::new(format!("{:040x}", 0x1a7e5));
+    let later = world.grow();
     world.land(&later, &[]);
     later
 }

@@ -96,7 +96,7 @@ remote bound, the repository is the landing and every answer says so.
 
 #### Scenario: Landed on the remote after the fetch
 
-- **WHEN** a revision reaches the remote's branch after the host last fetched it, the remote is then removed, and landed is asked of the revision
+- **WHEN** a revision reaches the remote's branch after the host last fetched it, by timber or by git, the remote is then removed, and landed is asked of the revision
 - **THEN** it answers not landed from the copy, saying when the copy was fetched, never landed
 
 #### Scenario: No remote bound

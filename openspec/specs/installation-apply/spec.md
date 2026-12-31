@@ -147,7 +147,7 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 #### Scenario: The person's checkout
 
 - **WHEN** that checkout holds a change to a tracked file
-- **THEN** its head and that file are as they were, and `git worktree list` names it alone
+- **THEN** its head and that file are as they were, and `git worktree list` names no worktree that the apply made
 
 ### Requirement: An apply goes out once the branch moved on
 
@@ -173,7 +173,7 @@ lock it cannot read, and any other of the repository's.
 #### Scenario: A kill
 
 - **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
-- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+- **THEN** the version goes out, `git worktree list` names no worktree that an apply made, and the checkouts of the builds stay
 
 #### Scenario: Two at once
 
@@ -611,6 +611,23 @@ target's apply SHALL be the answer, in the target's words verbatim (59).
 
 - **WHEN** the head is applied to an installation whose target answers current and report unreadable, saying it holds no marker
 - **THEN** the apply is asked, and the answer names the version applied with current before and the report after as those unreadable answers, never as converged
+
+### Requirement: A first deploy says in one line that nothing is live yet
+
+Where the target's `current` answers absent, apply SHALL print `before:
+nothing is live yet` and go on. A target SHALL answer so only where what it
+reads through says that nothing is there; any other failure is unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A site's first deploy
+
+- **WHEN** `live` follows `beta` with `cloudflare_workers`, and Cloudflare answers that it holds no such Worker
+- **THEN** apply prints `  before: nothing is live yet`, deploys, and prints no other line of what ran before
+
+#### Scenario: A key that Cloudflare does not take
+
+- **WHEN** the read before the deploy fails with `Authentication error [code: 10000]`
+- **THEN** what ran before is an error of two lines, the second those words with what to check, and no line says that nothing is live
 
 ### Requirement: Apply moves no name and makes no store
 

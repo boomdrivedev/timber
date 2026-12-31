@@ -134,7 +134,12 @@ pub fn run(
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     // Of a branch that makes no versions alone, whose publish is refused.
-    let left_out = follow::left_out(binding, at, &args.branch);
+    // A checkout with no working tree asks the landing nothing.
+    let has_a_tree = |b: &Binding| b.history(at).is_ok_and(|h| h.workdir().is_some());
+    let left_out = match binding {
+        Ok(bound) if has_a_tree(bound) => follow::left_out(binding, at, &args.branch),
+        _ => None,
+    };
     let mut warnings: Vec<String> = left_out.into_iter().collect();
     warnings.extend(render::warnings_of(binding));
     let Some(revision) = &args.revision else {

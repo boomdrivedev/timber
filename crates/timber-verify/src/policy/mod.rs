@@ -495,6 +495,7 @@ use weir_duration::{parse_duration, DurationOptions};
 
 use crate::profiles::signer::{self, public_key};
 use crate::trust::Roots;
+use crate::written::key;
 
 use declarations::{BuildTable, RawComponent, RawProjection, RawRule};
 pub use integrations::no_such_adapter;
@@ -1435,11 +1436,13 @@ fn listed(components: &[ComponentName]) -> String {
 
 /// The name a table of `section` takes for `name` in `component`:
 /// `[<section>.<name>]` where no component is declared, and
-/// `[<section>.<component>.<name>]` where one is.
+/// `[<section>.<component>.<name>]` where one is, each as a file heads it: a
+/// name that is no bare key, as a pattern's is, stands in quotes.
 fn table_name(section: &str, component: &Option<ComponentName>, name: &str) -> String {
+    let name = key(name);
     match component {
         None => format!("[{section}.{name}]"),
-        Some(component) => format!("[{section}.{component}.{name}]"),
+        Some(component) => format!("[{section}.{}.{name}]", key(component.as_str())),
     }
 }
 
@@ -2520,7 +2523,7 @@ fn pattern_of(
 
 /// The table of the channel pattern `name` of `component`, as a file heads it.
 fn pattern_table(component: &Option<ComponentName>, name: &str) -> String {
-    table_name("channels", component, &format!("\"{name}\""))
+    table_name("channels", component, name)
 }
 
 /// The first key of a pattern's table that would gate a channel, none where it

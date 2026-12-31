@@ -43,13 +43,13 @@ by value, each in the variable the installation names, such as
 
 ### Requirement: The cloudflare_workers adapter deploys the archive at the version's revision
 
-The definition SHALL name `packages = "bun"`, for the wrangler the
-lockfile fixes. Its apply SHALL then run, in order, at the index's
-revision: the check that the packages hold a wrangler; `mkdir <scratch>/site`;
-`tar -xzf <files>/<archive> -C <scratch>/site`; `bun x --no-install --bun
-wrangler deploy --assets <scratch>/site --tag <version> --message <index>`; and the run that marks the deploy
-finished. The site's Wrangler configuration names the Worker and its
-domains. The apply SHALL stop at the first run that fails.
+The definition SHALL name `packages = "bun"`. Its apply SHALL then run, in order,
+at the index's revision: the check that the packages hold a wrangler; `mkdir
+<scratch>/site`; `tar -xzf <files>/<archive> -C <scratch>/site`; `bun x
+--no-install --bun wrangler deploy --assets <scratch>/site --tag <version>
+--message <index>`; and the run that marks the deploy finished. The site's Wrangler
+configuration names the Worker and its domains. The apply SHALL stop at the first
+run that fails.
 
 #### Scenario: A site deployed
 
@@ -176,7 +176,8 @@ time it converged (`timber-meets-each-system-through-an-adapter@bf91dc200fd8`).
 Where the latest deployment has another message or none, or its traffic
 is split, the read SHALL exit other than zero and say which on standard
 error, so current and report answer unreadable and an apply deploys. A
-failure of wrangler's SHALL be answered in its own words.
+failure of wrangler's SHALL be answered in its own words, cut to what matters,
+but for a Worker that does not exist, where nothing is live.
 
 #### Scenario: A deploy that did not finish is read
 
@@ -195,8 +196,13 @@ failure of wrangler's SHALL be answered in its own words.
 
 #### Scenario: A Worker that does not exist
 
-- **WHEN** `wrangler deployments status` exits 1 saying the Worker does not exist
-- **THEN** current answers unreadable in Cloudflare's words, and the apply goes on to deploy
+- **WHEN** `wrangler deployments status` exits 1 with Cloudflare's code for a Worker that the account does not hold, `[code: 10007]`
+- **THEN** current and report answer absent, and the apply goes on to deploy
+
+#### Scenario: A key or an account that Cloudflare does not take
+
+- **WHEN** `wrangler deployments status` exits 1 with another code or with none, as for a key not taken, an account not reached or no network
+- **THEN** current answers unreadable in wrangler's words, and never absent
 
 ### Requirement: The cloudflare_workers adapter's archive names one output
 

@@ -132,8 +132,7 @@ names or the given one, when its path is missing or an empty directory,
 and write into it thereafter; push SHALL need no `[signing]`, since it
 signs nothing. verify, status, sync and rebuild SHALL never make a
 layout, and only sync's binding writes into one, what a fetch keeps (60,
-core.32): verify over a layout that is not there SHALL answer unreadable
-with the operating system's words.
+core.32).
 
 #### Scenario: The first publish on a laptop
 
@@ -147,13 +146,13 @@ with the operating system's words.
 
 #### Scenario: verify over no layout
 
-- **WHEN** verify runs while the layout path the file names does not exist
-- **THEN** it exits 3 naming the layout, and no directory is made
+- **WHEN** verify runs for a version that no record names, while the layout path the file names does not exist
+- **THEN** it exits 4 naming the version's name and the layout, and no directory is made
 
 #### Scenario: verify over no given layout
 
-- **WHEN** verify runs on a host with no bindings file and no given layout yet
-- **THEN** it exits 3 naming the given layout's path, and no directory is made
+- **WHEN** verify runs for a version that no record names, on a host with no bindings file and no given layout yet
+- **THEN** it exits 4 naming the version's name and the given layout's path, and no directory is made
 
 #### Scenario: The first push on a landing host
 
@@ -169,6 +168,31 @@ with the operating system's words.
 
 - **WHEN** sync must fetch a public package on a host whose file names `[cache.npm]` and a layout path that does not exist
 - **THEN** the pin is answered unreadable naming the layout, and no directory is made
+
+### Requirement: A layout that nobody has made holds nothing
+
+Where nothing is at the path of the layout that the host binds, or an empty
+directory, each read of it SHALL answer as a layout that holds nothing does,
+and each write by a command that makes none SHALL be unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`). Anything else
+there that is no layout SHALL be unreadable, and so SHALL a layout that is gone
+where a version's record names it. A rebuild SHALL be unreadable over either,
+since it writes the record from the store.
+
+#### Scenario: The first apply
+
+- **WHEN** nothing was ever published on a host, `preview` follows `alpha/*`, and `timber apply preview` runs
+- **THEN** it exits 4 naming `alpha/*`, and no directory is made
+
+#### Scenario: A layout that is there and broken
+
+- **WHEN** the layout's `oci-layout` is not JSON, or its path is a link to a directory that is gone, and a command reads it
+- **THEN** it is unreadable naming the layout
+
+#### Scenario: A layout that a record names is gone
+
+- **WHEN** a version was published to the layout that the host binds, the layout is removed, and the version is read
+- **THEN** it is unreadable naming the layout
 
 ### Requirement: A laptop publishes a sluice landing from the installed binary
 
@@ -331,7 +355,7 @@ C.6).
 #### Scenario: A host that never published
 
 - **WHEN** status is bound on a host with no bindings file whose given layout is not there
-- **THEN** the binding is made, the store answers every operation unreadable naming the layout, and no layout is made
+- **THEN** the binding is made, the store is read as one that holds nothing, and no layout is made
 
 ### Requirement: Status needs only what it asks
 
@@ -347,7 +371,7 @@ and the drive store of the drive's store; it SHALL need no `[signing]` (60,
 
 #### Scenario: A store that cannot be opened
 
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there
+- **WHEN** status is bound by a file whose `[store]` names a layout whose `oci-layout` cannot be read
 - **THEN** the binding is made, the channels are read from the drive's store, and the store answers every operation unreadable naming the layout
 
 ### Requirement: A host with no bindings file is bound to the given profiles
@@ -579,9 +603,9 @@ and names no installation's target.
 ### Requirement: Status's given layout is opened and never made
 
 Where the host holds no bindings file, status SHALL be bound to the
-given layout as the store, opened and never made, and a layout that is
-not there SHALL be bound as a store whose every operation answers unreadable with the
-opening's words. Status SHALL write nothing to bind the given bindings
+given layout as the store, opened and never made, and a layout that
+cannot be opened SHALL be bound as a store whose every operation answers
+unreadable with the opening's words. Status SHALL write nothing to bind the given bindings
 (60).
 
 #### Scenario: A clone with no remote and no layout
@@ -687,7 +711,7 @@ each be absent naming the binding, and no signer reached (145, 135).
 #### Scenario: A host with no layout
 
 - **WHEN** a host whose given store is a layout that does not exist is bound for prune
-- **THEN** no layout is made, and the store's answers say the layout is not there
+- **THEN** no layout is made, and the store lists no entry
 
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
@@ -933,7 +957,7 @@ are read and each installation is answered from its copy (61).
 
 #### Scenario: Installations answered from the copy
 
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an installation's reports
+- **WHEN** status is bound by a file whose `[store]` names a layout whose `oci-layout` cannot be read, and the host's copy holds an installation's reports
 - **THEN** that installation is answered from the copy, and the channels are read
 
 ### Requirement: The file names an upstream for each ecosystem the pull-through cache serves

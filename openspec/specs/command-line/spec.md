@@ -421,12 +421,12 @@ error, which the merge queue gives as the run's outcome
 `timber publish` SHALL render the cache entries it reads from the
 store into the working tree of the checkout it runs in, and SHALL answer
 absent naming the working tree where the checkout has none, before
-anything is read of the store (135).
+anything is read of the store or asked of the landing (135).
 
 #### Scenario: A bare repository
 
 - **WHEN** `timber publish` runs in a repository with no working tree, for a landing with verdicts
-- **THEN** it answers absent naming the working tree it would render into, and the store is asked nothing
+- **THEN** it answers absent naming the working tree it would render into, and the store and the landing are asked nothing
 
 ### Requirement: Apply binds the repository's targets
 

@@ -37,7 +37,7 @@ drive local, store timber_local: no backend
 
 installations: 0 running what they should · 1 behind · 1 waiting on a person · 1 cannot be read
 db cannot be read · follows repository beta
-  runs: absent — the store (bound) holds no a counted report of installation db of repository
+  runs: absent — the store (bound) holds no report yet of what installation db of repository runs
   should run 0.2.0 sha256:111111111111
 desk waiting on a person · follows repository desk
   runs 0.1.0 sha256:222222222222 since 2026-10-26T07:34:00Z

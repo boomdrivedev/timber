@@ -36,6 +36,7 @@ tasks:
       - 'module/**/*'
       - 'build-wasm.sh'
       - 'test-wasm.sh'
+      - 'wasm-opt/*'
       - 'check-dependencies.sh'
       - 'project://^?group=sources'
       - '/Cargo.toml'

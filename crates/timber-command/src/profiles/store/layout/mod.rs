@@ -194,6 +194,24 @@ impl Layout {
         }
     }
 
+    /// Whether nobody has made a layout at `path`: nothing is there, or an
+    /// empty directory. A layout half made is there, and so is a link that
+    /// leads nowhere, at `path` or above it: an open says what is wrong with
+    /// each.
+    pub fn is_nothing(path: &Path) -> bool {
+        for at in path.ancestors() {
+            match fs::symlink_metadata(at) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(_) => return false,
+                Ok(_) if at == path => {
+                    return fs::read_dir(at).is_ok_and(|mut held| held.next().is_none())
+                }
+                Ok(_) => return fs::metadata(at).is_ok_and(|above| above.is_dir()),
+            }
+        }
+        false
+    }
+
     /// Whether the layout is made, which its `oci-layout`, written last,
     /// says.
     fn is_made(&self) -> bool {

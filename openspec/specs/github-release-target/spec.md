@@ -225,16 +225,22 @@ tag names, read in the store that the record names (`version-stores`)
 ### Requirement: current is unread where no release names a version
 
 Where the table does not set `draft = true`, current SHALL answer unread
-with the reason, never a digest, where GitHub marks no release latest,
-naming the repository, and where the latest release's tag names no
+with the reason, never a digest, where GitHub marks no release latest and
+lists a published one, naming the repository, and where the latest release's tag names no
 version of the component that the drive store records or, where
 `version-stores` reads it there, the bound store holds, naming the tag
-(119).
+(119). Where GitHub lists the releases and none is published, current SHALL
+answer absent.
 
 #### Scenario: A repository with no release
 
-- **WHEN** the table does not set `draft = true`, and GitHub answers `gh: Not Found (HTTP 404)` for the latest release
-- **THEN** current is unread naming the repository, and is no digest
+- **WHEN** the table does not set `draft = true`, and GitHub answers `gh: Not Found (HTTP 404)` for the latest release and lists no release but drafts
+- **THEN** current is absent
+
+#### Scenario: A repository that the key may not see
+
+- **WHEN** the table does not set `draft = true`, and GitHub answers `gh: Not Found (HTTP 404)` for the latest release and for the list of releases
+- **THEN** current is unread in `gh`'s words, and is not absent
 
 #### Scenario: A release made by hand
 
@@ -426,15 +432,15 @@ index names that revision and that major (89, rule core.4).
 ### Requirement: A draft table's current is unread where no major version tag names a version
 
 Where the table sets `draft = true`, current SHALL answer unread with
-the reason, never a digest, in three cases: GitHub holds no major
-version tag, which names the repository; no version of that major is
+the reason, never a digest, in two cases: no version of that major is
 tagged at the highest tag's commit, which names the tag and the commit;
-and several versions are tagged there, which names each tag (119).
+and several versions are tagged there, which names each tag (119). Where GitHub
+lists the tags and none is a major version tag, current SHALL answer absent.
 
 #### Scenario: No major version tag
 
 - **WHEN** the table sets `draft = true`, and GitHub holds the tag `v1.4.0` and no major version tag
-- **THEN** current is unread naming the repository, and is no digest
+- **THEN** current is absent
 
 #### Scenario: A major version tag made by hand
 

@@ -432,7 +432,8 @@ fn part<T>(
 /// move, its asker's kind, the signer it was told by and, for a person's
 /// move, the member that signer is, by their principal's id, and the
 /// ledger's entry the move counts for good at; then what the
-/// installation ran before and what the target's report says it runs
+/// installation ran before, on one line where the target knows that nothing is
+/// live there yet, and what the target's report says it runs
 /// after, each its digest or its unread answer, and beneath it the report's
 /// note, where it holds one; and the report claim's
 /// digest, or the answer given in its place, and beneath it, where the
@@ -469,7 +470,10 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Applied>) -> io::Result<()> {
     if let Some(stands) = &applied.stands {
         writeln!(out, "    {stands}")?;
     }
-    part(out, "before", &applied.current, ToString::to_string)?;
+    match &applied.current {
+        Err(SeamError::Absent(_)) => writeln!(out, "  before: nothing is live yet")?,
+        current => part(out, "before", current, ToString::to_string)?,
+    }
     part(out, "runs", &applied.running, |running| {
         format!("{}, converged {}", running.digest, running.converged_at)
     })?;
@@ -1422,6 +1426,11 @@ mod tests {
         assert_eq!(source_of(&hosts)["seam"], "drive_store", "{hosts}");
     }
 
+    /// What wrangler prints for a Worker that the account does not hold.
+    const NO_WORKER: &str = "\u{2718} [ERROR] A request to the Cloudflare API failed.\n\n  \
+                             This Worker does not exist on your account. [code: 10007]\n\n\n\
+                             If you think this is a bug, please open an issue\n";
+
     /// A Worker as a stand-in `bun` keeps it, `s`'s checkout holding the
     /// lockfile that fixes its packages: the deploy's mark is kept, and read
     /// back with [`CONVERGED`]; the mark beside it.
@@ -1441,7 +1450,7 @@ mod tests {
                         let read = json!({ "index": index, "at": CONVERGED });
                         Ran::exited(0, read.to_string(), "")
                     }
-                    None => Ran::exited(1, "", "This Worker does not exist on your account.\n"),
+                    None => Ran::exited(1, "", NO_WORKER),
                 },
                 _ => Ran::exited(0, "", ""),
             })
@@ -1475,10 +1484,7 @@ mod tests {
         assert_eq!(code, render::OK, "{printed}");
         let first: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(first["value"]["applied"], true, "{printed}");
-        assert!(
-            printed.contains("This Worker does not exist on your account."),
-            "{printed}"
-        );
+        assert_eq!(first["value"]["current"]["error"]["kind"], "absent");
         assert_eq!(
             mark.borrow().as_deref(),
             Some(s.second.to_string().as_str())
@@ -1493,6 +1499,62 @@ mod tests {
         assert_eq!(second["value"]["report"], first["value"]["report"]);
         assert_eq!(s.reports_on(&s.second).len(), 1, "{printed}");
         assert_eq!(deploys(), 1, "deployed again");
+    }
+
+    // Requirement: A first deploy says in one line that nothing is live yet
+
+    /// The lines of `live`'s apply that say what it ran before, the read
+    /// failing with `words`.
+    fn before(words: &'static str) -> String {
+        let s = Scratch::new();
+        s.declares(
+            "live",
+            "beta",
+            "cloudflare_workers",
+            json!({ "archive": COMPONENT }),
+        );
+        fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
+        let _bun = StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            Ok(match (args[0].as_str(), args.get(2)) {
+                ("-e", None) => Ran::exited(1, "", words),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = StandIn::quiet("mkdir");
+        let _tar = StandIn::quiet("tar");
+        let (_, printed) = s.run_over(&Ok(s.binding_of_targets()), &["apply", "live"]);
+        assert!(!printed.contains("Bun.spawnSync"), "a script: {printed}");
+        let (_, after) = printed.split_once("  before:").expect("what ran before");
+        let (before, _) = after.split_once("  runs:").expect("what runs");
+        before.to_string()
+    }
+
+    #[test]
+    fn a_first_deploy_says_in_one_line_that_nothing_is_live_yet() {
+        assert_eq!(before(NO_WORKER), " nothing is live yet\n");
+    }
+
+    #[test]
+    fn a_read_that_failed_is_an_error_in_two_lines_and_never_nothing_live() {
+        let said = before(
+            "\u{2718} [ERROR] A request to the Cloudflare API failed.\n\n  \
+             Authentication error [code: 10000]\n\n\nIf you think this is a bug\n",
+        );
+        let lines: Vec<&str> = said.trim().lines().map(str::trim).collect();
+        assert_eq!(lines.len(), 2, "{said}");
+        assert!(
+            lines[0].ends_with(&format!(
+                "could not read what installation live of {COMPONENT} runs"
+            )),
+            "{said}"
+        );
+        assert_eq!(
+            lines[1],
+            "Authentication error [code: 10000] (check the installation's key, its account and \
+             the network, then apply again)"
+        );
+        assert!(!said.contains("nothing is live"), "{said}");
     }
 
     // Requirement: Apply counts a person's head through the counted

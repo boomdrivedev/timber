@@ -77,6 +77,19 @@ core.10).
 - **WHEN** the archive of an output's task hash, made on another host, is placed in the outputs directory of the checkout the build is bound over, and ensure is asked for that output at the revision in a repository where the task has never run
 - **THEN** moon answers the task from its cache without running its command, and the output's declared files hold the bytes the other host's build wrote
 
+### Requirement: A revision's checkout stays for the next asking
+
+The checkout of a revision SHALL be a detached worktree at
+`timber/builds/<commit>` under the repository's common git directory. Ensure and
+restore SHALL make it where it is not there, and use it as it is where it is,
+and no command SHALL remove it, since a report reads the run that moon recorded
+in it.
+
+#### Scenario: A build and an apply after it
+
+- **WHEN** a version is built on a computer, and an apply of it ends there
+- **THEN** the checkout of the version's revision is there, and the next asking of that revision uses it
+
 ### Requirement: A task is made again where its archive is gone
 
 Where moon holds neither an archive nor a manifest of what the run before

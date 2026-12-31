@@ -88,6 +88,11 @@ nothing there and ask for the thing.
 - **WHEN** the person used `op` in the same terminal a minute before, and agrees to a vault
 - **THEN** the runs start in another terminal than timber's, where 1Password asks for the fingerprint again
 
+#### Scenario: The runs of one place
+
+- **WHEN** the setup starts three programs, one after another, for one place
+- **THEN** all three have the same terminal, also where the end of the first closed each hold on it, and another place's have another
+
 #### Scenario: Refused on the page
 
 - **WHEN** the person refuses on Cloudflare's page

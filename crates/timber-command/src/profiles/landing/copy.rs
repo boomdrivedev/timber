@@ -27,6 +27,9 @@ pub(super) const HEADS: &str = "refs/heads/";
 /// Where the copy is kept.
 const COPY: &str = "refs/timber/landing/";
 
+/// Which of the copy's branches the remote named its default one, last.
+const HEAD: &str = "refs/timber/landing/HEAD";
+
 /// The message of each entry the copy's reflogs hold.
 const FETCHED: &str = "timber: fetched from the landing's remote";
 
@@ -199,6 +202,25 @@ impl Refs<'_> {
     pub fn head(&self, name: &str) -> SeamResult<Option<(String, u64)>> {
         let head = self.held(name)?.remove(name);
         Ok(head.zip(self.when(name)?))
+    }
+
+    /// Keeps `branch` as the default one that the remote just named, where the
+    /// copy names another.
+    pub fn keep_default(&self, branch: &Branch) -> SeamResult<()> {
+        if self.default()?.as_ref() == Some(branch) {
+            return Ok(());
+        }
+        let name = of(&format!("{HEADS}{branch}"));
+        self.git(&["symbolic-ref", "-m", FETCHED, HEAD, &name], &[0])
+            .map(|_| ())
+    }
+
+    /// The default branch that the remote named last; `None` where timber
+    /// never read it there.
+    pub fn default(&self) -> SeamResult<Option<Branch>> {
+        let ran = self.git(&["symbolic-ref", "--quiet", HEAD], &[0, 1])?;
+        let said = String::from_utf8_lossy(&ran.stdout);
+        Ok(said.trim().strip_prefix(&of(HEADS)).map(Branch::new))
     }
 
     /// The commit that git's own copy of `remote`'s `branch` names, as a fetch,

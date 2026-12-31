@@ -97,6 +97,7 @@ pub(super) struct Tagged {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Listed {
     pub tag: String,
+    pub draft: bool,
     pub updated_at: Option<String>,
 }
 
@@ -263,6 +264,8 @@ struct Named {
 #[derive(Deserialize)]
 struct ListedRelease {
     tag_name: String,
+    #[serde(default)]
+    draft: bool,
     #[serde(default)]
     updated_at: Option<String>,
 }
@@ -502,6 +505,7 @@ impl Backend for Gh {
             .flatten()
             .map(|release| Listed {
                 tag: release.tag_name,
+                draft: release.draft,
                 updated_at: release.updated_at,
             })
             .collect())
@@ -1386,6 +1390,7 @@ mod tests {
         let listed = played.at(false, |gh, at| gh.releases(at));
         let release = |tag: &str, updated_at: Option<&str>| Listed {
             tag: tag.into(),
+            draft: tag == TAG,
             updated_at: updated_at.map(str::to_string),
         };
         assert_eq!(

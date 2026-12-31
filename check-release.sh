@@ -19,7 +19,7 @@
 # - main's gate and each bolt's run #check-static on macos-arm64, trust
 #   forge, and run each output's task on its own system, the two
 #   Linux ones, the pool's Mac, pool-macos-arm64, for the macOS archive
-#   and linux-x64 for the site's, which only the pool has a runner for and
+#   and linux-x64 for the rule's module and the site's, which only the pool has a runner for and
 #   deneb's signer does not claim. main's gate alone requires those tasks,
 #   which is off since 28 December 2026, as the tasks are:
 #   a merge into a bolt waits for no archive, which departs from
@@ -153,6 +153,7 @@ fi
 outputs='timber timber-x86_64-linux.tar.gz cli:dist-x86_64-linux linux-x64
 timber timber-aarch64-linux.tar.gz cli:dist-aarch64-linux linux-arm64
 timber timber-aarch64-darwin.tar.gz cli:dist-aarch64-darwin pool-macos-arm64
+timber timber-starts-wasm.tar.gz starts:dist-wasm linux-x64
 site timber-site.tar.gz site:release linux-x64'
 
 # The components: timber, prefix v, and its site, prefix site-v
@@ -174,6 +175,15 @@ done
 bump=$(of "$timber" 'if .version.breaking_always_bump_major == null then "unnamed" else (.version.breaking_always_bump_major | tostring) end')
 [ "$bump" = false ] ||
   fail "[version]: breaking_always_bump_major is $bump, where it is false"
+# Whether the path $1 is one of the paths of standard input, or lies in a folder
+# that one of them, `<folder>/**`, takes whole.
+under() {
+  awk -v path="$1" '
+    $0 == path { found = 1 }
+    /\/\*\*$/ && index(path, substr($0, 1, length($0) - 2)) == 1 { found = 1 }
+    END { exit !found }
+  '
+}
 printf '%s\n' "$outputs" | while read -r component output task system; do
   paths=$(of "$timber" '[.component[]? | select(.name == $v)][0].paths[]?' "$component")
   [ "$(of "$timber" "[.component[]? | select(.name == \"$component\")][0].outputs // [] | index(\$v) != null" "$output")" = true ] ||
@@ -198,7 +208,7 @@ printf '%s\n' "$outputs" | while read -r component output task system; do
     esac
     path=${input#/}
     path=${path%/\*}
-    printf '%s\n' "$paths" | grep -Fqx -- "$path" ||
+    printf '%s\n' "$paths" | under "$path" ||
       echo "release: $named reads $path, which is not among the component's paths"
   done
 done >"$scratch/component"

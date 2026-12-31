@@ -223,8 +223,8 @@ installation's component and name, and names no apply in progress (89).
 
 ### Requirement: current is unread where the marker does not say
 
-current SHALL answer unread with the reason, never a digest, where
-there is no marker, naming the dataset; where it is deleted, naming
+current SHALL answer absent where Dash0 says that it holds no such marker,
+and unread with the reason, never a digest, where it is deleted, naming
 when Dash0 says it was; where it names an apply in progress, naming
 its index and the one before or none; and where it is of another form
 or names another repository, component or installation, saying what it
@@ -233,7 +233,7 @@ holds (119).
 #### Scenario: A dataset timber never applied to
 
 - **WHEN** Dash0 answers `dashboard "<marker>" not found` for the marker
-- **THEN** current is unread naming the dataset, and is no digest
+- **THEN** current is absent
 
 #### Scenario: An apply that did not finish
 

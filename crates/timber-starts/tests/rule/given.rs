@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use jiff::Timestamp;
 use serde_json::{json, Value};
-use timber_starts::{judge, Answer, Event, Judgement, Start, Subject, Why};
+use timber_starts::{judge, module, Answer, Event, Judgement, Start, Subject, Why};
 use timber_verify::events;
 
 /// An event of a case. `counts` says of a start, a begin, an end, a lapse
@@ -15,9 +15,59 @@ pub struct Given {
     name: &'static str,
     args: Value,
     counts: bool,
+    /// The mark of the event's schema, where the caller learned it.
+    skippable: Option<bool>,
+}
+
+/// One ask of the rule through the module: the JSON text that it is given, as
+/// JSON where it is that, and the JSON of its answer.
+pub struct Asked {
+    pub given: Value,
+    pub answer: Value,
+}
+
+/// What the module answers to `given`.
+fn told(given: &str) -> Value {
+    serde_json::from_str(&module::judge(given)).unwrap()
+}
+
+/// The module says that `given` does not read, with `words` in its own.
+pub fn unreadable(given: &str, words: &str) -> Unreadable {
+    let answer = told(given);
+    assert_eq!(answer["answer"], "unreadable", "{given}");
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains(words), "{message}");
+    Unreadable(Asked {
+        given: json!(given),
+        answer,
+    })
+}
+
+/// A text that the module cannot read, and its answer.
+pub struct Unreadable(Asked);
+
+impl Unreadable {
+    pub fn asked(self) -> Vec<Asked> {
+        vec![self.0]
+    }
 }
 
 impl Given {
+    /// The event with its schema's mark `x-skippable`.
+    pub fn skippable(mut self, skippable: bool) -> Given {
+        self.skippable = Some(skippable);
+        self
+    }
+
+    /// The event as the store holds it.
+    fn stored(&self) -> Value {
+        let mut stored = json!({ "name": self.name, "args": self.args });
+        if let Some(skippable) = self.skippable {
+            stored["skippable"] = json!(skippable);
+        }
+        stored
+    }
+
     /// The same event with the field `key` holding `value`.
     pub fn with(mut self, key: &str, value: Value) -> Given {
         self.args[key] = value;
@@ -85,6 +135,7 @@ fn policy_of(branch: &str, installations: Vec<Value>, channels: Vec<Value>) -> G
             "at": time("09:00"),
         }),
         counts: false,
+        skippable: None,
     }
 }
 
@@ -134,6 +185,7 @@ pub fn moves(channel: &str, letter: &str) -> Given {
             "envelope": "e30=",
         }),
         counts: false,
+        skippable: None,
     }
 }
 
@@ -148,6 +200,7 @@ pub fn closes(channel: &str) -> Given {
             "at": time("10:12"),
         }),
         counts: false,
+        skippable: None,
     }
 }
 
@@ -165,6 +218,7 @@ pub fn reports_on(installation: &str, channel: &str, letter: &str) -> Given {
             "envelope": "e30=",
         }),
         counts: false,
+        skippable: None,
     }
 }
 
@@ -193,6 +247,7 @@ pub fn start(n: u32, letter: &str, try_: u32, at: &str, until: &str) -> Given {
             "asked": null,
         }),
         counts: true,
+        skippable: None,
     }
 }
 
@@ -223,6 +278,7 @@ fn of_a_start(name: &'static str, n: u32, more: Value) -> Given {
         name,
         args,
         counts: true,
+        skippable: None,
     }
 }
 
@@ -284,7 +340,13 @@ pub fn no_fact(name: &'static str, args: Value) -> Given {
         name,
         args,
         counts: false,
+        skippable: None,
     }
+}
+
+/// An event of a later version of the store, which the crate does not know.
+pub fn unknown() -> Given {
+    no_fact("v2.ApplyHeld", json!({ "repository": "acme/app" }))
 }
 
 /// What the rule must answer.
@@ -341,6 +403,7 @@ pub struct Case {
     subject: Subject,
     events: Vec<Given>,
     taken: BTreeMap<String, Timestamp>,
+    asked: Vec<Asked>,
 }
 
 /// The case of `events`, asked of staging on `beta`. It holds that each
@@ -356,6 +419,7 @@ pub fn given<const N: usize>(events: [Given; N]) -> Case {
         },
         events: events.into(),
         taken: BTreeMap::new(),
+        asked: Vec::new(),
     }
 }
 
@@ -386,7 +450,7 @@ impl Case {
     }
 
     /// At `at`, the rule answers `want`, and counts what the case says.
-    pub fn at(self, at: &str, want: Want) -> Case {
+    pub fn at(mut self, at: &str, want: Want) -> Case {
         let judged = self.judged(at);
         let want = match want {
             Want::Nothing(why) => Answer::Nothing(why),
@@ -395,6 +459,73 @@ impl Case {
         assert_eq!(judged.answer, want, "the answer at {at}");
         let counts: Vec<bool> = self.events.iter().map(|given| given.counts).collect();
         assert_eq!(judged.counts, counts, "which events count");
+        self.ask(at);
+        self
+    }
+
+    /// Every ask of the case through the module, with its answer.
+    pub fn asked(self) -> Vec<Asked> {
+        self.asked
+    }
+
+    /// Asks the module at `at`, and gives its answer.
+    fn ask(&mut self, at: &str) -> Value {
+        let taken: BTreeMap<&str, String> = self
+            .taken
+            .iter()
+            .map(|(run, taken)| (run.as_str(), taken.to_string()))
+            .collect();
+        let given = json!({
+            "subject": {
+                "repository": self.subject.repository,
+                "branch": self.subject.branch,
+                "component": self.subject.component,
+                "installation": self.subject.installation,
+                "channel": self.subject.channel,
+            },
+            "events": self.events.iter().map(Given::stored).collect::<Vec<_>>(),
+            "taken": taken,
+            "now": time(at),
+        });
+        let answer = told(&given.to_string());
+        assert_eq!(answer["answer"], "ok", "{answer}");
+        let value = answer["value"].clone();
+        self.asked.push(Asked { given, answer });
+        value
+    }
+
+    /// At `at`, the module stops just before the event `event`, counted from
+    /// 0, names it `name`, and makes no start.
+    pub fn stops(mut self, at: &str, event: usize, name: &str) -> Case {
+        let value = self.ask(at);
+        assert_eq!(value["stopped"]["event"], json!(event));
+        assert_eq!(value["stopped"]["name"], json!(name));
+        assert_eq!(value["start"], Value::Null);
+        assert_eq!(value["nothing"], Value::Null);
+        let counts: Vec<bool> = self.events[..event]
+            .iter()
+            .map(|given| given.counts)
+            .collect();
+        assert_eq!(value["counts"], json!(counts), "which events count");
+        self
+    }
+
+    /// At `at`, the module leaves out the event `event`, counted from 0, names
+    /// it `name`, and answers the start `want`.
+    pub fn leaves_out(mut self, at: &str, event: usize, name: &str, want: Want) -> Case {
+        let value = self.ask(at);
+        assert_eq!(value["left_out"], json!([{ "event": event, "name": name }]));
+        assert_eq!(value["stopped"], Value::Null);
+        let Want::Start(start) = want else {
+            panic!("the case names a start");
+        };
+        assert_eq!(value["start"]["index"], json!(start.index));
+        assert_eq!(value["start"]["try"], json!(start.try_));
+        assert_eq!(
+            value["start"]["wait_until"],
+            json!(start.wait_until.to_string())
+        );
+        assert_eq!(value["counts"].as_array().unwrap().len(), self.events.len());
         self
     }
 

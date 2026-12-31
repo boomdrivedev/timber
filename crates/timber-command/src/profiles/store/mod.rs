@@ -135,8 +135,9 @@ pub fn given(file: &Path, xdg_data_home: Option<&OsStr>, home: Option<&Path>) ->
 /// anything leaves nothing behind
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// publish-refuses-a-revision-that-has-not-landed); and opened otherwise,
-/// so a layout that is not there is unreadable in the operating system's
-/// words; `registry`, the registry and the root it names,
+/// one that nobody has made read as a layout that holds nothing, and one
+/// that is there and cannot be read unreadable
+/// (absent-refused-and-unreadable-are-three-answers); `registry`, the registry and the root it names,
 /// `<host>/<root>`, which no binding makes, whatever `make`, bound for
 /// `repository`, the checkout's as the binding answered it, whose own
 /// repository under the root holds its versions, channels and cache
@@ -182,6 +183,9 @@ pub fn bind_for(
                     layout: OnceLock::new(),
                 }));
             }
+            if !make && Layout::is_nothing(&path) {
+                return Ok(Box::new(Nothing { path }));
+            }
             Ok(Box::new(Layout::open(&path)?))
         }
         "registry" => {
@@ -191,6 +195,17 @@ pub fn bind_for(
             Ok(Box::new(registry.bound_for_any(build, push)?))
         }
         _ => Err(table.unknown(&KEYS)),
+    }
+}
+
+/// That the layout `[store]` names is there, unreadable in the opening's
+/// words where it is not; a registry is asked nothing. A rebuild asks it, since
+/// it writes the drive's record from what the store holds, and one from a store
+/// that is gone would say that nothing was published.
+pub fn is_there(table: &Table) -> SeamResult<()> {
+    match table.key() {
+        "layout" => Layout::open(table.path()?).map(|_| ()),
+        _ => Ok(()),
     }
 }
 
@@ -344,6 +359,94 @@ impl Store for Unmade {
     }
 }
 
+/// The layout at `path`, which nobody had made when a command that makes none
+/// bound it: read as a layout that holds nothing until one is made there, and
+/// then as it is. A write is unreadable in the opening's words, and makes none
+/// (absent-refused-and-unreadable-are-three-answers).
+struct Nothing {
+    path: PathBuf,
+}
+
+impl Nothing {
+    /// The layout, where one is made by now; none where nothing is there still.
+    fn made(&self) -> SeamResult<Option<Layout>> {
+        match Layout::is_nothing(&self.path) {
+            true => Ok(None),
+            false => Layout::open(&self.path).map(Some),
+        }
+    }
+
+    /// What `read` answers of the layout, and absent naming `what` where nobody
+    /// has made it.
+    fn held<T>(
+        &self,
+        what: impl std::fmt::Display,
+        read: impl FnOnce(&Layout) -> SeamResult<T>,
+    ) -> SeamResult<T> {
+        match self.made()? {
+            Some(layout) => read(&layout),
+            None => Err(SeamError::absent(
+                &Source::new(Seam::Store, format!("OCI layout {}", self.path.display())),
+                format!("{what}: nothing was published to it yet"),
+            )),
+        }
+    }
+}
+
+impl Store for Nothing {
+    fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
+        Layout::open(&self.path)?.put_bytes(bytes)
+    }
+
+    fn put_artifact(&self, manifest: &Manifest) -> SeamResult<Put> {
+        Layout::open(&self.path)?.put_artifact(manifest)
+    }
+
+    fn put_copy(&self, manifest: &Manifest, digest: &Digest) -> SeamResult<Put> {
+        Layout::open(&self.path)?.put_copy(manifest, digest)
+    }
+
+    fn attach(&self, subject: &Digest, attestation: &Envelope) -> SeamResult<Put> {
+        Layout::open(&self.path)?.attach(subject, attestation)
+    }
+
+    fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
+        self.held(digest, |layout| layout.claims_of(digest))
+    }
+
+    fn name(&self, name: &Name, to: &Digest, expected: Option<&Digest>) -> SeamResult<()> {
+        Layout::open(&self.path)?.name(name, to, expected)
+    }
+
+    fn resolve(&self, name: &Name) -> SeamResult<Digest> {
+        self.held(format!("name {name}"), |layout| layout.resolve(name))
+    }
+
+    fn read(&self, digest: &Digest) -> SeamResult<Held> {
+        self.held(digest, |layout| layout.read(digest))
+    }
+
+    fn bytes_of(&self, digest: &Digest) -> SeamResult<Vec<u8>> {
+        self.held(digest, |layout| layout.bytes_of(digest))
+    }
+
+    fn versions(&self, ecosystem: &Ecosystem, name: &EcosystemName) -> SeamResult<Vec<Version>> {
+        self.made()?
+            .map_or(Ok(Vec::new()), |layout| layout.versions(ecosystem, name))
+    }
+
+    fn cache_entries(&self) -> SeamResult<Vec<(BuildId, SeamResult<Pushed>)>> {
+        self.made()?
+            .map_or(Ok(Vec::new()), |layout| layout.cache_entries())
+    }
+
+    fn remove_cache_entry(&self, build: &BuildId, listed: &Pushed) -> SeamResult<()> {
+        self.held(format!("cache entry {build}"), |layout| {
+            layout.remove_cache_entry(build, listed)
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,6 +519,72 @@ mod tests {
         );
         store.put_bytes(b"abc").unwrap();
         assert_eq!(store.bytes_of(&digest), Ok(b"abc".to_vec()));
+    }
+
+    /// A layout that nobody has made holds nothing, whether its folder is not
+    /// there or empty, and is read as it is once a publish makes it. A write
+    /// makes none.
+    #[test]
+    fn a_layout_that_nobody_has_made_holds_nothing_and_no_read_makes_it() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        for path in [dir.path().join("data/timber/layout"), empty.clone()] {
+            let store = reading(&path).unwrap();
+            let digest = Digest::of(b"abc");
+            for read in [
+                store.resolve(&Name::new("v0.1.0")).map(|_| ()),
+                store.claims_of(&digest).map(|_| ()),
+                store.read(&digest).map(|_| ()),
+                store.bytes_of(&digest).map(|_| ()),
+            ] {
+                assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+            }
+            assert_eq!(store.cache_entries(), Ok(Vec::new()));
+            assert!(matches!(
+                store.put_bytes(b"abc"),
+                Err(SeamError::Unreadable(_))
+            ));
+            assert!(!path.join("oci-layout").exists(), "{}", path.display());
+            Layout::create(&path).unwrap().put_bytes(b"abc").unwrap();
+            assert_eq!(store.bytes_of(&digest), Ok(b"abc".to_vec()));
+        }
+    }
+
+    /// Something is there in each: a layout half made, a folder of another
+    /// hand, a file, and a link to a folder that is gone.
+    #[test]
+    fn a_layout_that_is_there_and_is_none_is_unreadable() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::create_dir_all(at("half/blobs/sha256")).unwrap();
+        std::fs::create_dir(at("other")).unwrap();
+        std::fs::write(at("other/notes.txt"), "a person's").unwrap();
+        std::fs::write(at("file"), "a person's").unwrap();
+        std::os::unix::fs::symlink(at("gone"), at("link")).unwrap();
+        for name in [
+            "half",
+            "other",
+            "file",
+            "file/layout",
+            "link",
+            "link/layout",
+        ] {
+            let not = reading(&at(name)).err();
+            assert!(
+                matches!(not, Some(SeamError::Unreadable(_))),
+                "{name}: {not:?}"
+            );
+        }
+    }
+
+    fn reading(path: &Path) -> SeamResult<Box<dyn Store>> {
+        let table = Table::given(&file(), "store", "layout", path.to_str().unwrap().into());
+        let unnamed = Err(SeamError::absent(
+            &Source::new(Seam::Store, "test"),
+            "repository",
+        ));
+        bind(&table, false, unnamed, &SignIn::default())
     }
 
     #[test]

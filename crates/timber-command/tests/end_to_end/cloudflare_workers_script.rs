@@ -99,14 +99,6 @@ if (args[0] === "deploy") {
 }
 "#;
 
-/// The lockfile of a site with no package.
-const EMPTY_LOCK: &str = r#"{
-  "lockfileVersion": 1,
-  "workspaces": { "": { "name": "a-site" } },
-  "packages": {}
-}
-"#;
-
 /// A test's own world: a scratch repository holding the site at one
 /// commit, and the stand-in's folder.
 struct World {
@@ -196,7 +188,8 @@ impl World {
                 drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
                 store: Box::new(store.clone()),
             },
-        );
+        )
+        .shipped(cloudflare_workers::place, Some(cloudflare_workers::nothing));
         World {
             _dir: dir,
             at,
@@ -420,17 +413,16 @@ fn a_version_whose_settings_build_is_refused_before_wrangler_is_run() {
 fn a_site_with_no_wrangler_in_its_packages_runs_no_other() {
     let mut world = World::new();
     let site = world.checkout.path.join("site");
-    let none = json!({ "name": "a-site", "private": true }).to_string();
-    world.checkout.write("site/package.json", &none);
+    let another = json!({ "name": "another", "version": "1.0.0" }).to_string();
+    world.checkout.write("site/another/package.json", &another);
+    let dependencies = json!({ "another": "file:./another" });
+    let list = json!({ "name": "a-site", "private": true, "dependencies": dependencies });
+    world.checkout.write("site/package.json", &list.to_string());
     let ran = Command::new(on_path("bun"))
         .args(["install", "--lockfile-only", "--ignore-scripts"])
         .current_dir(&site)
         .status();
     assert!(ran.unwrap().success());
-    if !site.join("bun.lock").exists() {
-        // bun writes none for no package at all.
-        world.checkout.write("site/bun.lock", EMPTY_LOCK);
-    }
     world.revision = world.checkout.commit("feat: no wrangler");
     let said = unread(world.apply(&world.publish("one")));
     assert!(said.contains("run bun add --dev wrangler"), "{said}");
@@ -513,8 +505,8 @@ fn a_worker_that_a_later_merge_renamed_is_asked_and_deployed_by_its_own_name() {
         .target
         .starts(&world.live(), &version, &given)
         .unwrap();
-    let said = unread(world.current());
-    assert!(said.contains("does not exist"), "{said}");
+    let current = world.current();
+    assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
     world.apply(&version).unwrap();
     let running = world.target.report(&world.live(), &given).unwrap();
     assert_eq!(&running.digest, version.index());
@@ -624,10 +616,14 @@ fn a_latest_deployment_that_is_no_mark_is_unread_saying_which() {
 }
 
 #[test]
-fn a_worker_that_does_not_exist_is_unread_in_cloudflares_words() {
+fn a_worker_that_does_not_exist_is_nothing_live_and_a_key_not_taken_is_unread() {
     let world = World::new();
-    assert_eq!(
-        unread(world.current()),
-        "This Worker does not exist on your account. [code: 10007]"
+    let current = world.current();
+    assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
+    let other = handed::given(CREDENTIAL, "another-token\n");
+    let said = unread(world.target.current(&world.live(), &other));
+    assert!(
+        said.starts_with("Authentication error [code: 10000]"),
+        "{said}"
     );
 }

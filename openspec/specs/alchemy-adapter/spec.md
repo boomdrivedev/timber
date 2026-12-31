@@ -121,7 +121,8 @@ The adapter's read SHALL run the program's own `alchemy state read
 `/timber/index` and the time from `/timber/at` of its answer. A program
 SHALL return `timber`, holding `TIMBER_INDEX` as `index` and
 `TIMBER_AT` as `at`, among its stack's outputs for the adapter to read
-what the stage runs (89, 91).
+what the stage runs (89, 91). Each run of `alchemy` that a read makes SHALL be
+`bun x --no-install --bun alchemy`.
 
 #### Scenario: A stage deployed by timber
 
@@ -130,8 +131,13 @@ what the stage runs (89, 91).
 
 #### Scenario: A stage never deployed
 
-- **WHEN** `alchemy state read` exits 1 saying the path holds no state
-- **THEN** current answers unreadable carrying Alchemy's words, and an apply goes on to deploy the stage
+- **WHEN** `alchemy state read` prints `null`, and `alchemy state list control-plane/production --config alchemy.run.ts` exits 1 saying `control-plane/production: path does not exist`
+- **THEN** current answers absent, and an apply goes on to deploy the stage
+
+#### Scenario: A stage whose first deploy stopped half way
+
+- **WHEN** `alchemy state read` prints `null`, and `alchemy state list` lists the stage or fails with other words
+- **THEN** current answers unreadable, and never absent
 
 ### Requirement: timber ships the alchemy adapter that an installation names
 

@@ -1,0 +1,51 @@
+[
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"alpha/a"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"alpha/*","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}},
+        {"name":"v1.ApplyStarted","args":{"id":"019b3e2a-0000-7000-8000-000000000001","repository":"acme/app","component":"app","installation":"staging","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","try":1,"wait_until":"2026-12-07T10:15:00Z","at":"2026-12-07T10:00:00Z","by":"cloud","replaces":null,"asked":null}},
+        {"name":"v1.ChannelClosed","args":{"repository":"acme/app","component":"app","channel":"alpha/a","branch":"bolt/a","at":"2026-12-07T10:12:00Z"}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:15:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": null,
+        "nothing": {"why":"channel-closed"},
+        "stopped": null,
+        "newest": {"id":"019b3e2a-0000-7000-8000-000000000001","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","try":1,"wait_until":"2026-12-07T10:15:00Z","state":"out","run":null,"end":null,"lapses":"2026-12-07T10:15:00Z"},
+        "counts": [false,false,true,false],
+        "left_out": []
+      }
+    }
+  },
+  {
+    "given": {
+      "subject": {"repository":"acme/app","branch":"main","component":"app","installation":"staging","channel":"alpha/a"},
+      "events": [
+        {"name":"v1.Declared","args":{"repository":"acme/app","branch":"main","revision":"9c3e1b7a5d2f4e6a8b0c1d3e5f7a9b2c4d6e8f0a","installations":[{"component":"app","installation":"staging","channel":"alpha/*","agents":{"policy":"auto","approvers":[]},"runs":{"ci":"github-actions"}}],"channels":[{"component":"app","channel":"beta","after":[]},{"component":"app","channel":"stable","after":[]}],"at":"2026-12-07T09:00:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}},
+        {"name":"v1.Reported","args":{"repository":"acme/app","component":"app","installation":"staging","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","envelope":"e30="}},
+        {"name":"v1.ChannelClosed","args":{"repository":"acme/app","component":"app","channel":"alpha/a","branch":"bolt/a","at":"2026-12-07T10:12:00Z"}},
+        {"name":"v1.Promoted","args":{"repository":"acme/app","component":"app","channel":"alpha/a","index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","digest":"sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","predecessor":null,"envelope":"e30="}}
+      ],
+      "taken": {},
+      "now": "2026-12-07T10:15:00Z"
+    },
+    "answer": {
+      "answer": "ok",
+      "value": {
+        "start": {"index":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","try":1,"wait_until":"2026-12-07T10:30:00Z","replaces":null,"asked":null},
+        "nothing": null,
+        "stopped": null,
+        "newest": null,
+        "counts": [false,false,false,false,false],
+        "left_out": []
+      }
+    }
+  }
+]

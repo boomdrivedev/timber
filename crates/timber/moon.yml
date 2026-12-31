@@ -41,21 +41,21 @@ tasks:
   # again. The pool builds them with proto's tools alone, and no devenv shell.
   dist-x86_64-linux:
     command: 'sh crates/timber/dist.sh x86_64-linux'
-    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '!/crates/timber-starts/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-x86_64-linux.tar.gz']
     tags: [check-binary]
     env: {CARGO_TARGET_DIR: 'target/dist-x86_64-linux'}
     options: {runFromWorkspaceRoot: true}
   dist-aarch64-linux:
     command: 'sh crates/timber/dist.sh aarch64-linux'
-    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '!/crates/timber-starts/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-aarch64-linux.tar.gz']
     tags: [check-binary]
     env: {CARGO_TARGET_DIR: 'target/dist-aarch64-linux'}
     options: {runFromWorkspaceRoot: true}
   dist-aarch64-darwin:
     command: 'sh crates/timber/dist.sh aarch64-darwin'
-    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
+    inputs: ['/crates/**/*', '!/crates/timber/dist/**/*', '!/crates/timber-starts/dist/**/*', '/schema/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/devenv.nix', '/devenv.lock', '/plugins/**/*', '/.claude-plugin/**/*', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/timber-aarch64-darwin.tar.gz']
     tags: [check-binary]
     env: {CARGO_TARGET_DIR: 'target/dist-aarch64-darwin'}

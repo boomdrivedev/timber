@@ -205,8 +205,13 @@ naming the version, so the next apply runs (89, 91).
 
 #### Scenario: Never applied
 
-- **WHEN** the project has no such property
-- **THEN** current is unread, saying that timber applied nothing there
+- **WHEN** the project has no such property, and Jira answers the project
+- **THEN** current is absent
+
+#### Scenario: A project that the account may not see
+
+- **WHEN** Jira answers 404 for the property and for the project
+- **THEN** current is unread naming the project, and is not absent
 
 ### Requirement: The profile passes the target group
 

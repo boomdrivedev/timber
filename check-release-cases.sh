@@ -113,6 +113,16 @@ expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
 expect "$named" "it names not the task and schema/**: $out" \
   says "$out" "release: cli:dist-x86_64-linux reads schema/**, which is not among the component's paths"
 
+named="A policy that leaves out the rule's module"
+fresh
+edit .config/timber.toml '$0 != "  \"timber-starts-wasm.tar.gz\"," { print }'
+check
+expect "$named" "check-release.sh exits $status" [ "$status" -ne 0 ]
+expect "$named" "it names not the component and the output: $out" \
+  says "$out" "release: component timber: names no output timber-starts-wasm.tar.gz"
+expect "$named" "it names not the GitHub release: $out" \
+  says "$out" "release: installations.timber.github: its GitHub release holds no timber-starts-wasm.tar.gz"
+
 named="The given bump of the major version"
 fresh
 edit .config/timber.toml '$0 != "breaking_always_bump_major = false" { print }'
