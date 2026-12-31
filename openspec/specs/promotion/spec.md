@@ -82,6 +82,24 @@ anything of the version is read
 - **WHEN** `timber promote 0.3.0 --to beta --branch bolt/x` runs
 - **THEN** it is refused with `beta is main's channel. bolt/x may only put out its own preview.`, and nothing is asked of a member
 
+### Requirement: A person moves a bolt's channel to that bolt's versions alone
+
+A person's move of a channel that a pattern makes the own one of a bolt SHALL be
+refused, when asked and when recorded, where its version is none of that bolt's:
+by the default branch too, and though a policy writes the channel by hand. The
+refusal SHALL name the channel, the bolt and the version
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Main's version
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]` beside `[channels."alpha/*"]`, and `timber promote 0.3.0 --to alpha/x` runs for `main`
+- **THEN** it is refused, saying that `alpha/x` is `bolt/x`'s own channel
+
+#### Scenario: The bolt's version
+
+- **WHEN** `timber promote 0.3.0-bolt.x.1 --to alpha/x` runs there
+- **THEN** it is not refused for whose version it is
+
 ### Requirement: The promotion claim records the move
 
 The promotion claim SHALL be about the index of the version moved to,

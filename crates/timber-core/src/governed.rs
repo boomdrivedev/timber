@@ -23,7 +23,7 @@ use timber_seams::{
 use crate::check::of_a_bolt;
 use crate::reading::followed;
 use crate::release::{newest_elsewhere, Stops, APPLY, MOVE};
-use crate::{Landed, Reports, Stated};
+use crate::{Landed, Reports, Stated, VersionsOf};
 
 /// What an act that goes by a branch may reach.
 #[derive(Clone, Debug)]
@@ -120,6 +120,41 @@ impl Governed {
             }
             _ => Ok(()),
         }
+    }
+
+    /// Refused where a person would move `channel`, a bolt's own by a pattern, to
+    /// a version that is none of that bolt's, whichever branch they go by and
+    /// though a policy writes the channel by hand
+    /// (each-bolt-moves-an-alpha-channel-of-its-own). `at_head` is the branch's
+    /// landed head.
+    pub(crate) fn takes(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+        channel: &ChannelId,
+        version: &Version,
+    ) -> SeamResult<()> {
+        // Every channel that a pattern makes holds one.
+        if !channel.name.as_str().contains('/') {
+            return Ok(());
+        }
+        let patterns = match &self.by_default {
+            Some(by) => by.patterns.clone(),
+            None => policy.channels(at_head.revision())?.patterns,
+        };
+        let branch = patterns.iter().find_map(|p| p.branch_of(channel));
+        let Some(bolt) = branch.filter(|branch| branch.bolt().is_some()) else {
+            return Ok(());
+        };
+        if VersionsOf::bolt(&bolt).names(version) {
+            return Ok(());
+        }
+        let said = format!(
+            "{} is {bolt}'s own channel, and takes the versions of {bolt} alone: {version} is \
+             none of them",
+            channel.name
+        );
+        Err(SeamError::refused(&self::policy(), Why::Said, Some(said)))
     }
 
     /// Refused, in the words of the default branch's policy, where that policy

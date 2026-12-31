@@ -631,6 +631,14 @@ impl ChannelPattern {
                 .is_some_and(|name| name != "*")
     }
 
+    /// The branch that `channel`, which the pattern makes, is the own channel of:
+    /// `bolt/x` of `alpha/x`; none where the pattern does not make it.
+    pub fn branch_of(&self, channel: &ChannelId) -> Option<Branch> {
+        let name = under(self.stem()?, channel.name.as_str())?;
+        self.makes(channel)
+            .then(|| Branch::new(self.branches.as_str().replace('*', name)))
+    }
+
     /// A channel that the pattern would make, standing for each: `alpha/x`.
     pub fn sample(&self) -> ChannelId {
         self.channel(&self.name.replace('*', "x"))

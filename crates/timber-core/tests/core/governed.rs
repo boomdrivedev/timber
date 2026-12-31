@@ -238,8 +238,44 @@ fn a_gate_on_mains_pattern_holds_for_a_bolt_whose_own_file_lacks_it() {
         panic!("answered {answer:?}")
     };
     assert!(not.said.unwrap().contains(words));
+    let by_a_person = promote(&seams, &world.history(), &to_x(&bolt(), version.as_str()));
+    let Err(SeamError::Unreadable(not)) = by_a_person else {
+        panic!("answered {by_a_person:?}")
+    };
+    assert!(not.said.unwrap().contains(words));
     let mains = policy_reads_at(&world, &world.head);
     assert!(mains > 0, "main's policy was not asked for the channel");
+}
+
+/// A person's move of `alpha/x` to `version`, by `branch`.
+fn to_x(branch: &Branch, version: &str) -> PromoteAsk {
+    PromoteAsk {
+        branch: branch.clone(),
+        component: lib(),
+        channel: of("alpha/x").name,
+        to: To::Version(Version::new(version)),
+        from: None,
+        at: AT,
+    }
+}
+
+/// `main`'s policy writes `alpha/x` by hand, and its pattern makes it the own
+/// channel of `bolt/x`: a person moves it to no version of `main`'s and to none of
+/// another bolt's, whichever branch they go by.
+#[test]
+fn a_persons_move_of_a_bolts_channel_to_a_version_of_another_is_refused() {
+    let (world, _) = world();
+    let (seams, history) = (world.fakes.seams(), world.history());
+    for branch in [&world.main, &bolt()] {
+        for version in ["0.2.0", "0.3.0-bolt.y.1"] {
+            let words = said(promote(&seams, &history, &to_x(branch, version)));
+            let own = "alpha/x is bolt/x's own channel";
+            assert!(words.contains(own) && words.contains(version), "{words}");
+        }
+        // Its own is refused for nothing but that none is published here.
+        let own = promote(&seams, &history, &to_x(branch, "0.3.0-bolt.x.1"));
+        assert!(!format!("{own:?}").contains("own channel"), "{own:?}");
+    }
 }
 
 /// How often the policy at `revision` was asked for the bolt's channel.
