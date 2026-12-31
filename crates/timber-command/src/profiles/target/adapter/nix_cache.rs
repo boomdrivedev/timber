@@ -179,7 +179,7 @@ mod tests {
         assert_eq!(nix_cache.credentials, Some(Handed::Value));
         assert!(nix_cache.at_revision);
         assert_eq!(
-            nix_cache.drop[..8],
+            nix_cache.drop,
             [
                 "CACHIX_*",
                 "GIT_DIR",

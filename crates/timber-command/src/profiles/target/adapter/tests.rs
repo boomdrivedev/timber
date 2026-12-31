@@ -1588,7 +1588,12 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
 #[test]
 fn the_default_branchs_own_version_sees_what_the_host_holds() {
     let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
-    for definition in ["alchemy", "cloudflare_workers", "github_release", "nix_cache"] {
+    for definition in [
+        "alchemy",
+        "cloudflare_workers",
+        "github_release",
+        "nix_cache",
+    ] {
         let of_it = seen.iter().filter(|(name, _)| name == definition);
         let of_it: Vec<&str> = of_it.map(|(_, name)| *name).collect();
         let is_its_own = |name: &&str| {
@@ -1596,8 +1601,55 @@ fn the_default_branchs_own_version_sees_what_the_host_holds() {
                 || definition == "github_release"
                     && (name.starts_with("GH_") || name.starts_with("GITHUB_"))
         };
-        let hosts: Vec<&str> = PROOFS.into_iter().filter(|name| !is_its_own(name)).collect();
+        let hosts: Vec<&str> = PROOFS
+            .into_iter()
+            .filter(|name| !is_its_own(name))
+            .collect();
         assert_eq!(of_it, hosts, "{definition}");
+    }
+}
+
+/// A bolt wrote the program that its version's runs start, so none of them finds
+/// what proves who runs it, nor a credential that the policy names for another
+/// installation. `nix_cache` alone keeps the agent, by which Nix fetches a private
+/// input.
+#[test]
+fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
+    let given = handing(&[("RELEASES", "the installation's")]);
+    let given = given.for_a_bolts_version(BTreeSet::new());
+    let kept = ("nix_cache".to_string(), "SSH_AUTH_SOCK");
+    assert_eq!(proofs_seen(&given), [kept]);
+}
+
+/// The same of a definition of the repository's own, which names no variable to
+/// drop, and by the name of the credential.
+#[test]
+fn a_credential_of_another_installation_is_withheld_from_a_bolts_version_alone() {
+    let tool = StandIn::quiet("tool");
+    let definition = definition(READS);
+    let installation = installation(json!({ "state": "a" }));
+    let source = Source::new(Seam::Target, NAME);
+    let table = Table::read(&definition, &installation, &source).unwrap();
+    let others = CredentialName::of("FLAKE_RELEASES").unwrap();
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::from([others]));
+    for (given, seen) in [(Given::none(), Some(OsStr::new("others"))), (bolts, None)] {
+        let runs = Runs {
+            definition: &definition,
+            table: &table,
+            installation: &installation,
+            checkout: CHECKOUT.into(),
+            repository: &repository(),
+            given: &given,
+            source: &source,
+        };
+        let host = [("FLAKE_RELEASES", "others"), ("GITHUB_TOKEN", "others")];
+        crate::profiles::run::under_env(&host, || {
+            runs.begin().unwrap().run(&definition.apply, None).unwrap();
+        });
+        let call = tool.calls().pop().unwrap();
+        for (name, _) in host {
+            assert_eq!(call.var(name), seen, "{name}");
+        }
     }
 }
 

@@ -12,4 +12,9 @@ pub trait KeptAddresses {
     /// unreadable in the source's own words where it cannot be read. It
     /// reads no key and no sign-in.
     fn address(&self, installation: &Installation) -> SeamResult<Option<String>>;
+
+    /// The variable that shows that this runs in a CI job, whichever service's:
+    /// one that a service sets, or one of `sign_ins`, the names of what opens the
+    /// policy's store, which a job alone holds as a variable; none on a computer.
+    fn job(&self, sign_ins: &[String]) -> Option<String>;
 }

@@ -1,5 +1,6 @@
 //! git where it writes a checkout's files or its index: with none of the
-//! repository's hooks, and with none of timber's own variables. A hook is the
+//! repository's hooks and no monitor of its files, and with none of timber's own
+//! variables. A hook is the
 //! person's, and can hand the tree that git just wrote to a program of that
 //! tree, before timber has judged anything of it
 //! (each-bolt-moves-an-alpha-channel-of-its-own, timber-keeps-no-credential).
@@ -21,19 +22,27 @@ const NAMED: &str = r"^hook\..*\.event$";
 /// The folder of the hooks, set to one that holds none.
 const NO_FOLDER: &str = "core.hooksPath=/dev/null";
 
+/// The program that git asks which files changed, a repository's own, turned off.
+const NO_MONITOR: &str = "core.fsmonitor=false";
+
 /// The variable that turns off each hook that a setting names. git takes a
 /// setting's name whole beside a variable, where `-c` would end it at a `=`.
 const OFF: &str = "TIMBER_HOOK_ENABLED";
 
-/// `git` run in the checkout at `at` with `args`, and with no hook; unreadable in
-/// git's words where it exits other than zero.
+/// `git` run in the checkout at `at` with `args`, with no hook and no monitor of the
+/// files; unreadable in git's words where it exits other than zero. A filter still
+/// runs, which the tree's own attributes pick among those that the person's
+/// configuration names, so git and each sees none of the variables that `withheld`
+/// names, as a tool's run drops them.
 pub(crate) fn git_with_no_hook<S: AsRef<OsStr>>(
     git: &Tool,
     at: &Path,
     args: &[S],
+    withheld: &[&str],
 ) -> SeamResult<Ran> {
     let mut drop = GIT_REPOSITORY_ENV.to_vec();
     drop.push(DROPPED);
+    drop.extend(withheld);
 
     let listing = ["config", "--null", "--name-only", "--get-regexp", NAMED];
     let mut all = vec![OsStr::new("-C"), at.as_os_str()];
@@ -41,7 +50,7 @@ pub(crate) fn git_with_no_hook<S: AsRef<OsStr>>(
     let listed = git.output(None, &all, &drop, &[], &[0, 1])?;
 
     let mut all: Vec<OsString> = vec!["-C".into(), at.into()];
-    all.extend(["-c", NO_FOLDER].map(OsString::from));
+    all.extend(["-c", NO_FOLDER, "-c", NO_MONITOR].map(OsString::from));
     all.extend(hooks(&listed.stdout).into_iter().map(|name| {
         let setting = [b"--config-env=hook.", name, b".enabled=", OFF.as_bytes()];
         OsString::from_vec(setting.concat())
@@ -63,7 +72,7 @@ fn hooks(listed: &[u8]) -> BTreeSet<&[u8]> {
 pub(crate) mod stand_in {
     use crate::profiles::run::Call;
 
-    /// What a stand-in for git is asked by `call`, less what turns hooks off;
+    /// What a stand-in for git is asked by `call`, less what turns hooks and the monitor off;
     /// none where it is asked which hooks the settings name.
     pub(crate) fn asked(call: &Call) -> Option<Vec<String>> {
         let mut args = call.args_text();
@@ -71,7 +80,7 @@ pub(crate) mod stand_in {
             return None;
         }
         if args.get(3).is_some_and(|arg| arg == super::NO_FOLDER) {
-            args.drain(2..4);
+            args.drain(2..6);
         }
         args.retain(|arg| !arg.starts_with("--config-env=hook."));
         Some(args)
@@ -94,12 +103,19 @@ mod tests {
             })
         });
         let tool = Tool::new("git", Source::new(Seam::Host, "git"));
-        under_env(&[("TIMBER_SIGN_IN_TOKEN", "the job's")], || {
-            git_with_no_hook(&tool, Path::new("/work"), &["status"]).unwrap();
+        let host = [
+            ("TIMBER_SIGN_IN_TOKEN", "the job's"),
+            ("AWS_PROFILE", "the person's"),
+            ("LANG", "C"),
+        ];
+        under_env(&host, || {
+            git_with_no_hook(&tool, Path::new("/work"), &["status"], &["AWS_*"]).unwrap();
         });
         let calls = git.calls();
         for call in &calls {
             assert_eq!(call.var("TIMBER_SIGN_IN_TOKEN"), None);
+            assert_eq!(call.var("AWS_PROFILE"), None);
+            assert_eq!(call.var("LANG"), Some(OsStr::new("C")));
         }
         let run = |call: &crate::profiles::run::Call| {
             (call.args_text(), call.var(OFF).map(OsStr::to_os_string))

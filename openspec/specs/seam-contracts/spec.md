@@ -2443,6 +2443,23 @@ sign-in for the answer.
 - **WHEN** no setup ran for `site/live` where the apply runs
 - **THEN** the answer is none
 
+### Requirement: A host or a job says whether it is a job
+
+The binding SHALL answer the variable that shows that this runs in a CI job, and
+none on a computer: one that a CI service sets in each job, one by which a job
+proves who it is, or one that holds a sign-in of the policy's store, which a
+computer keeps in no variable. An empty one, `false` and `0` SHALL show none.
+
+#### Scenario: A job
+
+- **WHEN** `GITHUB_ACTIONS` is `true`, `CODEBUILD_BUILD_ID` holds an id, or `TIMBER_SIGN_IN_ACCESS_TOKEN` is set and the policy names `access_token`
+- **THEN** the answer is that variable
+
+#### Scenario: A person's computer
+
+- **WHEN** `AWS_PROFILE` and `GITHUB_TOKEN` alone are set
+- **THEN** the answer is none
+
 ### Requirement: Landed names the revision whose gate judged the landing
 
 With a yes, landed SHALL also answer the judging revision: the revision

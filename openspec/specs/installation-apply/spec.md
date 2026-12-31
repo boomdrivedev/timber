@@ -96,6 +96,29 @@ SHALL be absent, naming the pattern
 - **WHEN** no open bolt has a version, and `timber apply preview` runs
 - **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
 
+### Requirement: A CI job puts out no bolt's preview
+
+In a CI job, whichever service's, the apply of an installation that follows a
+pattern, or a channel that a pattern makes, SHALL be refused by whichever branch it
+goes, before a key is read or a program started. The refusal SHALL say in one line
+which variable shows the job, and to run the apply from a computer. Every other
+installation SHALL be applied there as elsewhere.
+
+#### Scenario: A job of the default branch's
+
+- **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs
+- **THEN** it is refused naming `preview`, `CI` and the same command from a computer, and no program is run
+
+#### Scenario: The live installation
+
+- **WHEN** the same job runs `timber apply production`, which follows `beta`
+- **THEN** its version goes out
+
+#### Scenario: A computer
+
+- **WHEN** no variable shows a job, and `timber apply preview` runs
+- **THEN** the version of `bolt/x` goes out
+
 ### Requirement: An open branch whose name gives no channel is told
 
 Where one apply is of each open branch's preview, it SHALL answer each open branch
@@ -130,7 +153,8 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 
 An apply that makes a worktree SHALL first remove each one that an apply left
 which was killed, and have git forget it. It SHALL leave the worktree of an apply
-that goes on, and any other of the repository's.
+that goes on, one in which a program that an apply started still runs, one whose
+lock it cannot read, and any other of the repository's.
 
 #### Scenario: A kill
 
@@ -142,18 +166,34 @@ that goes on, and any other of the repository's.
 - **WHEN** one apply's deploy runs, and another starts
 - **THEN** the first one's worktree stays until that apply is over
 
+#### Scenario: A deploy that outlives timber
+
+- **WHEN** timber alone is killed, the deploy that it started goes on, and `timber apply preview` runs
+- **THEN** that deploy's worktree stays, and the next apply after the deploy ends removes it
+
+#### Scenario: A lock that cannot be read
+
+- **WHEN** the lock of a worktree's folder is there and does not open
+- **THEN** the folder stays, and git forgets nothing of it
+
 ### Requirement: No hook runs where timber has git write a tree
 
 Where timber has git make a worktree, or read the status of the tree that an
 adapter applies, git SHALL run no hook of the repository, neither one in the
-folder of its hooks nor one that its configuration names, and SHALL see no
-`TIMBER_*` variable: a hook can run what the tree holds, before anything of it is
-judged (`timber-keeps-no-credential`).
+folder of its hooks nor one that its configuration names, and no monitor of its
+files, and SHALL see no `TIMBER_*` variable. For a tree that a bolt wrote, whose
+attributes pick the filters that git runs, it SHALL see nothing that proves who
+runs it (`timber-keeps-no-credential`).
 
 #### Scenario: A hook that writes a file
 
 - **WHEN** the repository has a `post-checkout` hook in its hooks' folder and another in its configuration, each of which writes a file, and `timber apply preview` puts out `bolt/x`
 - **THEN** the version goes out, and neither file is there
+
+#### Scenario: A filter
+
+- **WHEN** `AWS_PROFILE` is set, and git writes the tree of a bolt's version
+- **THEN** git, and so each filter that it runs, sees no `AWS_PROFILE`
 
 ### Requirement: Apply sends no preview to a place that every channel shares
 

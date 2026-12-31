@@ -14,36 +14,7 @@ at_revision = true
 folder = "{{folder}}"
 packages = "bun"
 credentials = "value"
-drop = [
-  "ALCHEMY_*",
-  "CLOUDFLARE_*",
-  # What proves who the job or the computer is, or opens the place of its keys:
-  # the deploy runs what the version's branch wrote.
-  "ACTIONS_*",
-  "INPUT_*",
-  "GITHUB_TOKEN",
-  "GH_TOKEN",
-  "GITHUB_ENTERPRISE_TOKEN",
-  "GH_ENTERPRISE_TOKEN",
-  "SIGSTORE_ID_TOKEN",
-  "AWS_ACCESS_KEY_ID",
-  "AWS_SECRET_ACCESS_KEY",
-  "AWS_SESSION_TOKEN",
-  "AWS_PROFILE",
-  "AWS_DEFAULT_PROFILE",
-  "AWS_CONFIG_FILE",
-  "AWS_SHARED_CREDENTIALS_FILE",
-  "AWS_CONTAINER_*",
-  "AWS_WEB_IDENTITY_TOKEN_FILE",
-  "AWS_ROLE_ARN",
-  "GOOGLE_APPLICATION_CREDENTIALS",
-  "OP_SERVICE_ACCOUNT_TOKEN",
-  "OP_SESSION_*",
-  "OP_CONNECT_*",
-  "VAULT_TOKEN",
-  "BAO_TOKEN",
-  "SSH_AUTH_SOCK",
-]
+drop = ["ALCHEMY_*", "CLOUDFLARE_*"]
 env = { ALCHEMY_HOME = "{{scratch}}", ALCHEMY_TELEMETRY_DISABLED = "1" }
 apply = [
   [

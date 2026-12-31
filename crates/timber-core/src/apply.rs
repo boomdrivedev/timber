@@ -88,7 +88,7 @@
 //! one moved, the whole apply starts again, and it asks again where what it
 //! would show, or the move or the policy under it, is another.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Serialize, Serializer};
 use timber_seams::moment;
@@ -97,8 +97,8 @@ use timber_seams::{
     Component, ComponentName, CredentialName, DeclaredChannel, DeclaredInstallation, Deploy,
     Digest, Envelope, Fingerprint, Given, Held, Installation, InstallationId, InstallationName,
     InstallationReport, Manifest, Moved, Record, Required, Revision, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, SignerId, Source, Step, Store, Target, TargetTable, UnknownKey,
-    Verified, Version, Why,
+    SeamResult, Seams, Secrets, SignerId, Source, Step, Store, Target, TargetTable, ToolTold,
+    UnknownKey, Verified, Version, Why,
 };
 use timber_verify::checking::Versions;
 
@@ -484,6 +484,31 @@ fn apart(
     place::apart(&asked, Some(own), &others, &patterns)
 }
 
+/// The name of each credential that the policy which places the installations gives
+/// one of them, or a tool that is told of a deploy: `read` those of the default
+/// branch, which `governed` holds where the apply goes by another. One of an
+/// installation whose adapter this host lacks is not among them, since the adapter
+/// alone reads its settings.
+fn keys_named(
+    seams: &Seams,
+    governed: &Governed,
+    read: &[ReadInstallation<'_>],
+    tools: &[ToolTold],
+) -> SeamResult<BTreeSet<CredentialName>> {
+    let placed = match governed.placed_among() {
+        Some((declared, _)) => others(declared.iter(), Targets::bound_in(seams))?,
+        None => Vec::new(),
+    };
+    let mut names: BTreeSet<CredentialName> = tools
+        .iter()
+        .filter_map(|tool| tool.credential.clone())
+        .collect();
+    for each in read.iter().chain(&placed).filter_map(Placed::of) {
+        names.extend(each.target.credentials(each.handed)?);
+    }
+    Ok(names)
+}
+
 /// The apply `ask` names, unrecorded, `refusing` naming what it learned.
 fn applying(
     seams: &Seams,
@@ -557,6 +582,18 @@ fn applying(
                 ),
             )
         })?;
+    // No preview is put out in a CI job, by a branch or by the default one, and
+    // no program of a bolt's is started there.
+    let follows = &declared_installation.channel;
+    let is_a_preview = governed.is_a_preview(seams.policy.as_ref(), &at_head, follows)?;
+    if is_a_preview {
+        let sign_ins = read.secrets.as_ref().map_or(&[][..], Secrets::sign_in);
+        if let Some(shown) = seams.kept.job(sign_ins) {
+            let branch = (!governed.is_the_default()).then_some(&ask.branch);
+            let name = &declared_installation.name;
+            return Err(place::in_a_job(follows, name, branch, &shown));
+        }
+    }
     // A preview that would go over another channel's, or over another
     // installation, is refused before its channel is read, a key opened or
     // anything run (each-bolt-moves-an-alpha-channel-of-its-own).
@@ -707,6 +744,13 @@ fn applying(
     // The issues that the version's commits name, handed over with it. What
     // cannot be read stops no apply: each target and tool judges it.
     let issues = issues::of(seams, history, located, &component.name, &tag);
+    // What a bolt wrote is told apart by its version too, since a person can move
+    // a channel of the default branch's to one.
+    let is_a_bolts = semver::Version::parse(version.as_str())
+        .is_ok_and(|version| check::of_a_bolt(&version).is_some());
+    let withheld = (is_a_preview || is_a_bolts)
+        .then(|| keys_named(seams, &governed, &read.installations, &read.tools))
+        .transpose()?;
     let head_claim = head_move.envelope.digest();
     let judged = Judged {
         seams,
@@ -724,6 +768,7 @@ fn applying(
         secrets: read.secrets.as_ref(),
         target,
         gathered: &gathered,
+        withheld,
         verified: Verified::new(index.clone(), version.clone(), tag, judged_in).with_issues(issues),
     };
 
@@ -824,6 +869,9 @@ struct Judged<'a> {
     secrets: Option<&'a Secrets>,
     target: &'a dyn Target,
     gathered: &'a check::Gathered<'a>,
+    /// For a version that a bolt wrote, each credential that the policy names,
+    /// which its programs may not see; none for the default branch's own.
+    withheld: Option<BTreeSet<CredentialName>>,
     verified: Verified,
 }
 
@@ -954,6 +1002,10 @@ fn converge(
         })
     }
     .map_err(at(Step::Keys))?;
+    let given = match &judged.withheld {
+        Some(names) => given.for_a_bolts_version(names.clone()),
+        None => given,
+    };
 
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);

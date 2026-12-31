@@ -293,6 +293,7 @@ impl ClanPush {
                     at.as_os_str(),
                     OsStr::new(&commit),
                 ],
+                &[],
             )?;
         }
         Ok(at)

@@ -19,7 +19,9 @@
 //!
 //! Each run sees the host's variables less those `drop` names, less
 //! those named as a credential of the installation, which a job's own
-//! variables may hold, and less every `TIMBER_*` of the host's, then `env`, then the credentials, then,
+//! variables may hold, less every `TIMBER_*` of the host's, and, for a
+//! version that a bolt wrote, less what proves who runs it and each credential
+//! that the policy names ([`withheld`]); then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
 //! (a-reconciler-verifies-before-every-apply), and `TIMBER_PROOF`, the file
@@ -52,6 +54,7 @@ use super::definition::{
 };
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
+use super::withheld;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
@@ -324,6 +327,7 @@ impl Operation<'_> {
         let definition = self.runs.definition;
         let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
         drop.push(DROPPED);
+        drop.extend(withheld(definition, self.runs.given));
         drop.extend(
             self.runs
                 .table

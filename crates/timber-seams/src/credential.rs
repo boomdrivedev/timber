@@ -9,7 +9,7 @@
 //! holds each for the one run and writes it nowhere
 //! (timber-keeps-no-credential).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -106,9 +106,13 @@ text! {
 
 /// The credentials an apply read, each by its name, a key with its
 /// fingerprint and the job's own token with none: what a target is handed
-/// for current, apply and report. Its debug form holds no value.
+/// for current, apply and report. Its debug form holds no value. For a version
+/// that a bolt wrote it says too what the target's programs may not see.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Given(BTreeMap<CredentialName, (Secret, Option<Fingerprint>)>);
+pub struct Given {
+    held: BTreeMap<CredentialName, (Secret, Option<Fingerprint>)>,
+    withheld: Option<BTreeSet<CredentialName>>,
+}
 
 impl Given {
     /// No credential, as a target that names none is handed.
@@ -118,7 +122,7 @@ impl Given {
 
     /// These and `name`'s, `secret` with its fingerprint.
     pub fn with(mut self, name: CredentialName, secret: Secret, fingerprint: Fingerprint) -> Given {
-        self.0.insert(name, (secret, Some(fingerprint)));
+        self.held.insert(name, (secret, Some(fingerprint)));
         self
     }
 
@@ -127,23 +131,39 @@ impl Given {
     /// that it changed at each
     /// (each-report-names-a-fingerprint-of-each-credential-it-used).
     pub fn with_job_token(mut self, name: CredentialName, secret: Secret) -> Given {
-        self.0.insert(name, (secret, None));
+        self.held.insert(name, (secret, None));
         self
+    }
+
+    /// These, for a version that a bolt wrote, whose program the target runs: it
+    /// may see nothing by which the job or the computer proves who it is, and no
+    /// variable of a name in `others`, each credential that the policy names
+    /// (timber-keeps-no-credential).
+    pub fn for_a_bolts_version(mut self, others: BTreeSet<CredentialName>) -> Given {
+        self.withheld = Some(others);
+        self
+    }
+
+    /// The names whose variables the target's programs may not see, beside
+    /// what proves who runs them; none for the default branch's own version,
+    /// whose programs see what the host holds.
+    pub fn withheld(&self) -> Option<&BTreeSet<CredentialName>> {
+        self.withheld.as_ref()
     }
 
     /// The value of the credential `name`, where it was read.
     pub fn secret(&self, name: &CredentialName) -> Option<&Secret> {
-        self.0.get(name).map(|(secret, _)| secret)
+        self.held.get(name).map(|(secret, _)| secret)
     }
 
     /// Each credential's name, in order.
     pub fn names(&self) -> impl Iterator<Item = &CredentialName> {
-        self.0.keys()
+        self.held.keys()
     }
 
     /// Each fingerprint there is, by its credential's name.
     pub fn fingerprints(&self) -> BTreeMap<CredentialName, Fingerprint> {
-        self.0
+        self.held
             .iter()
             .filter_map(|(name, (_, fingerprint))| Some((name.clone(), fingerprint.clone()?)))
             .collect()

@@ -274,23 +274,34 @@ the values of their placeholders, and `TIMBER_PROOF` (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
-### Requirement: No run of timber's own adapters sees what proves the job
+### Requirement: A bolt's program sees nothing that proves who runs it
 
-A deploy runs what the version's branch wrote. So timber's own `alchemy`,
-`cloudflare_workers`, `github_release` and `nix_cache` SHALL each `drop` the
-variables by which a CI job, an AWS role, a key store or an SSH agent proves who
-runs it. One that an adapter's tool needs SHALL be named in its definition
-(`timber-keeps-no-credential`).
+A bolt wrote the program that its version's runs start. For such a version no run
+of an adapter, its installer among them, SHALL see a variable by which a CI job, a
+cloud's role, a key store or an SSH agent proves who runs it, nor one of the name
+of any credential of the policy's. `nix_cache` SHALL keep `SSH_AUTH_SOCK`, by which
+Nix fetches a private input (`timber-keeps-no-credential`).
 
-#### Scenario: A job's identity
+#### Scenario: Another installation's key
 
-- **WHEN** a job sets `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and `GITHUB_TOKEN`, and applies a stage through `alchemy`
-- **THEN** a program that prints the names of its variables shows none of the three, in the install, the deploy and the read
+- **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
+- **THEN** its runs see none of the three
 
 #### Scenario: What Nix needs
 
-- **WHEN** `nix_cache` applies a version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
-- **THEN** its run sees `SSH_AUTH_SOCK`, by which Nix fetches a private input, and no `AWS_SESSION_TOKEN`
+- **WHEN** `nix_cache` applies a bolt's version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
+- **THEN** its run sees `SSH_AUTH_SOCK` and no `AWS_SESSION_TOKEN`
+
+### Requirement: The default branch's own version sees what the host holds
+
+For a version of the default branch, each run and the installer SHALL see the
+host's variables but those that the definition drops and the installation's own
+credentials, and nothing more SHALL be withheld.
+
+#### Scenario: A role's variables
+
+- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live` applies a version of `main` through `alchemy`
+- **THEN** the install, the deploy and the read see both
 
 ### Requirement: A run's folder is the checkout's
 

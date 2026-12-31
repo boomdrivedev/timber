@@ -61,6 +61,7 @@ pub struct TargetState {
     given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
+    withheld: Option<BTreeSet<CredentialName>>,
 }
 
 /// A target in memory.
@@ -95,6 +96,7 @@ impl FakeTarget {
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
+                withheld: None,
             },
         )
     }
@@ -199,6 +201,12 @@ impl FakeTarget {
         self.state().handed.clone()
     }
 
+    /// What the last operation that was handed credentials was told to withhold
+    /// from its programs ([`Given::withheld`]).
+    pub fn withheld(&self) -> Option<BTreeSet<CredentialName>> {
+        self.state().withheld.clone()
+    }
+
     /// `installation`'s settings name the credentials `names`,
     /// which the target answers each once, in order by name; an
     /// installation a test sets none for names none.
@@ -231,6 +239,7 @@ fn runs(installation: &Installation) -> String {
 impl TargetState {
     /// Each credential of `given` kept, as the target's tool is handed it.
     fn hand(&mut self, given: &Given) {
+        self.withheld = given.withheld().cloned();
         for name in given.names() {
             if let Some(secret) = given.secret(name) {
                 self.handed.insert(name.clone(), secret.clone());

@@ -85,6 +85,27 @@ impl Governed {
         self.by_default.is_none()
     }
 
+    /// Whether an installation that follows `channel`, by the policy that the act
+    /// goes by, is a preview, whose programs a bolt wrote: each one that another
+    /// branch than the default one reaches, and by the default one each that
+    /// follows a pattern or a channel that a pattern makes.
+    pub(crate) fn is_a_preview(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+        channel: &ChannelId,
+    ) -> SeamResult<bool> {
+        if !self.is_the_default() || ChannelPattern::names(channel) {
+            return Ok(true);
+        }
+        // Every channel that a pattern makes holds one.
+        if !channel.name.as_str().contains('/') {
+            return Ok(false);
+        }
+        let patterns = policy.channels(at_head.revision())?.patterns;
+        Ok(patterns.iter().any(|pattern| pattern.makes(channel)))
+    }
+
     /// Whether the branch's policy governs `channel`: every one of the default
     /// branch's, and of another branch its own alone.
     pub fn governs(&self, channel: &ChannelId) -> bool {

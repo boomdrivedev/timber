@@ -68,16 +68,17 @@ use runs::{Applying, Runs};
 use table::{Named, Table};
 
 /// The variables, each as a definition's `drop` names it, by which a job or the
-/// computer proves who it is or opens the place of its keys. Each of timber's own
-/// definitions that deploys drops them, since its runs hold what a bolt wrote, but
-/// those that its tool needs. `timber init` leaves them to the person who runs it.
-pub(crate) const PROVES: [&str; 24] = [
+/// computer proves who it is or opens the place of its keys. No run of an adapter
+/// sees them where the version is a bolt's, whose program it is ([`withheld`]).
+pub(crate) const PROVES: [&str; 28] = [
     "ACTIONS_*",
     "INPUT_*",
     "GITHUB_TOKEN",
     "GH_TOKEN",
     "GITHUB_ENTERPRISE_TOKEN",
     "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
     "SIGSTORE_ID_TOKEN",
     "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY",
@@ -89,14 +90,35 @@ pub(crate) const PROVES: [&str; 24] = [
     "AWS_CONTAINER_*",
     "AWS_WEB_IDENTITY_TOKEN_FILE",
     "AWS_ROLE_ARN",
+    "AZURE_*",
     "GOOGLE_APPLICATION_CREDENTIALS",
     "OP_SERVICE_ACCOUNT_TOKEN",
     "OP_SESSION_*",
     "OP_CONNECT_*",
+    "BWS_ACCESS_TOKEN",
     "VAULT_TOKEN",
     "BAO_TOKEN",
-    "SSH_AUTH_SOCK",
+    AGENT,
 ];
+
+/// The computer's SSH agent.
+const AGENT: &str = "SSH_AUTH_SOCK";
+
+/// The variables of the host's that no run of `definition`, its installer among
+/// them, sees beside those that it drops, each as a `drop` names it: what proves who
+/// runs it, and each credential that the policy names. None where `given` is
+/// for the default branch's own version. `nix_cache` keeps the agent, by which Nix
+/// fetches a private input of the flake.
+pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
+    let Some(names) = given.withheld() else {
+        return Vec::new();
+    };
+    let keeps = |name: &&str| definition.name == nix_cache::NAME && *name == AGENT;
+    let proves = PROVES.into_iter().filter(|name| !keeps(name));
+    proves
+        .chain(names.iter().map(CredentialName::as_str))
+        .collect()
+}
 
 /// What an adapter calls the version's files, as an answer names one.
 const WORDS: Words = Words {
@@ -367,7 +389,8 @@ impl Adapter {
     /// to a tracked file: refused naming both revisions where its head is
     /// another, the checkout where a tracked file holds a change, and the
     /// index where it names no revision.
-    fn at_revision(&self, index: &IndexMeta, version: &Verified) -> SeamResult<()> {
+    /// git sees what the runs would see ([`withheld`]).
+    fn at_revision(&self, index: &IndexMeta, version: &Verified, given: &Given) -> SeamResult<()> {
         let name = &self.definition.name;
         let Some(revision) = index.revision() else {
             return Err(self.refused(format!(
@@ -388,7 +411,12 @@ impl Adapter {
         }
         // git writes the index of the version's tree as it reads its status.
         let status = ["status", "--porcelain", "--untracked-files=no"];
-        let changed = git_with_no_hook(&self.git, &self.checkout.now(), &status)?;
+        let changed = git_with_no_hook(
+            &self.git,
+            &self.checkout.now(),
+            &status,
+            &withheld(&self.definition, given),
+        )?;
         if !changed.stdout.trim_ascii().is_empty() {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
@@ -586,7 +614,7 @@ impl Target for Adapter {
         let store = self.reaching.stores.open(version.store())?;
         let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
-            self.at_revision(&index, version)?;
+            self.at_revision(&index, version, given)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
         file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;

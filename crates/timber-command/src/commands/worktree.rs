@@ -10,20 +10,23 @@
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
+use std::os::fd::AsRawFd as _;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::target::adapter::PROVES;
 use crate::profiles::tree::git_with_no_hook;
 
 pub struct Worktree {
     of: PathBuf,
     /// The folder that holds the worktree, no other act's.
     folder: TempDir,
-    /// The lock of the folder, held as long as this act goes on. The system lets
-    /// it go where timber is killed, and the next act then sweeps the folder.
+    /// The lock of the folder, held as long as this act goes on, and as long as a
+    /// program that it started does. The system lets it go where timber is killed
+    /// and its deploy is over, and the next act then sweeps the folder.
     _held: File,
 }
 
@@ -51,6 +54,7 @@ impl Worktree {
                 sweep(of, &kept);
                 let folder = tempfile::Builder::new().prefix(EACH).tempdir_in(&kept)?;
                 let held = locked(&folder.path().join(HELD))?;
+                held_by_programs(&held)?;
                 Ok((folder, held))
             })
             .map_err(|e| {
@@ -73,6 +77,8 @@ impl Worktree {
                 made.path().as_os_str(),
                 OsStr::new(revision.as_str()),
             ],
+            // A bolt wrote the tree, whose attributes pick the filters that run.
+            &PROVES,
         )?;
         Ok(made)
     }
@@ -134,6 +140,27 @@ fn locked(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// `held` kept open in each program that timber starts from here on, since a
+/// deploy goes on in its tree where timber alone is killed.
+fn held_by_programs(held: &File) -> io::Result<()> {
+    // SAFETY: the descriptor is `held`'s, open for the whole call, which only
+    // clears its flag to be closed at an exec.
+    match unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETFD, 0) } {
+        -1 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+/// Whether an act, or a program that it started, holds `folder`, or may: a lock
+/// that cannot be read, as another person's, says nothing of who holds it. One
+/// that is not there is held by nobody.
+fn may_be_held(folder: &Path) -> bool {
+    match File::open(folder.join(HELD)) {
+        Ok(held) => held.try_lock().is_err(),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 /// Each folder in `kept` that no act holds removed, and its worktree forgotten,
 /// as an act that was killed leaves one. Only under [`MAKING`], since a folder has
 /// no lock for a moment as it is made. One that stays changes no answer.
@@ -146,8 +173,7 @@ fn sweep(of: &Path, kept: &Path) {
             continue;
         }
         let folder = entry.path();
-        let is_held = File::open(folder.join(HELD)).is_ok_and(|held| held.try_lock().is_err());
-        if !is_held {
+        if !may_be_held(&folder) {
             forget(of, &folder.join(CHECKOUT));
             let _ = std::fs::remove_dir_all(&folder);
         }

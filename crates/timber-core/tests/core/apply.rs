@@ -6103,6 +6103,63 @@ fn a_bolts_preview_goes_out_where_mains_policy_puts_previews() {
     assert_eq!(reads[0].place.as_ref().unwrap().address, mains);
 }
 
+/// The preview's programs are the bolt's, so its target is told each credential
+/// that the policy of `main` names, for an installation or for a tool, and `cache`,
+/// which runs `main`'s own version, is told none.
+#[test]
+fn a_bolts_programs_are_told_to_see_no_credential_that_the_policy_names() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    keyed(world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    let applied = bolt.applied(preview()).unwrap();
+    assert!(applied.applied, "{applied:?}");
+    let names = std::collections::BTreeSet::from([CredentialName::of("CACHIX").unwrap()]);
+    assert_eq!(bolt.it.target.withheld(), Some(names));
+
+    applied_over(world, &world.fakes.seams(), &ask()).unwrap();
+    assert_eq!(bolt.it.target.withheld(), None);
+}
+
+// Requirement: A CI job puts out no bolt's preview
+
+/// In a job the preview is refused in one line, by the bolt's branch and by
+/// `main`, which has it follow the pattern or the one channel, before a key is read
+/// or the target asked anything. `main`'s own installation goes on.
+#[test]
+fn a_job_puts_out_no_preview_and_mains_own_installation() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    world.fakes.kept.in_a_job("CI");
+    for (follows, branch, by) in [
+        ("alpha/*", &bolt.ask.branch, " --branch bolt/x"),
+        ("alpha/*", &world.main, ""),
+        ("alpha/x", &world.main, ""),
+    ] {
+        let declared = preview_on(follows, "fake", "the previews");
+        world.fakes.policy.declares_at(&world.head, declared);
+        let ask = ApplyAsk {
+            branch: branch.clone(),
+            ..bolt.ask.clone()
+        };
+        let answer = applied_over(world, &world.fakes.seams(), &ask);
+        let Err(SeamError::Refused(not)) = answer else {
+            panic!("{follows} by {branch}: answered {answer:?}, not a refusal")
+        };
+        let to_do = format!("run `timber apply preview{by}` from a computer");
+        let said = not.said.unwrap();
+        for words in ["lib/preview is a preview", "as CI says", to_do.as_str()] {
+            assert!(said.contains(words), "{words} is not in {said}");
+        }
+        assert!(!said.contains('\n'), "{said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+
+    let answer = applied_over(world, &world.fakes.seams(), &ask());
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
 // Requirement: Apply by the default branch puts out each open branch's preview
 
 /// What an apply of `installation` by `branch` is of: each branch and its own

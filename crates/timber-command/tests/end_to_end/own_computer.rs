@@ -611,7 +611,12 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
 /// default branch's own version, through the same adapter, sees each of them.
 #[test]
 fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_it_did() {
-    const KEPT: [&str; 4] = ["FLAKE_RELEASES", "GITHUB_TOKEN", "AWS_PROFILE", "MARK_OF_NONE"];
+    const KEPT: [&str; 4] = [
+        "FLAKE_RELEASES",
+        "GITHUB_TOKEN",
+        "AWS_PROFILE",
+        "MARK_OF_NONE",
+    ];
     let host = Host::new();
     host.signs_as(STUDIO);
     host.previews_every_bolt();
