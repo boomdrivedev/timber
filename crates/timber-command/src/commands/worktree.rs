@@ -17,7 +17,6 @@ use tempfile::TempDir;
 use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
-use crate::profiles::target::adapter::PROVES;
 use crate::profiles::tree::git_with_no_hook;
 
 pub struct Worktree {
@@ -66,8 +65,10 @@ impl Worktree {
             folder,
             _held: held,
         };
+        // A bolt wrote the tree, whose attributes pick the filters that run, so git
+        // sees the few that every program of an adapter sees, and no other.
         git_with_no_hook(
-            &tool(),
+            &tool().seeing(std::iter::empty::<&str>()),
             of,
             &[
                 OsStr::new("worktree"),
@@ -77,8 +78,6 @@ impl Worktree {
                 made.path().as_os_str(),
                 OsStr::new(revision.as_str()),
             ],
-            // A bolt wrote the tree, whose attributes pick the filters that run.
-            &PROVES,
         )?;
         Ok(made)
     }
@@ -199,6 +198,32 @@ fn source() -> Source {
 mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::{under_env, Ran};
+
+    // Requirement: No hook runs where timber has git write a tree
+
+    /// A bolt wrote the tree, whose attributes pick the filters that git runs, and
+    /// no installation's table is read yet.
+    #[test]
+    fn git_writes_a_bolts_tree_seeing_no_variable_beside_the_few() {
+        let common = tempfile::tempdir().unwrap();
+        let printed = common.path().display().to_string();
+        let git = StandIn::new("git", move |_| Ok(Ran::exited(0, printed.clone(), "")));
+        let host = [
+            ("AWS_PROFILE", "theirs"),
+            ("ACME_MADE_UP", "theirs"),
+            ("LANG", "C"),
+        ];
+        under_env(&host, || {
+            Worktree::of(Path::new("/work"), &Revision::new("r2")).unwrap();
+        });
+        let calls = git.calls();
+        let adds =
+            |call: &&crate::profiles::run::Call| call.args_text().iter().any(|arg| arg == "add");
+        let add = calls.iter().find(adds).unwrap();
+        let seen = host.map(|(name, _)| add.var(name).is_some());
+        assert_eq!(seen, [false, false, true]);
+    }
 
     /// A lock that cannot be read says nothing of who holds it, as another person's
     /// does, so its folder stays.

@@ -68,67 +68,6 @@ use definition::Definition;
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
-/// The variables, one that ends `*` each that it begins, by which a job or the
-/// computer proves who it is or opens the place of its keys. Where the version is
-/// a bolt's, whose program it is, a run sees one only where the installation's own
-/// table names it ([`held_back::passed`]), and no git that timber runs sees one
-/// ([`withheld`]).
-pub(crate) const PROVES: [&str; 28] = [
-    "ACTIONS_*",
-    "INPUT_*",
-    "GITHUB_TOKEN",
-    "GH_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENV",
-    "GITHUB_PATH",
-    "SIGSTORE_ID_TOKEN",
-    "AWS_ACCESS_KEY_ID",
-    "AWS_SECRET_ACCESS_KEY",
-    "AWS_SESSION_TOKEN",
-    "AWS_PROFILE",
-    "AWS_DEFAULT_PROFILE",
-    "AWS_CONFIG_FILE",
-    "AWS_SHARED_CREDENTIALS_FILE",
-    "AWS_CONTAINER_*",
-    "AWS_WEB_IDENTITY_TOKEN_FILE",
-    "AWS_ROLE_ARN",
-    "AZURE_*",
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "OP_SERVICE_ACCOUNT_TOKEN",
-    "OP_SESSION_*",
-    "OP_CONNECT_*",
-    "BWS_ACCESS_TOKEN",
-    "VAULT_TOKEN",
-    "BAO_TOKEN",
-    AGENT,
-];
-
-/// The computer's SSH agent.
-const AGENT: &str = "SSH_AUTH_SOCK";
-
-/// Whether git, run for `definition`, asks the computer's agent for a bolt's
-/// version too: [`nix_cache`]'s does.
-fn keeps_the_agent(definition: &Definition, name: &str) -> bool {
-    definition.name == nix_cache::NAME && name == AGENT
-}
-
-/// The variables of the host's that git, run for `definition`, does not see, one
-/// that ends `*` each that it begins: what proves who runs it, and each credential
-/// that the policy names. None where `given` is for the default branch's own
-/// version, and the agent is kept for `nix_cache`.
-pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
-    let Some(names) = given.withheld() else {
-        return Vec::new();
-    };
-    let proves = PROVES
-        .into_iter()
-        .filter(|name| !keeps_the_agent(definition, name));
-    proves
-        .chain(names.iter().map(CredentialName::as_str))
-        .collect()
-}
-
 /// What an adapter calls the version's files, as an answer names one.
 const WORDS: Words = Words {
     file: "file",
@@ -398,8 +337,8 @@ impl Adapter {
     /// to a tracked file: refused naming both revisions where its head is
     /// another, the checkout where a tracked file holds a change, and the
     /// index where it names no revision.
-    /// git sees what the runs would see ([`withheld`]).
-    fn at_revision(&self, index: &IndexMeta, version: &Verified, given: &Given) -> SeamResult<()> {
+    /// `git` reads the status, seeing what the runs would see ([`held_back::git`]).
+    fn at_revision(&self, index: &IndexMeta, version: &Verified, git: &Tool) -> SeamResult<()> {
         let name = &self.definition.name;
         let Some(revision) = index.revision() else {
             return Err(self.refused(format!(
@@ -420,12 +359,7 @@ impl Adapter {
         }
         // git writes the index of the version's tree as it reads its status.
         let status = ["status", "--porcelain", "--untracked-files=no"];
-        let changed = git_with_no_hook(
-            &self.git,
-            &self.checkout.now(),
-            &status,
-            &withheld(&self.definition, given),
-        )?;
+        let changed = git_with_no_hook(git, &self.checkout.now(), &status)?;
         if !changed.stdout.trim_ascii().is_empty() {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
@@ -623,7 +557,8 @@ impl Target for Adapter {
         let store = self.reaching.stores.open(version.store())?;
         let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
-            self.at_revision(&index, version, given)?;
+            let git = held_back::git(&self.git, &table.pass_env, given);
+            self.at_revision(&index, version, &git)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
         file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;

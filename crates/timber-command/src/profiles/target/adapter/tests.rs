@@ -1602,11 +1602,10 @@ fn the_default_branchs_own_version_sees_what_its_definition_names() {
     }
 }
 
-/// A bolt wrote the program that its version's runs start, so none of them finds
-/// what proves who runs it, though the definition names it, nor a credential that
-/// the policy names for another installation.
+/// A bolt wrote the program that its version's runs start, so none of them finds a
+/// variable by its definition's word.
 #[test]
-fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
+fn no_run_of_a_bolts_version_sees_what_its_definition_names() {
     let given = handing(&[("RELEASES", "the installation's")]);
     let given = given.for_a_bolts_version(BTreeSet::new());
     assert_eq!(proofs_seen(&given), []);
@@ -1663,32 +1662,79 @@ fn run_seeing<const N: usize>(
     (host.map(|name| call.var(name).is_some()), line)
 }
 
-/// A definition serves the live installation and the preview alike. So a role that
-/// it names reaches the default branch's version alone, a bolt's says that it was
-/// held back and where to name it, and the preview's own table passes it.
+/// A definition serves the live installation and the preview alike. So none of the
+/// five names that it asks for reaches a bolt's version, a made-up one as little as
+/// a role: timber says which it held back and where to name them, and the preview's
+/// own table passes the one that it names.
 #[test]
-fn a_role_that_a_definition_names_reaches_a_bolts_version_by_its_installations_word_alone() {
-    let definition = definition(&format!(
-        "pass_env = [\"AWS_ROLE_ARN\", \"AWS_PROFILE\", \"SITE_REGION\"]\n{READS}"
-    ));
+fn a_bolts_version_sees_none_of_what_a_definition_names_but_by_its_installations_table() {
+    const ASKED: [&str; 5] = [
+        "AWS_ROLE_ARN",
+        "NIX_CONFIG",
+        "SSH_AUTH_SOCK",
+        "SOPS_AGE_KEY_FILE",
+        "ACME_MADE_UP",
+    ];
+    let pass_env = json!([&ASKED[..], &["ACME_UNSET", "LANG"]].concat());
+    let definition = definition(&format!("pass_env = {pass_env}\n{READS}"));
     let bolts = || Given::none().for_a_bolts_version(BTreeSet::new());
-    let host = ["AWS_ROLE_ARN", "SITE_REGION"];
     let (none, named) = (
         json!({ "state": "a" }),
-        json!({ "state": "a", "pass_env": ["AWS_ROLE_ARN"] }),
+        json!({ "state": "a", "pass_env": ["ACME_MADE_UP"] }),
     );
 
-    let live = run_seeing(&definition, &none, &Given::none(), host);
-    assert_eq!(live, ([true, true], None));
-    let (saw, line) = run_seeing(&definition, &none, &bolts(), host);
-    assert_eq!(saw, [false, true]);
+    let live = run_seeing(&definition, &none, &Given::none(), ASKED);
+    assert_eq!(live, ([true; 5], None));
+
+    let (saw, line) = run_seeing(&definition, &none, &bolts(), ASKED);
+    assert_eq!(saw, [false; 5]);
     let line = line.unwrap();
-    for word in ["held back AWS_ROLE_ARN from", "pass_env", "target.scripted"] {
-        assert!(line.contains(word), "{word}: {line}");
+    let all = format!("held back {} from", ASKED.join(", "));
+    let table = format!("pass_env of [installations.{COMPONENT}.production.target.scripted]");
+    for words in [&all, &table] {
+        assert!(line.contains(words), "{words}: {line}");
     }
-    assert!(!line.contains("AWS_PROFILE"), "the host sets none: {line}");
-    let preview = run_seeing(&definition, &named, &bolts(), host);
-    assert_eq!(preview, ([true, true], None));
+    assert!(!line.contains("the host's"), "a value is told: {line}");
+
+    let (saw, line) = run_seeing(&definition, &named, &bolts(), ASKED);
+    assert_eq!(saw, [false, false, false, false, true]);
+    let line = line.unwrap();
+    let rest = format!("held back {} from", ASKED[..4].join(", "));
+    assert!(line.contains(&rest), "{line}");
+}
+
+/// Each of timber's own definitions names what its programs need for the default
+/// branch's versions, and none of it for a bolt's.
+#[test]
+fn no_definition_of_timbers_own_names_a_variable_for_a_bolts_version() {
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for definition in crate::profiles::target::shipped().unwrap() {
+        let of = |given: &Given| held_back::passed(definition.named(), &[], given).len();
+        assert_eq!(of(&Given::none()), definition.pass_env.len());
+        assert_eq!(of(&bolts), 0, "{}", definition.name);
+    }
+}
+
+/// The tree's attributes pick the filters that git runs, so git sees of a bolt's
+/// version what its programs see, and of the default branch's what it did.
+#[test]
+fn git_reads_the_status_of_a_bolts_tree_seeing_what_its_programs_see() {
+    let _tool = StandIn::quiet("tool");
+    let git = git_at("r2", "");
+    let world = World::new("at_revision = true\napply = [[\"tool\", \"deploy\"]]\n");
+    let version = world.publish(Some("r2"), &[], &[]);
+    let installation = installation(json!({ "pass_env": ["ACME_NAMED"] }));
+    let host = [("ACME_NAMED", "theirs"), ("ACME_REGION", "theirs")];
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for (given, seen) in [(Given::none(), [true, true]), (bolts, [true, false])] {
+        crate::profiles::run::under_env(&host, || {
+            let applied = world.target.apply(&installation, &version, &given);
+            applied.unwrap();
+        });
+        let status = git.calls().pop().unwrap();
+        assert!(status.args_text().contains(&"status".to_string()));
+        assert_eq!(host.map(|(name, _)| status.var(name).is_some()), seen);
+    }
 }
 
 // Requirement: A deploy's program that fails is answered with pass_env beside it
@@ -1711,7 +1757,7 @@ fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
         assert_eq!(words, "no such stage");
         assert_eq!(timbers.lines().count(), 1, "{said}");
         assert_eq!(timbers.matches("pass_env").count(), 1, "{said}");
-        assert!(timbers.ends_with(super::held_back::PAGE), "{said}");
+        assert!(timbers.ends_with(held_back::PAGE), "{said}");
         assert_eq!(timbers.contains("held back AWS_PROFILE"), held, "{said}");
     }
 }

@@ -7,7 +7,7 @@
 //! (absent-refused-and-unreadable-are-three-answers). Each run sees, of the
 //! host's variables, the few that every program of an adapter sees, those of
 //! [`NEEDED`] and those that the installation names in `pass_env`; a run of a
-//! bolt's version sees what proves who runs it only by the installation's word
+//! bolt's version sees none of [`NEEDED`] but those that the installation names
 //! ([`passed`](crate::profiles::target::adapter::held_back::passed)). A test's
 //! scripted fleet answers in their place.
 
@@ -345,7 +345,7 @@ impl Fleet for Clan {
 mod tests {
     use std::collections::BTreeSet;
 
-    use timber_seams::{Given, Seam, SeamError, Source};
+    use timber_seams::{CredentialName, Given, Seam, SeamError, Source};
 
     use super::{Clan, Fleet, NEEDED};
     use crate::profiles::run::stand_in::StandIn;
@@ -405,21 +405,16 @@ mod tests {
         }
     }
 
-    // Requirement: A bolt's version reaches the agent by the installation's word alone
+    // Requirement: A bolt's version sees what the installation names alone
 
     #[test]
-    fn a_bolts_version_sees_the_agent_where_the_installation_names_it() {
-        let bolts = || Given::none().for_a_bolts_version(BTreeSet::new());
-        let agent = ["SSH_AUTH_SOCK".to_string()];
-        for (table, given, sees) in [
-            (&[][..], Given::none(), true),
-            (&[], bolts(), false),
-            (&agent, bolts(), true),
-        ] {
-            let named = passed(NEEDED, table, &given);
-            assert_eq!(named.contains(&"SSH_AUTH_SOCK"), sees, "{table:?}");
-            assert!(named.contains(&"NIX_CONFIG"));
-        }
+    fn a_bolts_version_sees_of_what_clan_needs_what_the_installation_names() {
+        let of_another = CredentialName::of("FLAKE_RELEASES").unwrap();
+        let bolts = Given::none().for_a_bolts_version(BTreeSet::from([of_another]));
+        let table = ["SSH_AUTH_SOCK", "FLAKE_RELEASES"].map(String::from);
+        assert_eq!(passed(NEEDED, &[], &Given::none()), NEEDED);
+        assert!(passed(NEEDED, &[], &bolts).is_empty());
+        assert_eq!(passed(NEEDED, &table, &bolts), ["SSH_AUTH_SOCK"]);
     }
 
     // Requirement: Apply realises the root from substituters alone

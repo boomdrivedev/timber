@@ -3,9 +3,9 @@
 //!
 //! A definition serves the installation that is live and a preview alike, and an
 //! installation's table speaks of that installation alone, as the default
-//! branch's policy writes it. So for a version that a bolt wrote, what proves who
-//! runs it ([`PROVES`]) is passed where the installation's own `pass_env` names
-//! it, and never by a definition, whoever wrote that
+//! branch's policy writes it. So for a version that a bolt wrote, a variable is
+//! passed where the installation's own `pass_env` names it, and never by a
+//! definition, whoever wrote that and whatever the variable is
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
 //!
 //! An apply that goes well says on standard error what was held back. One whose
@@ -13,35 +13,45 @@
 //! back, what `pass_env` is for. It names no cause, since a program fails for
 //! many.
 
+use std::collections::BTreeSet;
 use std::io::Write;
 
-use timber_seams::{Given, Installation, SeamError};
+use timber_seams::{CredentialName, Given, Installation, SeamError};
 use timber_verify::policy::PASS_ENV;
 
-use super::table::Named;
-use super::PROVES;
-use crate::profiles::run::names;
+use crate::profiles::run::{names, Tool, SEEN};
 
 /// The part of the reference that says what a run sees.
 pub(crate) const PAGE: &str = "https://timber.dev/guides/integrations/targets/#what-a-run-sees";
 
-/// Whether `name` is a variable that proves who runs a program.
-fn proves(name: &str) -> bool {
-    PROVES.iter().any(|one| names(one, name))
-}
-
 /// The variables of the host's that are named for the programs of an
 /// installation: those of `by_it`, which the adapter names, and those of `table`,
-/// the installation's own `pass_env`. Where `given` is for a bolt's version, none
-/// that proves who runs it is there by the adapter's word.
+/// the installation's own `pass_env`. Where `given` is for a bolt's version, those
+/// of `table` alone, less each that is a credential's name in the policy.
 pub(crate) fn passed<'a>(
     by_it: impl IntoIterator<Item = &'a str>,
     table: &'a [String],
     given: &Given,
 ) -> Vec<&'a str> {
-    let bolts = given.withheld().is_some();
-    let by_it = by_it.into_iter().filter(|name| !(bolts && proves(name)));
-    by_it.chain(table.iter().map(String::as_str)).collect()
+    let table = table.iter().map(String::as_str);
+    match given.withheld() {
+        Some(credentials) => table.filter(|name| !is_in(credentials, name)).collect(),
+        None => by_it.into_iter().chain(table).collect(),
+    }
+}
+
+/// `git` where it writes or reads the tree of a version: for a bolt's, whose
+/// attributes pick the filters that git runs, it sees what the version's programs
+/// see ([`passed`]).
+pub(crate) fn git(git: &Tool, table: &[String], given: &Given) -> Tool {
+    match given.withheld() {
+        Some(_) => git.clone().seeing(passed([], table, given)),
+        None => git.clone(),
+    }
+}
+
+fn is_in(credentials: &BTreeSet<CredentialName>, name: &str) -> bool {
+    credentials.iter().any(|one| one.as_str() == name)
 }
 
 /// The variables that an installation's programs do not see though the adapter
@@ -63,8 +73,9 @@ impl<'a> HeldBack<'a> {
     }
 
     /// Those that [`passed`] leaves out of the same `by_it`, `table` and `given`.
-    /// One that timber sets itself, as `is_set` says, is not among them, nor a
-    /// credential's name, which `pass_env` passes to no bolt's version.
+    /// One that every program sees or that timber sets itself, as `is_set` says, is
+    /// not among them, nor a credential's name, which `pass_env` passes to no bolt's
+    /// version.
     pub fn of(
         self,
         by_it: impl IntoIterator<Item = &'a str>,
@@ -76,9 +87,9 @@ impl<'a> HeldBack<'a> {
             return self;
         };
         let is_held = |name: &&str| {
-            proves(name)
+            !SEEN.iter().any(|seen| names(seen, name))
                 && !table.iter().any(|named| named == name)
-                && !credentials.iter().any(|one| one.as_str() == *name)
+                && !is_in(credentials, name)
                 && !is_set(name)
                 && std::env::var_os(name).is_some()
         };
@@ -93,13 +104,15 @@ impl<'a> HeldBack<'a> {
         if self.names.is_empty() {
             return None;
         }
+        let Installation { name, channel, .. } = self.installation;
+        let component = channel.component.as_ref();
+        let of = component.map_or_else(String::new, |component| format!("{component}."));
         Some(format!(
             "timber held back {} from the bolt's version on {}: to pass one, name it in \
-             {PASS_ENV} of target.{} of {}, in the default branch's policy",
+             {PASS_ENV} of [installations.{of}{name}.target.{}], in the default branch's policy",
             self.names.join(", "),
-            self.installation.channel.name,
+            channel.name,
             self.adapter,
-            Named(self.installation),
         ))
     }
 

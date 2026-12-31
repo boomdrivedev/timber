@@ -70,7 +70,7 @@ use timber_seams::{
     TargetPlace, Verified, Why,
 };
 
-use super::super::adapter::held_back::{passed, HeldBack};
+use super::super::adapter::held_back::{self, passed, HeldBack};
 use super::super::nix_closure::{self, ClosureFile, StorePath};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::tree::git_with_no_hook;
@@ -257,8 +257,8 @@ impl ClanPush {
     /// The checkout of `revision`: a detached worktree under the
     /// checkout's common git directory, `<common>/timber/fleet/<commit>`,
     /// made by `git worktree add --detach` the first time and reused
-    /// after; absent where the checkout holds no such revision.
-    fn worktree(&self, revision: &Revision) -> SeamResult<PathBuf> {
+    /// after; absent where the checkout holds no such revision. `git` writes it.
+    fn worktree(&self, revision: &Revision, git: &Tool) -> SeamResult<PathBuf> {
         let common = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -286,7 +286,7 @@ impl ClanPush {
         let at = common.join("timber").join("fleet").join(&commit);
         if !at.join(".git").is_file() {
             git_with_no_hook(
-                &self.git,
+                git,
                 &self.checkout,
                 &[
                     OsStr::new("worktree"),
@@ -297,7 +297,6 @@ impl ClanPush {
                     at.as_os_str(),
                     OsStr::new(&commit),
                 ],
-                &[],
             )?;
         }
         Ok(at)
@@ -398,7 +397,8 @@ impl Target for ClanPush {
                 version.version()
             ))
         })?;
-        let worktree = self.worktree(revision)?;
+        let git = held_back::git(&self.git, &table.pass_env, given);
+        let worktree = self.worktree(revision, &git)?;
         let machine = &table.machine;
         let named = &passed(NEEDED, &table.pass_env, given);
         let held_back =

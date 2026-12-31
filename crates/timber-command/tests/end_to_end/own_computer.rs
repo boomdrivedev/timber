@@ -604,11 +604,11 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
     assert_eq!(host.previewed("alpha/x"), Some(x));
 }
 
-// Requirement: A bolt's program sees nothing that proves who runs it
+// Requirement: A bolt's program sees what its installation names alone
 
 /// A bolt's program sees no key of another installation, by the name that the
-/// policy gives it, and nothing by which the computer proves who it is, though the
-/// definition names it: timber says on standard error that it held that back. The
+/// policy gives it, and no variable that the definition names: timber says on
+/// standard error which it held back. The
 /// default branch's own version, through the same adapter, sees each that the
 /// definition names, and neither sees one that nobody named.
 #[test]
@@ -650,9 +650,9 @@ fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installatio
         (KEPT.into_iter().filter(is_seen).collect(), told)
     };
     let preview = host.scratch.path().join("previews/alpha/x.env");
-    const HELD: &str = "held back AWS_ROLE_ARN from";
+    const HELD: &str = "held back AWS_ROLE_ARN, MARK_OF_NONE from";
     let (sees, told) = seen("preview", preview);
-    assert_eq!(sees, ["MARK_OF_NONE"]);
+    assert!(sees.is_empty(), "{sees:?}");
     assert_eq!(told.matches(HELD).count(), 1, "{told}");
     let (sees, told) = seen("production", host.folder.with_extension("env"));
     assert_eq!(sees, ["FLAKE_RELEASES", "AWS_ROLE_ARN", "MARK_OF_NONE"]);

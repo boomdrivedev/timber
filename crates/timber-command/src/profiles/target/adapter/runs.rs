@@ -19,10 +19,10 @@
 //!
 //! Each run sees, of the host's variables, the few that every program of an
 //! adapter sees ([`SEEN`](crate::profiles::run::SEEN)) and those that the
-//! definition and the installation name in `pass_env` ([`held_back::passed`]), less those
-//! named as a credential of the installation, which a job's own variables may
-//! hold, and, for a version that a bolt wrote, less each credential that the
-//! policy names
+//! definition and the installation name in `pass_env`, less those named as a
+//! credential of the installation, which a job's own variables may hold; for a
+//! version that a bolt wrote, those that the installation names alone, less each
+//! credential that the policy names ([`held_back::passed`])
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e);
 //! then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,

@@ -182,8 +182,8 @@ Where timber has git make a worktree, or read the status of the tree that an
 adapter applies, git SHALL run no hook of the repository, neither one in the
 folder of its hooks nor one that its configuration names, and no monitor of its
 files, and SHALL see no `TIMBER_*` variable. For a tree that a bolt wrote, whose
-attributes pick the filters that git runs, it SHALL see nothing that proves who
-runs it (`timber-keeps-no-credential`).
+attributes pick the filters that git runs, it SHALL see no more of the host's
+variables than a program of that version does (`timber-keeps-no-credential`).
 
 #### Scenario: A hook that writes a file
 

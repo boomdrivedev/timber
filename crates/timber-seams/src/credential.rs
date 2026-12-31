@@ -135,18 +135,17 @@ impl Given {
         self
     }
 
-    /// These, for a version that a bolt wrote, whose program the target runs: it
-    /// may see nothing by which the job or the computer proves who it is, and no
-    /// variable of a name in `others`, each credential that the policy names
-    /// (timber-keeps-no-credential).
+    /// These, for a version that a bolt wrote, whose program the target runs: of
+    /// the host's variables that somebody named, it may see those that the
+    /// installation's own table names, and no variable of a name in `others`, each
+    /// credential that the policy names (timber-keeps-no-credential).
     pub fn for_a_bolts_version(mut self, others: BTreeSet<CredentialName>) -> Given {
         self.withheld = Some(others);
         self
     }
 
-    /// The names whose variables the target's programs may not see, beside
-    /// what proves who runs them; none for the default branch's own version,
-    /// whose programs see what the host holds.
+    /// The names whose variables the target's programs may not see, whoever names
+    /// them, for a version that a bolt wrote; none for the default branch's own.
     pub fn withheld(&self) -> Option<&BTreeSet<CredentialName>> {
         self.withheld.as_ref()
     }

@@ -254,8 +254,8 @@ unreadable, naming the installation and the variable.
 Of the host's variables a run SHALL see `PATH`, `HOME`, `TMPDIR`, those of the
 locale, of certificates and of a proxy, as timber's reference lists them, and
 those that `pass_env` names in the definition or in the installation's table,
-and no other. This SHALL hold for each adapter and version, whoever defines the
-adapter (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
+and no other; for a bolt's version the installation's alone counts. This SHALL
+hold for each adapter, whoever defines it (`an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e`).
 
 #### Scenario: A variable that nobody named
 
@@ -308,41 +308,42 @@ of the host's, nor one named as a credential of the installation (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
-### Requirement: A bolt's program sees nothing that proves who runs it
+### Requirement: A bolt's program sees what its installation names alone
 
-No run of a version that a bolt wrote, its installer among them, SHALL see a
-variable of the name of any credential of the policy's, nor one by which a cloud's
-role, a key store or the SSH agent proves who runs it, though a definition names
-it, whoever wrote that. Such a proof SHALL be seen where the `pass_env` of the
-installation's own table names it.
+Beside the few that every run sees and what timber sets, a run of a version that
+a bolt wrote, its installer among them, SHALL see of the host's variables only
+those that `pass_env` of the installation's own table names. A name that a
+definition's `pass_env` gives SHALL NOT pass there, whatever it is and whoever
+wrote the definition, nor SHALL the name of any credential of the policy's.
 
 #### Scenario: Another installation's key
 
 - **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
 - **THEN** its runs see none of the three
 
-#### Scenario: A role that the definition names
+#### Scenario: Five names of a definition's
 
-- **WHEN** `[adapters.folder]` names `pass_env = ["AWS_ROLE_ARN"]`, and `live` and `preview` deploy by it where that is set
-- **THEN** the runs of `live` see it, and those of a bolt's version on `preview` do not
+- **WHEN** `[adapters.folder]` names five variables in `pass_env`, `ACME_MADE_UP` among them, each is set, and `live` and `preview` deploy by it
+- **THEN** the runs of `live` see all five, and those of a bolt's version on `preview` see none
 
-#### Scenario: A role that the preview's table names
+#### Scenario: One that the preview's table names
 
-- **WHEN** the table of `preview` names `pass_env = ["AWS_ROLE_ARN"]` too
-- **THEN** the runs of a bolt's version on `preview` see it
+- **WHEN** the table of `preview` names `pass_env = ["ACME_MADE_UP"]` too
+- **THEN** the runs of a bolt's version on `preview` see that one, and none of the other four
 
 ### Requirement: timber says what it held back from a bolt's program
 
-Where a definition names a proof that is set and that a bolt's version does not
-see, the apply SHALL say so in one line, on standard error once its programs
-ended well, and in its answer where one fails. The line SHALL name each such
-variable, and `pass_env` of the installation's own table as where to name it. A
-variable that `env` or a credential sets SHALL NOT be in it.
+Where a definition names variables that are set and that a bolt's version does
+not see, the apply SHALL say so in one line, on standard error once its programs
+ended well, and in its answer where one fails. The line SHALL name each, never its
+value, and `pass_env` of the installation's own table as where to name it. One
+that `env` or a credential sets, or a credential's name in the policy, SHALL NOT
+be in it.
 
-#### Scenario: A role held back
+#### Scenario: Two held back
 
-- **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN` and `AWS_PROFILE`, `AWS_ROLE_ARN` alone is set, and the preview of `bolt/x` is applied
-- **THEN** standard error holds one line that names `AWS_ROLE_ARN`, `pass_env` and `target.folder`, and no `AWS_PROFILE`
+- **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN`, `ACME_MADE_UP` and `AWS_PROFILE`, the first two are set, and `site/preview` is applied for `bolt/x`
+- **THEN** standard error holds one line that names the two, `pass_env` and `[installations.site.preview.target.folder]`, and no `AWS_PROFILE`
 
 ### Requirement: A deploy's program that fails is answered with pass_env beside it
 
