@@ -1735,6 +1735,9 @@ pub fn bind_in(
             // writes cache entries alone, into the bound build profile's cache
             // repository on a registry
             // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+            if let (For::Rebuild, Ok(table)) = (command, &bound_store) {
+                profiles::store::is_there(table)?;
+            }
             let build = Some(profiles::build::name());
             let push = command.pushes();
             let bind = || open(make, build, push);

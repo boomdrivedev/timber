@@ -813,21 +813,18 @@ fn status_policy_prune_and_promote_name_no_signer_and_the_signing_commands_sign_
 
 /// Over every command, a layout the file names that is not there is
 /// made by the first put of a command that writes, publish or push, and
-/// never by a binding; a command that reads from it, verify, sync,
-/// rebuild, promote, follow or apply, is unreadable in the opening's
-/// words; and status, policy and prune bind over it and make nothing.
+/// never by a binding; a rebuild, which writes the record from it, is
+/// unreadable in the opening's words; every other command binds over it,
+/// makes nothing and reads it as a store that holds nothing.
 #[test]
 fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
     let host = Host::new();
     let layout = host.dir.path().join("layouts").join("laptop");
     own_public_half(&host);
     for (name, command) in COMMANDS {
-        let reads = matches!(
-            command,
-            For::Verify | For::Sync | For::Rebuild | For::Promote | For::Follow | For::Apply
-        );
+        let rebuilds = command == For::Rebuild;
         match bound(&host, &layout, true, command) {
-            Err(SeamError::Unreadable(u)) if reads => {
+            Err(SeamError::Unreadable(u)) if rebuilds => {
                 assert_eq!(u.source.seam, Seam::Store, "{name}");
                 assert!(
                     u.said
@@ -836,7 +833,7 @@ fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
                     "{name}: {u:?}"
                 );
             }
-            Ok(binding) if !reads => {
+            Ok(binding) if !rebuilds => {
                 assert!(!layout.exists(), "binding {name} made {}", layout.display());
                 if matches!(command, For::Publish | For::Push | For::Left) {
                     binding.seams.store.put_bytes(b"abc").unwrap();
@@ -845,6 +842,8 @@ fn only_a_put_of_publish_or_push_makes_a_missing_layout() {
                         "{name}'s first put made no layout"
                     );
                     fs::remove_dir_all(&layout).unwrap();
+                } else if command != For::Policy {
+                    holds_nothing(binding.seams.store.as_ref(), &layout);
                 }
             }
             other => panic!("{name} over no layout answered {:?}", other.err()),
@@ -1228,24 +1227,51 @@ fn opening(layout: &Path) -> SeamError {
         .unwrap_or_else(|| panic!("the layout at {} opened", layout.display()))
 }
 
-/// That every operation `store` is asked answers `not`, so a store that
-/// cannot be opened is read as unreadable in the opening's words.
-fn answers_every_operation(store: &dyn Store, not: &SeamError) {
+/// That `store`, bound over the layout at `layout`, which nobody has made,
+/// is read as one that holds nothing, and answers each write unreadable in
+/// the opening's words.
+fn holds_nothing(store: &dyn Store, layout: &Path) {
     let digest = Digest::of(b"an index");
     let name = Name::new("v0.1.0");
     let eco = Ecosystem::new("eco");
-    let answers = [
-        store.put_bytes(b"abc").map(|_| ()),
+    for read in [
         store.claims_of(&digest).map(|_| ()),
-        store.name(&name, &digest, None),
         store.resolve(&name).map(|_| ()),
         store.read(&digest).map(|_| ()),
-        store
-            .versions(&eco, &EcosystemName::new("timber"))
-            .map(|_| ()),
-    ];
-    for answer in answers {
-        assert_eq!(answer.as_ref().err(), Some(not), "{answer:?}");
+        store.bytes_of(&digest).map(|_| ()),
+    ] {
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+    }
+    let named = EcosystemName::new("timber");
+    assert_eq!(store.versions(&eco, &named), Ok(Vec::new()));
+    assert_eq!(store.cache_entries(), Ok(Vec::new()));
+    let not = opening(layout);
+    for write in [
+        store.put_bytes(b"abc").map(|_| ()),
+        store.name(&name, &digest, None),
+    ] {
+        assert_eq!(write.as_ref().err(), Some(&not), "{write:?}");
+    }
+}
+
+/// A layout that is there and cannot be read is no store that holds nothing:
+/// each command that reads one answers so in the opening's words, and status,
+/// qualify and prune at each operation.
+#[test]
+fn a_layout_that_is_there_and_broken_is_unreadable_for_every_command() {
+    let host = Host::new();
+    let layout = host.dir.path().join("layout");
+    fs::create_dir_all(&layout).unwrap();
+    fs::write(layout.join("oci-layout"), "no layout's").unwrap();
+    own_public_half(&host);
+    let not = opening(&layout);
+    for (name, command) in COMMANDS {
+        if command == For::Policy {
+            continue;
+        }
+        let read = bound(&host, &layout, true, command)
+            .and_then(|binding| binding.seams.store.resolve(&Name::new("v0.1.0")));
+        assert_eq!(read.err().as_ref(), Some(&not), "{name}");
     }
 }
 
@@ -1765,9 +1791,9 @@ fn status_with_no_file_binds_the_given_landing_and_the_drives_store_and_makes_no
     );
     unnamed_drive_store(&binding);
     assert_eq!(binding.store, given_store(&host));
-    // A host that never published has no given layout: the store answers
-    // every operation with the opening's words, and none is made.
-    answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
+    // A host that never published has no given layout: the store holds
+    // nothing, and none is made.
+    holds_nothing(binding.seams.store.as_ref(), &host.given_layout());
     assert_eq!(binding.signer, None);
     assert_eq!(binding.seams.signers.len(), 4);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
@@ -1884,13 +1910,8 @@ fn publish_makes_the_given_layout_with_its_parents_and_verify_over_none_makes_no
     let host = Host::new();
     let (repo, _) = committed(&host, None);
     let layout = host.given_layout();
-    match host.bind(&repo, For::Verify) {
-        Err(SeamError::Unreadable(u)) => {
-            assert_eq!(u.source.seam, Seam::Store);
-            assert!(u.what.starts_with(&layout.display().to_string()), "{u:?}");
-        }
-        other => panic!("verify over no given layout answered {:?}", other.err()),
-    }
+    let verify = host.bind(&repo, For::Verify).unwrap();
+    holds_nothing(verify.seams.store.as_ref(), &layout);
     assert!(
         !host.data().exists(),
         "verify made {}",
@@ -2529,7 +2550,7 @@ fn timber_qualify_binds_what_status_binds_and_a_landing_that_asks_sluice() {
     let binding = host.bind(&repo, For::Qualify).unwrap();
     assert_eq!(binding.store, given_store(&host));
     unnamed_drive_store(&binding);
-    answers_every_operation(binding.seams.store.as_ref(), &opening(&host.given_layout()));
+    holds_nothing(binding.seams.store.as_ref(), &host.given_layout());
     assert_eq!(binding.signer, None);
     assert_eq!(binding.seams.signers.len(), 4);
     assert!(binding.seams.projections.is_empty() && binding.seams.targets.is_empty());
