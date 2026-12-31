@@ -1050,12 +1050,23 @@ mod tests {
 
     impl Scratch {
         fn new() -> Scratch {
+            Scratch::whose_default_is("main")
+        }
+
+        /// The same in a repository whose one branch is `branch`.
+        fn whose_default_is(branch: &str) -> Scratch {
             let dir = TempDir::new().unwrap();
             let repo = dir.path().join("repo");
             let head = landed(&repo);
+            if branch != "main" {
+                let git = git2::Repository::open(&repo).unwrap();
+                let mut main = git.find_branch("main", git2::BranchType::Local).unwrap();
+                main.rename(branch, false).unwrap();
+            }
             let mut fakes = Fakes::new();
             fakes.policy.declares(declared());
-            fakes.landing.land(&Branch::new("main"), &head);
+            fakes.landing.land(&Branch::new(branch), &head);
+            fakes.landing.defaults_to(&Branch::new(branch));
             fakes.signer.hold(&SignerId::new(HOST));
             fakes.member(
                 &SignerId::new(CHUCK),
@@ -1136,7 +1147,9 @@ mod tests {
             let builder = SignerId::new(BUILDER);
             let signer = FakeSigner::new();
             signer.hold(&builder);
-            signer.in_run(&builder, Some(&Branch::new("main")));
+            let checked_out = repo.head().unwrap();
+            let branch = Branch::new(checked_out.shorthand().unwrap());
+            signer.in_run(&builder, Some(&branch));
             let claim = Claim {
                 subject: digest.clone(),
                 kind: ClaimKind::Provenance,
@@ -2696,16 +2709,8 @@ mod tests {
     /// the branch that its remote names as the default one.
     #[test]
     fn params_go_by_the_repositorys_own_default_branch() {
-        let s = Scratch::new();
+        let s = Scratch::whose_default_is("trunk");
         s.declares("cache", "beta", "fake", json!({}));
-        let trunk = Branch::new("trunk");
-        let repo = git2::Repository::open(&s.repo).unwrap();
-        let mut main = repo.find_branch("main", git2::BranchType::Local).unwrap();
-        main.rename(trunk.as_str(), false).unwrap();
-        let landing = &s.fakes.landing;
-        landing.land(&trunk, &s.head);
-        landing.delete(&Branch::new("main"));
-        landing.defaults_to(&trunk);
         s.fakes.drive_store.place_event(timber_seams::StoreEvent {
             name: "v1.Declared".into(),
             args: json!({
