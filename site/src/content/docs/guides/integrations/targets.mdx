@@ -391,7 +391,7 @@ at = "/timber/at"
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
 | `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
-| `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
+| `at_revision` | `true` where the apply runs in a worktree at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer; and `move`, where it is given, a pointer to [the move that the deploy tool last took](#the-move-that-a-tool-remembers) |
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
 | `runs` | beside `code`, each run the code asks for, by its role |
@@ -513,12 +513,33 @@ be the credential.
 Every run runs in the checkout `timber apply` runs in, or in `folder`
 inside it once its placeholders are filled; a folder that is absolute or
 leaves the checkout stops the operation. Where the definition names
-`at_revision = true`, the apply first asks git for the checkout's head
-and its tracked files' changes, and refuses unless the head is the
-revision the verified version's index names and no tracked file is
-changed, naming both revisions or the checkout. The apply's runs then
-read the repository's own files at the version's revision, as a program
-such as an Alchemy stack's must.
+`at_revision = true`, the apply runs in a worktree of its own at the
+revision that the version's index names. So its runs read the
+repository's own files as they were for that version, as a program such
+as an Alchemy stack's must, and a version goes live whatever merged
+since. timber makes the worktree under the repository's git folder once
+the version is judged, reads the report after the deploy there, and then
+removes it; where timber is killed first, the next such apply does.
+
+Your checkout stays as it is: a change that you have not committed neither
+stops the deploy nor goes into it. The worktree holds what git tracks alone,
+so what a program keeps in a file that git ignores, such as a `.env` or its
+own state, is not there, and what it writes there is gone after the deploy.
+Where your clone lacks the version's commit, the apply says which
+`git fetch` gets it.
+
+The branch's newest policy still decides where a version goes. The version's
+own commit gives the program:
+
+| read from the branch's newest landing | read from the version's commit |
+|---|---|
+| the installation, its channel and who may move it | the program that deploys, and its settings files, such as Wrangler's |
+| its target, the definition of its adapter and its settings | its packages, from its lockfile |
+| its address, and where its keys are | |
+
+A setting that names an output is read at [the revision that judged the
+version](#the-revision-each-setting-is-read-at). What runs before the deploy is
+read by the program in your checkout.
 
 ### A program's packages
 
@@ -1575,10 +1596,10 @@ the signed move is the yes, and the deploy is given `--yes`. Either way,
 each apply checks the move and the claims the channel requires before it
 runs anything (42).
 The program is the repository's own source, so the definition names
-`at_revision = true`: the apply runs only in a checkout at the revision
-the version's index names, with no change to a tracked file, and is
-refused otherwise, naming both revisions or the checkout. What runs the
-apply checks the version's revision out first.
+`at_revision = true`: the apply runs in [a worktree at the version's
+revision](#where-a-run-runs). That worktree goes away after the deploy, so
+keep the stack's state in a store that Alchemy reaches from anywhere, and not
+in a folder of the checkout.
 
 The program's own packages are installed from its `bun.lock` first; see
 [a program's packages](#a-programs-packages). `alchemy` is found on
@@ -1865,13 +1886,9 @@ version](#the-revision-each-setting-is-read-at), and each other setting
 at the landed head.
 
 The flake is the repository's own source, so the definition names
-`at_revision = true`: the apply runs in the checkout at the revision the
-version's index names, with no change to a tracked file, and the adapter makes
-no worktree of its own. It is refused otherwise, naming both revisions, the
-checkout, or the index that names no revision, and nothing runs. What
-runs the apply checks the version's revision out first; in CI, timber's
-action does. An apply of [every bolt's preview](#a-preview-of-each-bolt) checks
-out each revision itself.
+`at_revision = true`: the apply runs in [a worktree at the version's
+revision](#where-a-run-runs). An index that names no revision is refused, and
+nothing runs.
 
 The apply writes each file of the version into a folder of its own, then
 runs `sh` once:
