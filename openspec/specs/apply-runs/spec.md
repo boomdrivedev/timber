@@ -277,7 +277,9 @@ The end SHALL hold no key's value. Once a program of the target can run, with a 
 that it was handed or a sign-in of its surroundings, an answer of the target SHALL
 be recorded with how its program ended and none of the program's words, which stay
 in the run's output
-(`no-tool-repeats-a-secret-or-a-private-name`).
+(`no-tool-repeats-a-secret-or-a-private-name`). What git prints as it makes the
+version's folder SHALL be left out too. Where a program never started, the end SHALL
+give the system's words.
 
 #### Scenario: A target's program that is missing
 
