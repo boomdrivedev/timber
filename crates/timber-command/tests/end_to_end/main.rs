@@ -34,6 +34,7 @@ mod upstream;
 
 mod adapter;
 mod alchemy_script;
+mod attached_computer;
 mod bare_clone;
 mod build_moon;
 mod cargo_projection;
