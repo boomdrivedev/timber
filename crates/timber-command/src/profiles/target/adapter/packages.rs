@@ -12,7 +12,9 @@
 //! install runs where the lockfile is, so the one timber found is the one
 //! it reads.
 //!
-//! The installer is handed no credential of the installation, neither in
+//! The installer runs before any credential is held for the operation's runs
+//! ([`begin_installed`](super::runs::Runs::begin_installed)).
+//! It is handed no credential of the installation, neither in
 //! the variable that the definition's runs read it in nor under its own
 //! name, and nothing of the version
 //! (an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run). Its
@@ -87,7 +89,7 @@ impl Operation<'_> {
     /// `packages`; nothing otherwise. Refused, saying what to do, where no
     /// lockfile fixes them or the lockfile does not fit the program's list;
     /// unreadable in the installer's last lines where it fails otherwise.
-    pub fn install(&self) -> SeamResult<()> {
+    pub(super) fn install(&self) -> SeamResult<()> {
         let runs = self.runs;
         let Some(Installer::Bun) = runs.definition.packages else {
             return Ok(());
@@ -103,12 +105,19 @@ impl Operation<'_> {
                 Some(e.to_string()),
             )
         })?;
+        // By its place in the repository, since the version's own worktree is gone
+        // once the person reads this.
+        let shown = |at: &Path| match at.strip_prefix(&checkout) {
+            Ok(within) if within.as_os_str().is_empty() => "the repository's root".to_string(),
+            Ok(within) => format!("the repository's {}", within.display()),
+            Err(_) => at.display().to_string(),
+        };
         let Some(locked) = locked else {
             return Err(refused(format!(
                 "no {LOCKFILE} fixes the packages of the program in {}, which the {} adapter \
                  installs as they are locked and never otherwise: run bun install there, commit \
                  the {LOCKFILE} that it writes, and publish a version of that commit",
-                folder.display(),
+                shown(&folder),
                 runs.definition.name,
             )));
         };
@@ -132,7 +141,7 @@ impl Operation<'_> {
                 "the lockfile in {} does not fit the packages that package.json names: run bun \
                  install there, commit the lockfile that it writes, and publish a version of that \
                  commit; bun said: {said}",
-                locked.display()
+                shown(&locked)
             )));
         }
         Err(tool
@@ -266,11 +275,11 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        Target,
+        ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
+        RepositoryName, Target,
     };
 
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, publish, refused};
     use super::super::{definition, Adapter};
     use super::*;
     use crate::credentials::file::stand_in::given;
@@ -313,6 +322,11 @@ mod tests {
 
     /// What an apply of the program in `folder` of `checkout` answers.
     fn apply(checkout: &TempDir, folder: &str) -> SeamResult<()> {
+        let given = given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))]);
+        apply_given(checkout, folder, &given)
+    }
+
+    fn apply_given(checkout: &TempDir, folder: &str, given: &Given) -> SeamResult<()> {
         let store = FakeStore::new();
         let _git = git_at("r2", "");
         let target = Adapter::new(
@@ -325,8 +339,7 @@ mod tests {
             one_store(store.clone()),
         );
         let version = publish(&store, Some("r2"), &[], &[]);
-        let given = given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))]);
-        target.apply(&installation(folder), &version, &given)
+        target.apply(&installation(folder), &version, given)
     }
 
     /// A stand-in `bun` that fails, saying `said`.
@@ -355,10 +368,7 @@ mod tests {
         under_env(&host, || apply(&checkout, "app")).unwrap();
         let [install] = bun.calls().try_into().unwrap();
         assert_eq!(install.args_text(), INSTALL);
-        assert_eq!(
-            install.dir.as_deref(),
-            Some(checkout.path().join("app").as_path())
-        );
+        in_a_tree_of_its_own(install.dir.as_deref(), "app");
         for (name, value) in &install.env {
             assert_ne!(value, TOKEN, "{name:?} holds the key");
         }
@@ -376,6 +386,18 @@ mod tests {
             tool.calls()[0].var("CLOUDFLARE_API_TOKEN"),
             Some(OsStr::new(TOKEN))
         );
+    }
+
+    /// A credential that cannot be held for the runs stops the apply, and by then
+    /// the packages are installed: the installer ran while none was held.
+    #[test]
+    fn the_packages_are_installed_before_a_credential_is_held() {
+        let bun = StandIn::quiet("bun");
+        let tool = StandIn::quiet("tool");
+        let checkout = checkout(&[("bun.lock", "{}")]);
+        apply_given(&checkout, ".", &Given::none()).unwrap_err();
+        assert_eq!(bun.calls().len(), 1);
+        assert!(tool.calls().is_empty());
     }
 
     #[test]
@@ -403,8 +425,12 @@ mod tests {
         ] {
             let checkout = checkout(files);
             let said = refused(apply(&checkout, "app"));
-            let folder = checkout.path().join("app").display().to_string();
-            for words in ["no bun.lock", folder.as_str(), "run bun install", "commit"] {
+            for words in [
+                "no bun.lock",
+                "in the repository's app,",
+                "run bun install",
+                "commit",
+            ] {
                 assert!(said.contains(words), "no {words:?} in {said}");
             }
         }
@@ -420,7 +446,7 @@ mod tests {
                         \"workers/app\": {\n      \"name\": \"app\",\n    },\n  },\n}\n";
         let checkout = checkout(&[("bun.lock", lockfile), ("workers/app/package.json", "{}")]);
         apply(&checkout, "./workers/../workers/app").unwrap();
-        assert_eq!(bun.calls()[0].dir.as_deref(), Some(checkout.path()));
+        in_a_tree_of_its_own(bun.calls()[0].dir.as_deref(), ".");
     }
 
     #[test]

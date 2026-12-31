@@ -249,6 +249,24 @@ impl Host {
         repo.write(POLICY_FILE, &(policy + &previews));
     }
 
+    /// The definition runs at the version's revision alone, as timber's own do.
+    fn deploys_at_the_revision(&self) {
+        let repo = &self.scratch.repo;
+        let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+        let at_revision = policy.replace(
+            "[adapters.folder]\n",
+            "[adapters.folder]\nat_revision = true\n",
+        );
+        assert_ne!(at_revision, policy);
+        repo.write(POLICY_FILE, &at_revision);
+    }
+
+    /// How many checkouts git lists of the repository, the person's among them.
+    fn checkouts(&self) -> usize {
+        let listed = self.scratch.repo.git(&["worktree", "list", "--porcelain"]);
+        listed.matches("worktree ").count()
+    }
+
     /// A merge into `bolt` that changes the site, published and followed: the
     /// version, its index, and the answer of the follow.
     fn merged_into(&self, bolt: &str, message: &str) -> (String, String, Value) {
@@ -369,13 +387,7 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     host.signs_as(STUDIO);
     host.previews_every_bolt();
     let repo = &host.scratch.repo;
-    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
-    let at_revision = policy.replace(
-        "[adapters.folder]\n",
-        "[adapters.folder]\nat_revision = true\n",
-    );
-    assert_ne!(at_revision, policy);
-    repo.write(POLICY_FILE, &at_revision);
+    host.deploys_at_the_revision();
     host.land("feat: the site");
 
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
@@ -410,8 +422,7 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
     let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
     assert_eq!(left, writing);
-    let checkouts = repo.git(&["worktree", "list", "--porcelain"]);
-    assert_eq!(checkouts.matches("worktree ").count(), 1, "{checkouts}");
+    assert_eq!(host.checkouts(), 1);
 }
 
 /// The repository's hooks are the person's: one can hand the tree that git just
@@ -426,13 +437,7 @@ fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
     host.signs_as(STUDIO);
     host.previews_every_bolt();
     let repo = &host.scratch.repo;
-    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
-    let at_revision = policy.replace(
-        "[adapters.folder]\n",
-        "[adapters.folder]\nat_revision = true\n",
-    );
-    assert_ne!(at_revision, policy);
-    repo.write(POLICY_FILE, &at_revision);
+    host.deploys_at_the_revision();
     host.land("feat: the site");
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
 
@@ -484,19 +489,15 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     host.land("feat: the site");
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
 
-    let checkouts = || {
-        let listed = repo.git(&["worktree", "list", "--porcelain"]);
-        listed.matches("worktree ").count()
-    };
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
-    assert_eq!(checkouts(), 2);
+    assert_eq!(host.checkouts(), 2);
 
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
-    assert_eq!(checkouts(), 1);
+    assert_eq!(host.checkouts(), 1);
     let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
     let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
     let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();
@@ -552,6 +553,89 @@ fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(trees(), 0);
+}
+
+// Requirement: An apply at the version's revision makes a worktree there
+
+/// A version waits, `main` lands another deploy and another place for the
+/// installation, and the person is writing in their checkout. The version goes out
+/// by the program of its own commit, to the place that `main`'s newest policy
+/// names, and the checkout stays as it is.
+#[test]
+fn a_version_goes_live_by_its_own_commit_once_main_moved_on() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.deploys_at_the_revision();
+    let repo = &host.scratch.repo;
+    repo.write("deploy.sh", &format!("{DEPLOY}echo first > \"$1.by\"\n"));
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let moved = host.folder.with_file_name("moved");
+    let before = host.folder.display().to_string();
+    assert!(policy.contains(&before), "{policy}");
+    repo.write(
+        POLICY_FILE,
+        &policy.replace(&before, &moved.display().to_string()),
+    );
+    repo.write("deploy.sh", &format!("{DEPLOY}echo second > \"$1.by\"\n"));
+    let head = host.land("feat: another deploy");
+    let writing = "exit 7\n";
+    repo.write("deploy.sh", writing);
+
+    let (code, json) = host.timber(&["apply", "production"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["value"]["applied"], true, "{json}");
+    let state = fs::read_to_string(moved.with_extension("state")).unwrap();
+    assert_eq!(state.lines().next(), Some(index.as_str()));
+    let by = fs::read_to_string(moved.with_extension("by")).unwrap();
+    assert_eq!(by, "first\n");
+    assert!(!host.folder.exists(), "it went to the older place");
+
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), head);
+    let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
+    assert_eq!(left, writing);
+    assert_eq!(host.checkouts(), 1);
+}
+
+/// A deploy that fails leaves no worktree. One in which timber is killed leaves its
+/// own, and the next apply removes it.
+#[test]
+fn the_worktree_of_a_deploy_that_failed_or_was_killed_goes_away() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.deploys_at_the_revision();
+    let repo = &host.scratch.repo;
+    let tries = host.scratch.path().join("tries");
+    let tries = tries.display();
+    let deploy = format!(
+        "echo one >> '{tries}'\n\
+         case $(($(wc -l < '{tries}'))) in\n\
+         1) exit 1 ;;\n2) kill -9 $PPID; exit 1 ;;\nesac\n{DEPLOY}"
+    );
+    repo.write("deploy.sh", &deploy);
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    repo.write("more.txt", "of a later merge");
+    host.land("docs: more");
+
+    let args = ["apply", "production"];
+    let (code, json) = host.timber(&args);
+    assert_eq!(code, Some(3), "{json}");
+    assert_eq!(host.checkouts(), 1);
+
+    let args_json = [&args[..], &["--json"]].concat();
+    let killed = command(&host.scratch.path(), &repo.path, &args_json).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    assert_eq!(host.checkouts(), 2);
+
+    let (code, json) = host.timber(&args);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.runs(), index);
+    assert_eq!(host.checkouts(), 1);
 }
 
 // Requirement: A CI job puts out no bolt's preview

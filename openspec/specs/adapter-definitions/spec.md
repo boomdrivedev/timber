@@ -306,7 +306,8 @@ credentials, and nothing more SHALL be withheld.
 ### Requirement: A run's folder is the checkout's
 
 Each run SHALL run in the checkout `timber apply` runs in, or in the
-folder `folder` names inside it once its placeholders are filled. A
+apply's worktree where it makes one, or in the folder
+`folder` names inside either once its placeholders are filled. A
 `folder` that is absolute, or that leaves the checkout, SHALL answer the
 operation unreadable naming `folder`, and no program SHALL be run.
 
@@ -358,6 +359,22 @@ commit the lockfile. No run of the definition SHALL be run.
 - **WHEN** `package.json` names a package that `bun.lock` does not hold
 - **THEN** the apply is refused saying to run `bun install` and commit the lockfile, and no run of the apply is run
 
+### Requirement: An install runs before a credential is held for a run
+
+The packages SHALL be installed before the operation holds any credential of
+the installation for its runs, as a value or as a file. The refusal of a
+lockfile SHALL name the program's folder by its place in the repository.
+
+#### Scenario: A credential that cannot be held
+
+- **WHEN** a definition names `packages`, and a credential of the installation cannot be held for its runs
+- **THEN** the installer has run and was handed none, the apply answers unreadable, and no run of the definition is run
+
+#### Scenario: A program in a folder
+
+- **WHEN** a version is applied in a worktree of its own, and its program's folder `app` has no `bun.lock`
+- **THEN** the refusal names the repository's `app`, and not the worktree
+
 ### Requirement: An install is handed no key and says why it failed
 
 The install SHALL see what a read's run sees, less every credential of
@@ -378,23 +395,77 @@ hidden (`an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run`).
 - **WHEN** the install exits 1 saying `GET https://ci:pa55@npm.example.com/a - 401`
 - **THEN** the apply answers unreadable carrying `GET https://[hidden]@npm.example.com/a - 401`, and no run of the apply is run
 
-### Requirement: An apply at the version's revision needs the checkout there
+### Requirement: An apply at the version's revision makes a worktree there
 
-Where a definition names `at_revision = true`, its apply SHALL be
-refused, naming both revisions, unless the checkout's head is the
-revision the verified index names, and refused, naming the checkout,
-where a tracked file differs from that head. An index that names no
-revision SHALL be refused naming the index. No program SHALL be run.
+Where a definition names `at_revision = true`, its apply SHALL make a detached
+worktree at the revision that the verified index names, once the version is
+judged, and make its runs there. The checkout `timber apply` runs in SHALL stay
+as it is, and nothing of it SHALL go into the deploy. An index that names no
+revision SHALL be refused naming the index, with no program run. Any other
+definition's runs SHALL be made in the checkout.
 
 #### Scenario: A checkout at another revision
 
 - **WHEN** the definition names `at_revision = true`, the index names the revision `r2`, and the checkout's head is `r3`
-- **THEN** apply is refused naming `r2` and `r3`, and no program is run
+- **THEN** each run of the apply is made in a worktree at `r2`, and the checkout stays at `r3`
 
 #### Scenario: A checkout with a change
 
-- **WHEN** the checkout's head is `r2`, the index names `r2`, and a tracked file holds a change
-- **THEN** apply is refused naming the checkout, and no program is run
+- **WHEN** a tracked file of the checkout holds a change
+- **THEN** the apply goes on, no run of it sees the change, and the file is as it was
+
+#### Scenario: A definition that asks for no revision
+
+- **WHEN** the definition does not name `at_revision`
+- **THEN** no worktree is made, and each run is made in the checkout
+
+### Requirement: The worktree of an apply goes away with it
+
+The worktree SHALL be removed once the apply fails, or once the report after it
+is read, which SHALL be read there. What `current` reads before SHALL be read in
+the checkout. A worktree that a killed apply left SHALL be removed by the next
+that makes one, as `installation-apply` says of a preview's, and both SHALL be
+made in one way and under one folder.
+
+#### Scenario: A report
+
+- **WHEN** a version goes out in a worktree at `r2`, and its report is read
+- **THEN** the read runs in that worktree, which is gone after it
+
+#### Scenario: A deploy that fails
+
+- **WHEN** a run of the apply exits 1
+- **THEN** the apply answers in its words, and `git worktree list` names the person's checkout alone
+
+#### Scenario: A kill
+
+- **WHEN** timber is killed while the deploy runs, and the same apply runs again
+- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+
+### Requirement: A commit that the clone lacks is unreadable
+
+Where the repository of the checkout does not hold the version's commit, no
+worktree SHALL be made and no run of the definition run. The answer SHALL be
+unreadable, naming the commit and saying in one line which command of git gets
+it from the clone's remote.
+
+#### Scenario: A clone without the commit
+
+- **WHEN** the index names `r2`, and the clone, whose remote is `origin`, does not hold it
+- **THEN** the apply answers unreadable naming `r2` and `git fetch origin r2`
+
+### Requirement: A checkout given to an adapter is held to the revision
+
+Where a target was given a checkout in place of the one it is bound in, as for a
+bolt's preview, an apply with `at_revision = true` SHALL make no worktree and run
+there. It SHALL be refused naming both revisions where that checkout's head is
+another than the index's, and naming the checkout where a tracked file of it
+holds a change, with no run of the definition run.
+
+#### Scenario: Given at another revision
+
+- **WHEN** the target is given a checkout at `r3`, and the index names `r2`
+- **THEN** apply is refused naming `r2` and `r3`, and no run of the definition is run
 
 ### Requirement: An apply hands its runs the version's files
 
@@ -763,13 +834,13 @@ answer the head, once the table is read, and no program SHALL be run
 
 Under `path`, where the host cannot hold the credential's file in
 memory, the operation SHALL answer unreadable naming the credential,
-with the system's words. No program SHALL be run, and the credential
-SHALL be written to no disk in its place.
+with the system's words. No run of the definition SHALL be run, and the
+credential SHALL be written to no disk in its place.
 
 #### Scenario: No memory for the file
 
 - **WHEN** a definition hands credentials by path, and the host refuses the file in memory
-- **THEN** apply answers unreadable naming the credential with the host's words, no program is run, and no file on a disk holds the credential
+- **THEN** apply answers unreadable naming the credential with the host's words, no run of the definition is run, and no file on a disk holds the credential
 
 ### Requirement: An output setting names one output every system keeps by its name
 

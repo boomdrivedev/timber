@@ -39,7 +39,7 @@
 //! An installation that follows a channel pattern, applied by the default
 //! branch, is applied once for each open bolt that has a version, each answered
 //! on its own and put out from a checkout of its version's revision
-//! ([`worktree`](super::worktree)), and an apply that finds none says so and is
+//! ([`worktree`](crate::profiles::worktree)), and an apply that finds none says so and is
 //! no success ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
 //!
 //! `--params` gives the drive, the component, the installation and the start
@@ -61,8 +61,9 @@ use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
 
-use crate::commands::worktree::Worktree;
 use crate::commands::{in_aws, now, params};
+use crate::profiles::target::adapter::PROVES;
+use crate::profiles::worktree::Worktree;
 use crate::{render, unsigned, Binding};
 
 mod question;
@@ -243,7 +244,9 @@ fn each(
             ..args.clone()
         };
         let own = preview.revision.as_ref();
-        let own = own.map(|revision| Worktree::of(at, revision)).transpose();
+        // A bolt wrote the tree, whose attributes pick the filters that git runs.
+        let own = own.map(|revision| Worktree::of(at, revision, &PROVES));
+        let own = own.transpose();
         let (answer, as_of) = match &own {
             // The one binding goes on, since a job's command holds its drive's
             // store for its own length and a second would wait for it.

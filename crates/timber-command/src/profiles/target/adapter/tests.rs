@@ -205,17 +205,47 @@ pub(super) fn locked(folder: &str) -> tempfile::TempDir {
     checkout
 }
 
+/// Each file of `from`, where it is there, put in `to`, which is made.
+fn copied(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).into_iter().flatten() {
+        let from = entry.unwrap().path();
+        let to = to.join(from.file_name().unwrap());
+        match from.is_dir() {
+            true => copied(&from, &to),
+            false => drop(fs::copy(&from, &to).unwrap()),
+        }
+    }
+}
+
+/// That a run in `dir` was made in `folder` of a worktree of its apply's own.
+pub(super) fn in_a_tree_of_its_own(dir: Option<&Path>, folder: &str) {
+    let dir = dir.expect("a run is made in a folder");
+    assert!(dir.ends_with(Path::new("checkout").join(folder)), "{dir:?}");
+    let own = dir.to_string_lossy().contains("/timber/previews/at-");
+    assert!(own, "{dir:?} is in no worktree");
+}
+
 /// A stand-in for git, its checkout at `head`, its tracked files
-/// changed as `status` says.
+/// changed as `status` says. A worktree that it makes holds what the
+/// checkout's folder does.
 pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
+    let common = tempfile::TempDir::new().unwrap();
     StandIn::new("git", move |call| {
         let Some(args) = tree::asked(call) else {
             return Ok(Ran::exited(1, "", ""));
         };
-        let printed = match args.get(2).map(String::as_str) {
-            Some("rev-parse") => format!("{head}\n"),
-            Some("status") => status.to_string(),
-            other => panic!("git was asked {other:?}"),
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let printed = match args[2..] {
+            ["rev-parse", .., "--git-common-dir"] => common.path().display().to_string(),
+            ["rev-parse", ..] => format!("{head}\n"),
+            ["status", ..] => status.to_string(),
+            ["worktree", "add", .., made, _] => {
+                copied(Path::new(args[1]), Path::new(made));
+                String::new()
+            }
+            ["cat-file", ..] | ["worktree", "remove", ..] => String::new(),
+            ref other => panic!("git was asked {other:?}"),
         };
         Ok(Ran::exited(0, printed, ""))
     })
@@ -361,11 +391,76 @@ mod applies {
         assert!(!files.exists(), "the version's files outlived the apply");
     }
 
+    /// The checkout is at another revision and holds a change, and neither stops
+    /// the deploy nor goes into it: its runs and the report after are made in a
+    /// worktree at the version's revision, which then goes away. What runs there
+    /// before is read in the checkout.
     #[test]
-    fn a_checkout_at_another_revision_is_refused_naming_both() {
+    fn an_apply_and_its_report_run_in_a_worktree_at_the_versions_revision() {
+        let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
+        let tool = reading(printed);
+        let git = git_at("r3", " M deploy.sh\n");
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let none = Given::none();
+        world.target.current(&production(), &none).unwrap();
+        world.target.apply(&production(), &version, &none).unwrap();
+        world.target.report(&production(), &none).unwrap();
+        world.target.current(&production(), &none).unwrap();
+
+        let dirs: Vec<PathBuf> = tool.calls().into_iter().map(|c| c.dir.unwrap()).collect();
+        let [before, deploy, report, after] = dirs.as_slice() else {
+            panic!("tool ran {} times", dirs.len())
+        };
+        assert_eq!([before, after], [Path::new(CHECKOUT); 2]);
+        in_a_tree_of_its_own(Some(deploy), ".");
+        assert_eq!(deploy, report);
+        assert!(!deploy.exists(), "the worktree outlived the apply");
+        let asked: Vec<Vec<String>> = git.calls().iter().filter_map(tree::asked).collect();
+        let made = |args: &&Vec<String>| args[2..4] == ["worktree", "add"];
+        let made: Vec<&Vec<String>> = asked.iter().filter(made).collect();
+        assert_eq!(made.len(), 1, "{asked:?}");
+        assert_eq!(made[0][1], CHECKOUT);
+        assert_eq!(made[0].last().unwrap(), "r2");
+    }
+
+    #[test]
+    fn a_worktree_goes_away_where_the_apply_fails() {
+        let tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+        let _git = git_at("r3", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let applied = world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none());
+        assert_eq!(unread(applied).1, "no such stage");
+        let ran = tool.calls().remove(0).dir.unwrap();
+        in_a_tree_of_its_own(Some(&ran), ".");
+        assert!(!ran.exists(), "the worktree outlived the apply");
+    }
+
+    /// A definition that does not ask for the version's revision runs in the
+    /// checkout, where its program finds what is installed there.
+    #[test]
+    fn an_apply_that_asks_for_no_revision_makes_no_worktree() {
+        let tool = StandIn::quiet("tool");
+        let git = git_at("r3", "");
+        let world = World::new("apply = [[\"tool\", \"deploy\"]]\n");
+        let version = world.publish(Some("r2"), &[], &[]);
+        world
+            .target
+            .apply(&installation(json!({})), &version, &Given::none())
+            .unwrap();
+        assert_eq!(tool.calls()[0].dir.as_deref(), Some(Path::new(CHECKOUT)));
+        assert!(git.calls().is_empty());
+    }
+
+    #[test]
+    fn a_checkout_given_at_another_revision_is_refused_naming_both() {
         let tool = StandIn::quiet("tool");
         let _git = git_at("r3", "");
         let world = World::new(AT_REVISION);
+        world.target.run_in(Some(Path::new(CHECKOUT)));
         let version = world.publish(Some("r2"), &[], &[]);
         let said = refused(
             world
@@ -380,10 +475,11 @@ mod applies {
     }
 
     #[test]
-    fn a_checkout_holding_a_change_is_refused_naming_it() {
+    fn a_checkout_given_that_holds_a_change_is_refused_naming_it() {
         let tool = StandIn::quiet("tool");
         let git = git_at("r2", " M workers/control-plane/alchemy.run.ts\n");
         let world = World::new(AT_REVISION);
+        world.target.run_in(Some(Path::new(CHECKOUT)));
         let version = world.publish(Some("r2"), &[], &[]);
         let said = refused(
             world

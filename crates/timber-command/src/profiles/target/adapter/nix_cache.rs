@@ -2,11 +2,11 @@
 //! the one reader as a host's or a repository's is, and bound on every
 //! host by its name: the version's list of store paths pushed to a Nix
 //! binary cache, an attic cache, `<server>:<cache>`, or a Cachix cache by
-//! its name. Its apply is one run of `sh -c <script>` in the checkout at
+//! its name. Its apply is one run of `sh -c <script>` in a worktree at
 //! the version's revision, its settings and the version's folder of
 //! files its arguments, never its text: the script checks the settings
 //! and the list, reads the machine's system from Nix, makes every package
-//! of `<build>.<system>` with one `nix build` of the checkout's flake,
+//! of `<build>.<system>` with one `nix build` of the flake there,
 //! refuses before any push where the paths made are not the list, and
 //! pushes the list's paths with `attic push` or `cachix push`. It names
 //! no read, since a cache keeps no marker of what it applied.
@@ -54,7 +54,7 @@ mod tests {
     };
 
     use super::super::definition::{Handed, Kind, Typed};
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -207,13 +207,13 @@ mod tests {
 
     // Requirement: Apply is one run of a script that takes its settings as arguments
 
-    /// An apply runs `sh` once, in the checkout at the version's
+    /// An apply runs `sh` once, in a worktree at the version's
     /// revision, handed the script, `nix_cache` as its `$0`, and the
     /// component, the installation, each setting, the version's folder of
     /// files and the operation's own empty folder, each one argument; an
     /// attic cache bound by the same name is handed its own.
     #[test]
-    fn an_apply_runs_sh_once_in_the_checkout_with_the_settings_as_its_arguments() {
+    fn an_apply_runs_sh_once_in_its_worktree_with_the_settings_as_its_arguments() {
         let store = FakeStore::new();
         let scratch: Rc<RefCell<Vec<(PathBuf, bool)>>> = Rc::default();
         let kept = scratch.clone();
@@ -242,7 +242,7 @@ mod tests {
         .into_iter()
         .zip(scratch.iter())
         {
-            assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+            in_a_tree_of_its_own(call.dir.as_deref(), ".");
             let files = call.var("TIMBER_FILES").unwrap().to_string_lossy();
             let mut expected = vec!["-c".to_string(), script(), "nix_cache".into()];
             expected.extend(["flake", "cache-darwin"].map(String::from));
@@ -361,14 +361,15 @@ mod tests {
         );
     }
 
-    // Requirement: Apply makes the flake in the checkout at the version's revision
+    // Requirement: Apply makes the flake in a worktree at the version's revision
 
     #[test]
-    fn a_checkout_at_another_commit_runs_nothing() {
+    fn a_checkout_given_at_another_commit_runs_nothing() {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let _git = git_at("r3", "");
         let target = target(&store);
+        target.run_in(Some(Path::new(CHECKOUT)));
         let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
         let said = refused(target.apply(&on_attic(), &version, &given()));
         assert!(

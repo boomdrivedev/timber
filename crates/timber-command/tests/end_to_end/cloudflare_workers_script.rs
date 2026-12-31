@@ -385,7 +385,7 @@ fn an_apply_and_a_read_install_from_the_lockfile_and_run_no_install_script() {
         "the apply ran an install script"
     );
     let modules = world.checkout.path.join("site/node_modules");
-    fs::remove_dir_all(&modules).unwrap();
+    assert!(!modules.exists(), "the apply wrote in the checkout");
     assert_eq!(world.current(), Ok(version.index().clone()));
     assert!(modules.exists(), "nothing was installed");
     assert!(

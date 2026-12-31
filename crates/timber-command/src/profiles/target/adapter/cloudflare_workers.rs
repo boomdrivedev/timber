@@ -1,7 +1,7 @@
 //! timber's own `cloudflare_workers` adapter, a definition timber ships
 //! with no code, read by the one reader as a host's or a repository's is,
 //! and bound on every host by its name: a site deployed to a Worker with
-//! static files, in the site's folder of the checkout at the version's
+//! static files, in the site's folder of a worktree at the version's
 //! revision, once the site's packages are installed from its own lockfile
 //! ([`super::packages`]). Its apply unpacks the
 //! version's archive into a folder of the operation's own, and runs
@@ -71,7 +71,7 @@ mod tests {
     use super::super::definition::{Definition, Handed, Kind, Typed};
     use super::super::making::encoded_in;
     use super::super::packages::Installer;
-    use super::super::tests::{git_at, locked, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, locked, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -406,7 +406,6 @@ mod tests {
             .apply(&live(site_table()), &version, &given())
             .unwrap();
 
-        let folder = checkout.path().join("site");
         let made = mkdir.calls();
         let [made] = made.as_slice() else {
             panic!("mkdir ran {} times", made.len())
@@ -446,7 +445,7 @@ mod tests {
             ]
         );
         for call in bun.calls().iter().chain(&tars).chain(&mkdir.calls()) {
-            assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
+            in_a_tree_of_its_own(call.dir.as_deref(), "site");
         }
     }
 
@@ -550,12 +549,13 @@ mod tests {
     }
 
     #[test]
-    fn a_checkout_at_another_revision_deploys_nothing() {
+    fn a_checkout_given_at_another_revision_deploys_nothing() {
         let store = FakeStore::new();
         let bun = quiet("bun");
         let _git = git_at("r3", "");
         let checkout = locked("site");
         let target = target(&store, checkout.path());
+        target.run_in(Some(checkout.path()));
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Refused(r)) => {

@@ -1,8 +1,8 @@
 //! A checkout of one revision for one act: a detached worktree under the
 //! repository's common git directory, removed when it is dropped, or by the next act
-//! where timber was killed first. An apply of
-//! every open bolt puts each version out from one, since an adapter can ask for
-//! a checkout at the version's revision and the person's is at one alone
+//! where timber was killed first. An adapter whose definition asks for the
+//! version's revision deploys from one, since the person's checkout can be at any
+//! other, and an apply of every open bolt puts each version out from one
 //! (each-bolt-moves-an-alpha-channel-of-its-own). It holds what the revision
 //! holds and nothing that git does not track, and the checkout it is made of
 //! stays as it is.
@@ -17,7 +17,6 @@ use tempfile::TempDir;
 use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
-use crate::profiles::target::adapter::PROVES;
 use crate::profiles::tree::git_with_no_hook;
 
 pub struct Worktree {
@@ -43,8 +42,11 @@ const CHECKOUT: &str = "checkout";
 
 impl Worktree {
     /// The worktree of `revision`, of the repository whose checkout is at `of`;
-    /// unreadable, with git's words, where git makes none.
-    pub fn of(of: &Path, revision: &Revision) -> SeamResult<Worktree> {
+    /// unreadable, with git's words, where git makes none, and saying how to get
+    /// the commit where the repository lacks it. git, and so each filter that the
+    /// tree's attributes pick, sees no variable that `withheld` names.
+    pub fn of(of: &Path, revision: &Revision, withheld: &[&str]) -> SeamResult<Worktree> {
+        held(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let common = git(of, &asked.map(OsStr::new))?;
         let kept = Path::new(&common).join("timber").join("previews");
@@ -77,8 +79,7 @@ impl Worktree {
                 made.path().as_os_str(),
                 OsStr::new(revision.as_str()),
             ],
-            // A bolt wrote the tree, whose attributes pick the filters that run.
-            &PROVES,
+            withheld,
         )?;
         Ok(made)
     }
@@ -91,7 +92,7 @@ impl Worktree {
     }
 
     /// Where the revision's files are.
-    fn path(&self) -> PathBuf {
+    pub fn path(&self) -> PathBuf {
         self.folder.path().join(CHECKOUT)
     }
 }
@@ -119,6 +120,26 @@ impl Drop for Worktree {
     fn drop(&mut self) {
         forget(&self.of, &self.path());
     }
+}
+
+/// That the repository of the checkout at `of` holds the commit `revision`;
+/// unreadable otherwise, in one line that says how to get it.
+fn held(of: &Path, revision: &Revision) -> SeamResult<()> {
+    let commit = format!("{revision}^{{commit}}");
+    let asked = ["-C".as_ref(), of.as_os_str(), "cat-file".as_ref()];
+    let asked = [&asked[..], &["-e", &commit].map(OsStr::new)].concat();
+    let ran = tool().output(None, &asked, GIT_REPOSITORY_ENV, &[], &[0, 1, 128])?;
+    if ran.code == Some(0) {
+        return Ok(());
+    }
+    let remotes = git(of, &[OsStr::new("remote")])?;
+    let origin = remotes.lines().find(|name| *name == "origin");
+    let remote = origin.or(remotes.lines().next()).unwrap_or("<remote>");
+    let said = format!(
+        "this clone does not have it: run git fetch {remote} {revision}, then the same command again"
+    );
+    let what = format!("the commit {revision}");
+    Err(SeamError::unreadable(&source(), what, Some(said)))
 }
 
 /// Has git forget the worktree at `path`, one that it was still making too.
@@ -199,6 +220,7 @@ fn source() -> Source {
 mod tests {
     use super::*;
     use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::Ran;
 
     /// A lock that cannot be read says nothing of who holds it, as another person's
     /// does, so its folder stays.
@@ -213,6 +235,29 @@ mod tests {
         sweep(Path::new("."), kept.path());
         assert!(folder.join(CHECKOUT).is_dir());
         assert!(git.calls().is_empty(), "git forgot its worktree");
+    }
+
+    #[test]
+    fn a_commit_that_the_clone_lacks_is_unreadable_and_says_how_to_get_it() {
+        let git = StandIn::new("git", |call| {
+            Ok(match call.args_text()[2].as_str() {
+                "cat-file" => Ran::exited(128, "", "fatal: Not a valid object name\n"),
+                "remote" => Ran::exited(0, "fork\norigin\n", ""),
+                other => panic!("git was asked {other}"),
+            })
+        });
+        let not = Worktree::of(Path::new("/work"), &Revision::new("r2"), &[]).err();
+        let Some(SeamError::Unreadable(not)) = not else {
+            panic!("answered {not:?}")
+        };
+        assert_eq!(not.what, "the commit r2");
+        assert_eq!(
+            not.said.as_deref(),
+            Some(
+                "this clone does not have it: run git fetch origin r2, then the same command again"
+            )
+        );
+        assert_eq!(git.calls().len(), 2);
     }
 
     /// The folder of an act that goes on stays, and so does what is none of

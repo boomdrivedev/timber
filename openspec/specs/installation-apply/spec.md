@@ -149,6 +149,20 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 - **WHEN** that checkout holds a change to a tracked file
 - **THEN** its head and that file are as they were, and `git worktree list` names it alone
 
+### Requirement: An apply goes out once the branch moved on
+
+An installation SHALL be applied as well where the branch landed more since its
+version. The branch's newest landing SHALL say the installation, its channel,
+its target, its settings but those that name outputs, its address and its keys
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). An adapter that asks
+for the version's revision SHALL take the program and its files from there
+(`adapter-definitions`).
+
+#### Scenario: Two landings later
+
+- **WHEN** `production` follows `beta`, which is at a version of the commit `a`, `main` landed `b` with another deploy program and another place for `production`, and `timber apply production` runs in a checkout at `b`
+- **THEN** the version goes out by the program of `a`, to the place that the policy of `b` names
+
 ### Requirement: A worktree that a killed apply left is removed by the next
 
 An apply that makes a worktree SHALL first remove each one that an apply left

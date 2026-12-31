@@ -178,13 +178,19 @@ impl<'a> Runs<'a> {
     /// unreadable naming the credential, with no program run, where the
     /// host cannot hold its file in memory.
     pub fn begin(&'a self) -> SeamResult<Operation<'a>> {
-        let mut credentials = Vec::new();
-        for (variable, name) in &self.table.credentials {
-            let named = Named(self.installation);
-            let how = self.definition.credentials.unwrap_or(Handed::Path);
-            let held = Held::of(how, self.given, name, &named, self.source)?;
-            credentials.push((variable.clone(), held));
-        }
+        self.with_none_held()?.holding()
+    }
+
+    /// The operation begun as [`Runs::begin`] begins it, the program's packages
+    /// installed before any credential is held for its runs.
+    pub fn begin_installed(&'a self) -> SeamResult<Operation<'a>> {
+        let operation = self.with_none_held()?;
+        operation.install()?;
+        operation.holding()
+    }
+
+    /// The operation with its `{{scratch}}` alone.
+    fn with_none_held(&'a self) -> SeamResult<Operation<'a>> {
         let scratch = tempfile::Builder::new()
             .prefix("timber-scratch-")
             .tempdir()
@@ -198,13 +204,25 @@ impl<'a> Runs<'a> {
         Ok(Operation {
             runs: self,
             scratch,
-            credentials,
+            credentials: Vec::new(),
             at: OnceCell::new(),
         })
     }
 }
 
 impl Operation<'_> {
+    /// It with each credential that the installation names held for its runs.
+    fn holding(mut self) -> SeamResult<Self> {
+        let runs = self.runs;
+        for (variable, name) in &runs.table.credentials {
+            let named = Named(runs.installation);
+            let how = runs.definition.credentials.unwrap_or(Handed::Path);
+            let held = Held::of(how, runs.given, name, &named, runs.source)?;
+            self.credentials.push((variable.clone(), held));
+        }
+        Ok(self)
+    }
+
     /// The operation's own empty folder, `{{scratch}}`.
     pub fn scratch(&self) -> &Path {
         self.scratch.path()

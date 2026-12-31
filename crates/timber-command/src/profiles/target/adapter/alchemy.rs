@@ -1,7 +1,7 @@
 //! timber's own `alchemy` adapter, a definition timber ships, read by the
 //! one reader as a host's or a repository's is, and bound on every host by
 //! its name: a stage of an Alchemy program, deployed with `alchemy deploy
-//! <program> --stage <stage>` in the program's folder of the checkout at
+//! <program> --stage <stage>` in the program's folder of a worktree at
 //! the version's revision, once the program's packages are installed from
 //! its own lockfile ([`super::packages`]), which in a terminal shows its plan and asks the
 //! person there, and with no terminal, as in a job, is given `--yes`; and
@@ -60,7 +60,7 @@ mod tests {
 
     use super::super::definition::Handed;
     use super::super::packages::Installer;
-    use super::super::tests::{git_at, locked, publish};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, locked, publish};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -154,7 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn a_stage_alone_is_deployed_and_read_in_the_checkouts_root() {
+    fn a_stage_alone_is_deployed_and_read_in_the_root_of_its_revision() {
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
@@ -164,10 +164,8 @@ mod tests {
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
         target.apply(&installation, &version, &given()).unwrap();
-        assert_eq!(
-            target.current(&installation, &given()),
-            Ok(version.index().clone())
-        );
+        let runs = target.report(&installation, &given()).unwrap();
+        assert_eq!(&runs.digest, version.index());
         let calls = alchemy.calls();
         let asked: Vec<Vec<String>> = calls.iter().map(Call::args_text).collect();
         assert_eq!(
@@ -184,7 +182,7 @@ mod tests {
             ]
         );
         for call in &calls {
-            assert_eq!(call.dir.as_deref(), Some(checkout.path()));
+            in_a_tree_of_its_own(call.dir.as_deref(), ".");
         }
         // Once before the deploy, and once before the read, which loads the
         // program too.
@@ -195,7 +193,7 @@ mod tests {
                 install.args_text(),
                 ["install", "--frozen-lockfile", "--ignore-scripts"]
             );
-            assert_eq!(install.dir.as_deref(), Some(checkout.path()));
+            in_a_tree_of_its_own(install.dir.as_deref(), ".");
         }
         let deploy = &calls[0];
         for variable in [
@@ -293,9 +291,8 @@ mod tests {
         let version = publish(&store, Some("r2"), &[], &[]);
         target.apply(&installation, &version, &given()).unwrap();
         target.report(&installation, &given()).unwrap();
-        let folder = checkout.path().join("workers/control-plane");
         for call in alchemy.calls() {
-            assert_eq!(call.dir.as_deref(), Some(folder.as_path()));
+            in_a_tree_of_its_own(call.dir.as_deref(), "workers/control-plane");
             assert!(call.args_text().contains(&"alchemy.run.ts".to_string()));
         }
     }

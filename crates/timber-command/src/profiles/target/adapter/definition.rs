@@ -411,8 +411,8 @@ impl Reader<'_> {
             None => Ok(false),
             Some(toml::Value::Boolean(b)) => Ok(*b),
             Some(_) => Err(self.no(
-                "names at_revision, which is no boolean: true where the apply runs only in a \
-                 checkout at the version's revision",
+                "names at_revision, which is no boolean: true where the apply runs in a \
+                 worktree at the version's revision",
             )),
         }
     }

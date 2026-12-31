@@ -53,7 +53,7 @@ domains. The apply SHALL stop at the first run that fails.
 
 #### Scenario: A site deployed
 
-- **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied with the checkout at the index's revision
+- **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied
 - **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
 
 #### Scenario: A lockfile that does not match
@@ -64,7 +64,7 @@ domains. The apply SHALL stop at the first run that fails.
 #### Scenario: A checkout at another revision
 
 - **WHEN** the checkout's head is not the revision the index names
-- **THEN** the apply is refused naming both revisions, and no version is deployed
+- **THEN** the site goes out by the lockfile and the Wrangler configuration of the index's revision, and the checkout stays as it is
 
 ### Requirement: No run of cloudflare_workers reads the host's own Cloudflare or Wrangler settings
 
