@@ -1862,6 +1862,18 @@ arguments typed (`a-launch-carries-parameters-that-flume-never-reads`).
 - **WHEN** `timber apply --params p.json` runs, and the file names the drive `d1`, the component `site`, the installation `live` and a start
 - **THEN** it puts live what `timber apply live --component site --drive d1` would
 
+### Requirement: An apply from a file goes by the default branch
+
+The file of `timber apply --params` names no branch, so the apply SHALL go by the
+repository's own default branch, as its landing answers it, and never by a branch
+named `main` for want of a word. Where nobody can say which it is, the apply SHALL
+be unreadable and change nothing.
+
+#### Scenario: A repository whose default branch is trunk
+
+- **WHEN** the remote names `trunk` as its default branch, and `timber apply --params p.json` runs under a start that counts
+- **THEN** the version goes live by the policy of `trunk`, as with `--branch trunk`
+
 ### Requirement: A params file's drive is a named drive
 
 The file's `drive` SHALL count as one that `--drive` names, before `TIMBER_DRIVE`

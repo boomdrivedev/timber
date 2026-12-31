@@ -313,7 +313,18 @@ fn run_before(
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     let mut person = person.filter(|_| !args.json);
     let mut as_of = None;
-    let went = if let Some(went) = held_off(args) {
+    let by_its_file;
+    let (args, unnamed) = match of_the_default_branch(args, binding) {
+        Ok(None) => (args, None),
+        Ok(Some(own)) => {
+            by_its_file = own;
+            (&by_its_file, None)
+        }
+        Err(not) => (args, Some(not)),
+    };
+    let went = if let Some(not) = unnamed {
+        stopped(Err(not))
+    } else if let Some(went) = held_off(args) {
         went
     } else {
         let told = (&mut as_of, person.as_deref_mut());
@@ -344,6 +355,23 @@ fn run_before(
             .and_then(|()| render::drive_line(out, drive))
     };
     code(&went)
+}
+
+/// `args` by the repository's own default branch where a file of `--params` gives
+/// them, since the file names no branch; none where they stand as they are. Another
+/// answer is why nobody can say which branch that is.
+fn of_the_default_branch(
+    args: &ApplyArgs,
+    binding: &SeamResult<Binding>,
+) -> SeamResult<Option<ApplyArgs>> {
+    let (Some(_), Ok(binding)) = (&args.params, binding) else {
+        return Ok(None);
+    };
+    let branch = binding.seams.landing.default_branch()?;
+    Ok(Some(ApplyArgs {
+        branch: branch.to_string(),
+        ..args.clone()
+    }))
 }
 
 /// The apply that `args` name, or, where they give the start of one bolt's preview
@@ -2625,6 +2653,38 @@ mod tests {
         assert_eq!(by_file.replace(&line, &typed.start_line()), by_words);
         assert_eq!(s.recorded(), ["begin", "end"]);
         assert_eq!(s.ops(), typed.ops());
+    }
+
+    /// The file names no branch, and the repository has no `main`: the apply goes by
+    /// the branch that its remote names as the default one.
+    #[test]
+    fn params_go_by_the_repositorys_own_default_branch() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let trunk = Branch::new("trunk");
+        let repo = git2::Repository::open(&s.repo).unwrap();
+        let mut main = repo.find_branch("main", git2::BranchType::Local).unwrap();
+        main.rename(trunk.as_str(), false).unwrap();
+        let landing = &s.fakes.landing;
+        landing.land(&trunk, &s.head);
+        landing.delete(&Branch::new("main"));
+        landing.defaults_to(&trunk);
+        s.fakes.drive_store.place_event(timber_seams::StoreEvent {
+            name: "v1.Declared".into(),
+            args: json!({
+                "repository": "acme/app", "branch": "trunk", "revision": s.head,
+                "installations": [
+                    { "component": COMPONENT, "installation": "cache", "channel": "beta" },
+                ],
+                "channels": [],
+            }),
+            skippable: false,
+        });
+        s.starts("cache");
+        let (code, printed) = s.run(&["apply", "--params", &s.launch("cache")]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(s.recorded(), ["begin", "end"]);
+        assert!(s.handed(), "{printed}");
     }
 
     /// A version put live, a start that ended already, and one refused.
