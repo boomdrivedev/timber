@@ -19,7 +19,7 @@ use timber_seams::{
 
 use crate::bindings::{self, Table};
 use layout::Layout;
-use registry::{Hosted, Registry};
+use registry::{Attached, Hosted, Registry};
 
 /// How each registry a binding builds signs in: through the host's Docker
 /// configuration, as the default signs in, or, at the host of the
@@ -30,6 +30,7 @@ use registry::{Hosted, Registry};
 #[derive(Clone, Debug, Default)]
 pub struct SignIn {
     hosted: Option<Hosted>,
+    attached: Option<Attached>,
     run: Option<PathBuf>,
 }
 
@@ -39,7 +40,18 @@ impl SignIn {
     pub fn hosted(hosted: Hosted) -> SignIn {
         SignIn {
             hosted: Some(hosted),
-            run: None,
+            ..SignIn::default()
+        }
+    }
+
+    /// The sign-in of a reader on an attached host: as the host where a
+    /// registry asks for a sign-in at the cloud and the cloud marks it
+    /// hosted for the drive, and through the host's Docker configuration at
+    /// every other.
+    pub fn attached_host(attached: Attached) -> SignIn {
+        SignIn {
+            attached: Some(attached),
+            ..SignIn::default()
         }
     }
 
@@ -48,14 +60,19 @@ impl SignIn {
     /// with no other (a-run-ends-with-the-push-of-its-cache-entries).
     pub fn of_a_run(folder: PathBuf) -> SignIn {
         SignIn {
-            hosted: None,
             run: Some(folder),
+            ..SignIn::default()
         }
     }
 
     /// The folder of the Docker configuration that a run gives its push.
     pub fn run(&self) -> Option<&Path> {
         self.run.as_deref()
+    }
+
+    /// The sign-in of a reader on an attached host, where it is one.
+    pub fn attached(&self) -> Option<&Attached> {
+        self.attached.as_ref()
     }
 
     /// The job's or the host's sign-in at `host`, where it is the hosted registry's

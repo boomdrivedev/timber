@@ -32,6 +32,7 @@ use weir_resident::store::DriveId;
 use super::Bind;
 use crate::bindings::{self, For};
 use crate::profiles::domain::{telling, LocalLedger};
+use crate::profiles::drive_store::drive::job::TIMBER_CLOUD;
 use crate::profiles::drive_store::drive::open::local;
 use crate::profiles::drive_store::drive::reach::Reaching;
 use crate::profiles::signer;
@@ -67,6 +68,8 @@ pub struct Host {
     pub config: PathBuf,
     pub home: Option<PathBuf>,
     pub data: Option<PathBuf>,
+    /// `TIMBER_CLOUD`'s value, where it is set.
+    pub cloud: Option<String>,
 }
 
 impl Host {
@@ -100,6 +103,7 @@ impl Host {
             config,
             home,
             data,
+            cloud: std::env::var(TIMBER_CLOUD).ok(),
         })
     }
 
@@ -112,6 +116,7 @@ impl Host {
             config: state.join("config/timber/config.toml"),
             home: None,
             data: None,
+            cloud: None,
         }
     }
 
@@ -151,7 +156,7 @@ impl Host {
                 accounts: self.accounts(),
                 job: None,
                 start: crate::profiles::drive_store::drive::client::detached(self.state.clone()),
-                cloud: None,
+                cloud: self.cloud.clone(),
                 run_registry: None,
             },
         )
@@ -763,6 +768,7 @@ mod tests {
             config: dir.path().join("config/timber/config.toml"),
             home: Some(dir.path().join("home")),
             data: None,
+            cloud: None,
         }
     }
 

@@ -139,6 +139,11 @@ impl SignedIn {
     pub fn root(&self) -> String {
         format!("{}/{}", self.name, self.path)
     }
+
+    /// The registry's host, the part of its name before its first `/`.
+    pub fn host(&self) -> &str {
+        self.name.split('/').next().unwrap_or(&self.name)
+    }
 }
 
 impl JobRegistry {

@@ -335,10 +335,12 @@ impl Client {
 
     /// The registry that the cloud names for the drive to this attached
     /// host, asked of the serving process, which holds the store's sync and
-    /// is started where none answers
+    /// is started where none answers; the ask is over by `within`, where it
+    /// is given
     /// (timber-binds-the-registry-of-the-checkouts-drive).
-    pub fn attached_registry(&self) -> SeamResult<job::JobRegistry> {
-        let answered: serde_json::Value = self.ask(true, Ask::Registry)?;
+    pub fn attached_registry(&self, within: Option<Duration>) -> SeamResult<job::JobRegistry> {
+        let asking = self.asking_within(within);
+        let answered: serde_json::Value = asking.ask(true, Ask::Registry)?;
         Ok(job::JobRegistry::of(Some(&answered)))
     }
 
@@ -354,11 +356,7 @@ impl Client {
         origin: &str,
         within: Option<Duration>,
     ) -> SeamResult<HostStatement> {
-        let mut asking = self.clone();
-        asking.answered = within.or(self.answered);
-        if let Some(within) = within {
-            asking = asking.waiting(self.wait.min(within));
-        }
+        let asking = self.asking_within(within);
         let origin = origin.to_string();
         let answered: serde_json::Value = asking.ask(
             true,
@@ -373,6 +371,16 @@ impl Client {
                 statement_for(&origin),
                 Some("the serving process answered none".into()),
             )),
+        }
+    }
+
+    /// The client whose each ask is over by `within`, where it is given.
+    fn asking_within(&self, within: Option<Duration>) -> Client {
+        let mut asking = self.clone();
+        asking.answered = within.or(self.answered);
+        match within {
+            Some(within) => asking.waiting(self.wait.min(within)),
+            None => asking,
         }
     }
 
