@@ -70,10 +70,11 @@ use timber_seams::{
     TargetPlace, Verified, Why,
 };
 
+use super::super::adapter::held_back::{passed, HeldBack};
 use super::super::nix_closure::{self, ClosureFile, StorePath};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::tree::git_with_no_hook;
-use fleet::{Clan, Fleet};
+use fleet::{Clan, Fleet, NEEDED};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
 
@@ -196,12 +197,13 @@ impl ClanPush {
     }
 
     /// What `installation` runs, read through the checkout's flake.
-    fn running(&self, installation: &Installation) -> SeamResult<Marker> {
+    fn running(&self, installation: &Installation, given: &Given) -> SeamResult<Marker> {
         let table = Table::read(installation, &self.source)?;
         let (_, path) = self.marker(installation)?;
+        let named = passed(NEEDED, &table.pass_env, given);
         let read = self
             .fleet
-            .read(&self.checkout, &table.machine, &path, &table.pass_env)?;
+            .read(&self.checkout, &table.machine, &path, &named)?;
         self.held(installation, &table, &path, read)
     }
 
@@ -361,8 +363,8 @@ impl Target for ClanPush {
 
     /// The marker's index, where the machine runs the closure the
     /// marker names.
-    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
-        self.running(installation).map(|marker| marker.index)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.running(installation, given).map(|marker| marker.index)
     }
 
     /// The version's one root, checked against the revision's flake and
@@ -372,7 +374,7 @@ impl Target for ClanPush {
         &self,
         installation: &Installation,
         version: &Verified,
-        _given: &Given,
+        given: &Given,
     ) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let (repository, path) = self.marker(installation)?;
@@ -397,8 +399,12 @@ impl Target for ClanPush {
             ))
         })?;
         let worktree = self.worktree(revision)?;
-        let (machine, named) = (&table.machine, &table.pass_env);
-        let evaluated = self.fleet.eval_toplevel(&worktree, machine, named)?;
+        let machine = &table.machine;
+        let named = &passed(NEEDED, &table.pass_env, given);
+        let held_back =
+            HeldBack::none(installation, PROFILE).of(NEEDED, &table.pass_env, given, |_| false);
+        let evaluated = self.fleet.eval_toplevel(&worktree, machine, named);
+        let evaluated = evaluated.map_err(|not| held_back.beside(not))?;
         if evaluated != root.as_str() {
             return Err(self.refused(format!(
                 "the flake at revision {revision} evaluates the toplevel of {machine} to \
@@ -406,8 +412,10 @@ impl Target for ClanPush {
                 version.version()
             )));
         }
-        self.fleet.realise(&root, named)?;
-        self.fleet.update(&worktree, machine, named)?;
+        let realised = self.fleet.realise(&root, named);
+        realised.map_err(|not| held_back.beside_refusal(not))?;
+        let updated = self.fleet.update(&worktree, machine, named);
+        updated.map_err(|not| held_back.beside(not))?;
         let head = Marker::head(version.index(), version.version(), root.as_str());
         self.fleet
             .mark(&worktree, machine, &path, &head, named)
@@ -435,13 +443,14 @@ impl Target for ClanPush {
                 )),
             ));
         }
+        held_back.say();
         Ok(())
     }
 
     /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
-    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
-        self.running(installation).map(|marker| Running {
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.running(installation, given).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,
             note: None,

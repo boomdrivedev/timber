@@ -14,7 +14,8 @@
 //! No run reads the host's own Cachix settings, nor a git variable that
 //! points at another repository, since `pass_env` names none of them. What it
 //! names is Nix's own, the SSH agent and the folders of settings, by which Nix
-//! fetches a private input and attic finds its token. Cachix's token is handed by value
+//! fetches a private input and attic finds its token; the agent reaches a bolt's
+//! version only where the installation names it. Cachix's token is handed by value
 //! in `CACHIX_AUTH_TOKEN`, the installation's credential;
 //! the script takes it into a variable of its own, unsets it before any
 //! run of Nix, and hands it back to `cachix`'s one command alone, whose

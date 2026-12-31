@@ -451,10 +451,8 @@ mod applies {
             &version,
             &Given::none(),
         ));
-        assert_eq!(
-            (what.as_str(), said.as_str()),
-            ("tool first", "no such stage")
-        );
+        assert_eq!(what, "tool first");
+        assert!(said.starts_with("no such stage\n"), "{said}");
         let ran: Vec<Vec<String>> = tool.calls().iter().map(|c| c.args_text()).collect();
         assert_eq!(ran, [vec!["first"]]);
 
@@ -1605,15 +1603,13 @@ fn the_default_branchs_own_version_sees_what_its_definition_names() {
 }
 
 /// A bolt wrote the program that its version's runs start, so none of them finds
-/// what proves who runs it, nor a credential that the policy names for another
-/// installation. `nix_cache` alone keeps the agent, by which Nix fetches a private
-/// input.
+/// what proves who runs it, though the definition names it, nor a credential that
+/// the policy names for another installation.
 #[test]
 fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
     let given = handing(&[("RELEASES", "the installation's")]);
     let given = given.for_a_bolts_version(BTreeSet::new());
-    let kept = ("nix_cache".to_string(), "SSH_AUTH_SOCK");
-    assert_eq!(proofs_seen(&given), [kept]);
+    assert_eq!(proofs_seen(&given), []);
 }
 
 /// What a person names for an installation reaches its runs, whichever branch
@@ -1621,39 +1617,114 @@ fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
 /// no bolt's. What nobody names reaches none.
 #[test]
 fn what_an_installation_names_reaches_a_bolts_version_but_no_credential_of_another() {
-    let tool = StandIn::quiet("tool");
-    let definition = definition(READS);
-    let source = Source::new(Seam::Target, NAME);
     let others = CredentialName::of("FLAKE_RELEASES").unwrap();
     let bolts = Given::none().for_a_bolts_version(BTreeSet::from([others]));
-    let host = [("FLAKE_RELEASES", "theirs"), ("AWS_PROFILE", "theirs")];
     let both = json!({ "state": "a", "pass_env": ["FLAKE_RELEASES", "AWS_PROFILE"] });
     let none = json!({ "state": "a" });
+    let host = ["FLAKE_RELEASES", "AWS_PROFILE"];
     for (settings, given, seen) in [
         (&both, Given::none(), [true, true]),
         (&both, bolts.clone(), [false, true]),
         (&none, Given::none(), [false, false]),
         (&none, bolts, [false, false]),
     ] {
-        let installation = installation(settings.clone());
-        let table = Table::read(&definition, &installation, &source).unwrap();
-        let runs = Runs {
-            definition: &definition,
-            table: &table,
-            installation: &installation,
-            checkout: CHECKOUT.into(),
-            repository: &repository(),
-            given: &given,
-            source: &source,
-        };
-        crate::profiles::run::under_env(&host, || {
-            runs.begin().unwrap().run(&definition.apply, None).unwrap();
-        });
-        let call = tool.calls().pop().unwrap();
-        for ((name, _), seen) in host.iter().zip(seen) {
-            assert_eq!(call.var(name).is_some(), seen, "{name} for {settings}");
-        }
+        let (saw, line) = run_seeing(&definition(READS), settings, &given, host);
+        assert_eq!(saw, seen, "{settings}");
+        assert_eq!(line, None, "no definition named one");
     }
+}
+
+/// Which of `host`, each set on the host, a run of `definition` for an
+/// installation of `settings` sees, and what timber says that it held back.
+fn run_seeing<const N: usize>(
+    definition: &Definition,
+    settings: &Value,
+    given: &Given,
+    host: [&str; N],
+) -> ([bool; N], Option<String>) {
+    let tool = StandIn::quiet("tool");
+    let source = Source::new(Seam::Target, NAME);
+    let installation = installation(settings.clone());
+    let table = Table::read(definition, &installation, &source).unwrap();
+    let runs = Runs {
+        definition,
+        table: &table,
+        installation: &installation,
+        checkout: CHECKOUT.into(),
+        repository: &repository(),
+        given,
+        source: &source,
+    };
+    let line = crate::profiles::run::under_env(&host.map(|name| (name, "the host's")), || {
+        runs.begin().unwrap().run(&definition.apply, None).unwrap();
+        runs.held_back().line()
+    });
+    let call = tool.calls().pop().unwrap();
+    (host.map(|name| call.var(name).is_some()), line)
+}
+
+/// A definition serves the live installation and the preview alike. So a role that
+/// it names reaches the default branch's version alone, a bolt's says that it was
+/// held back and where to name it, and the preview's own table passes it.
+#[test]
+fn a_role_that_a_definition_names_reaches_a_bolts_version_by_its_installations_word_alone() {
+    let definition = definition(&format!(
+        "pass_env = [\"AWS_ROLE_ARN\", \"AWS_PROFILE\", \"SITE_REGION\"]\n{READS}"
+    ));
+    let bolts = || Given::none().for_a_bolts_version(BTreeSet::new());
+    let host = ["AWS_ROLE_ARN", "SITE_REGION"];
+    let (none, named) = (
+        json!({ "state": "a" }),
+        json!({ "state": "a", "pass_env": ["AWS_ROLE_ARN"] }),
+    );
+
+    let live = run_seeing(&definition, &none, &Given::none(), host);
+    assert_eq!(live, ([true, true], None));
+    let (saw, line) = run_seeing(&definition, &none, &bolts(), host);
+    assert_eq!(saw, [false, true]);
+    let line = line.unwrap();
+    for word in ["held back AWS_ROLE_ARN from", "pass_env", "target.scripted"] {
+        assert!(line.contains(word), "{word}: {line}");
+    }
+    assert!(!line.contains("AWS_PROFILE"), "the host sets none: {line}");
+    let preview = run_seeing(&definition, &named, &bolts(), host);
+    assert_eq!(preview, ([true, true], None));
+}
+
+// Requirement: A deploy's program that fails is answered with pass_env beside it
+
+/// The program's words come first, whole; timber's are one line after them, which
+/// names what was held back where something was.
+#[test]
+fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+    let world = World::new(&format!("pass_env = [\"AWS_PROFILE\"]\n{READS}"));
+    let version = world.publish(None, &[], &[]);
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    for (given, held) in [(Given::none(), false), (bolts, true)] {
+        let applied = crate::profiles::run::under_env(&[("AWS_PROFILE", "theirs")], || {
+            let installation = installation(json!({ "state": "a" }));
+            world.target.apply(&installation, &version, &given)
+        });
+        let (_, said) = unread(applied);
+        let (words, timbers) = said.split_once('\n').unwrap();
+        assert_eq!(words, "no such stage");
+        assert_eq!(timbers.lines().count(), 1, "{said}");
+        assert_eq!(timbers.matches("pass_env").count(), 1, "{said}");
+        assert!(timbers.ends_with(super::held_back::PAGE), "{said}");
+        assert_eq!(timbers.contains("held back AWS_PROFILE"), held, "{said}");
+    }
+}
+
+/// A read that fails is no deploy's program, so its words stand alone.
+#[test]
+fn a_failing_reads_words_stand_alone() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+    let world = World::new(READS);
+    let read = world
+        .target
+        .current(&installation(json!({ "state": "a" })), &Given::none());
+    assert_eq!(unread(read).1, "no such stage");
 }
 
 // Requirement: timber's own definitions make a place, a key and a sign-in

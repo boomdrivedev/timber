@@ -6,12 +6,14 @@
 //! the fleet pins; what each prints on a failure is the answer, verbatim
 //! (absent-refused-and-unreadable-are-three-answers). Each run sees, of the
 //! host's variables, the few that every program of an adapter sees, those of
-//! [`NEEDED`] and those that the installation names in `pass_env`. A test's
+//! [`NEEDED`] and those that the installation names in `pass_env`; a run of a
+//! bolt's version sees what proves who runs it only by the installation's word
+//! ([`passed`](crate::profiles::target::adapter::held_back::passed)). A test's
 //! scripted fleet answers in their place.
 
 use std::path::{Path, PathBuf};
 
-use timber_seams::{SeamError, SeamResult, Source, Why};
+use timber_seams::{Ended, SeamError, SeamResult, Source, Why};
 
 use super::marker::{marked, MarkerPath, Read};
 use crate::profiles::run::{Ran, Tool};
@@ -23,7 +25,7 @@ pub(super) const CONFIGURATIONS: [&str; 2] = ["nixosConfigurations", "darwinConf
 
 /// The host's variables that clan, the Nix and the SSH that it starts, and the
 /// programs that open its secrets read.
-const NEEDED: [&str; 52] = [
+pub(super) const NEEDED: [&str; 52] = [
     // The person's agent and what ssh and git ask by.
     "SSH_AUTH_SOCK",
     "SSH_ASKPASS",
@@ -84,20 +86,21 @@ const NEEDED: [&str; 52] = [
 ];
 
 /// What the push profile asks of the fleet, each run seeing the host's
-/// variables that `named`, the installation's `pass_env`, names too.
+/// variables that `named` names beside the few that every program sees: those of
+/// [`NEEDED`] and of the installation's `pass_env` that the version may see.
 pub(super) trait Fleet {
     /// The store path `machine`'s toplevel evaluates to in the flake at
     /// `flake`, under the first of [`CONFIGURATIONS`] naming it.
-    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<String>;
+    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[&str]) -> SeamResult<String>;
 
     /// `root` realised in this host's Nix store from its substituters
     /// alone, building nothing; refused in Nix's words where it cannot be
     /// (a-reconciler-verifies-before-every-apply).
-    fn realise(&self, root: &StorePath, named: &[String]) -> SeamResult<()>;
+    fn realise(&self, root: &StorePath, named: &[&str]) -> SeamResult<()>;
 
     /// One `clan machines update` of `machine` from the flake at `flake`,
     /// with this host as the build host and host keys checked strictly.
-    fn update(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<()>;
+    fn update(&self, flake: &Path, machine: &str, named: &[&str]) -> SeamResult<()>;
 
     /// What `machine` runs and its marker at `marker`, read in one run on
     /// it as the fleet at `flake` reaches it.
@@ -106,7 +109,7 @@ pub(super) trait Fleet {
         flake: &Path,
         machine: &str,
         marker: &MarkerPath,
-        named: &[String],
+        named: &[&str],
     ) -> SeamResult<Read>;
 
     /// The marker at `marker` on `machine` written whole: `head`, the
@@ -117,7 +120,7 @@ pub(super) trait Fleet {
         machine: &str,
         marker: &MarkerPath,
         head: &str,
-        named: &[String],
+        named: &[&str],
     ) -> SeamResult<()>;
 }
 
@@ -152,7 +155,7 @@ impl Clan {
         flake: &Path,
         attribute: &str,
         rest: &[&str],
-        named: &[String],
+        named: &[&str],
     ) -> SeamResult<Ran> {
         let installable = format!("{}#{attribute}", flake.display());
         let mut args = vec![
@@ -169,7 +172,7 @@ impl Clan {
     /// with host keys checked strictly. clan's ssh answers no exit of the
     /// command it ran, so the run answers what it printed whatever it
     /// exits with, and the script's own end line says it finished.
-    fn ssh(&self, flake: &Path, machine: &str, script: &str, named: &[String]) -> SeamResult<Ran> {
+    fn ssh(&self, flake: &Path, machine: &str, script: &str, named: &[&str]) -> SeamResult<Ran> {
         let args = [
             "ssh",
             machine,
@@ -201,16 +204,14 @@ impl Clan {
     }
 }
 
-/// `tool`, seeing what a run of the fleet's needs and what `named` names.
-fn seeing(tool: &Tool, named: &[String]) -> Tool {
-    let needed = NEEDED.into_iter();
-    tool.clone()
-        .seeing(needed.chain(named.iter().map(String::as_str)))
+/// `tool`, seeing the few and what `named` names.
+fn seeing(tool: &Tool, named: &[&str]) -> Tool {
+    tool.clone().seeing(named)
 }
 
 impl Fleet for Clan {
-    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<String> {
-        let mut said = Vec::new();
+    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[&str]) -> SeamResult<String> {
+        let (mut said, mut ended) = (Vec::new(), None);
         for configurations in CONFIGURATIONS {
             let ran = self.eval(
                 flake,
@@ -221,6 +222,7 @@ impl Fleet for Clan {
             if ran.code != Some(0) {
                 let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
                 said.push(format!("{configurations}: {words}"));
+                ended = ran.code.map(Ended::Code);
                 continue;
             }
             let names: Vec<String> = serde_json::from_slice(&ran.stdout).map_err(|e| {
@@ -252,13 +254,14 @@ impl Fleet for Clan {
                 flake.display()
             ),
             Some(said.join("; ")),
-        ))
+        )
+        .ended(ended))
     }
 
     /// `max-jobs 0` stops a build on this host alone. A host whose Nix
     /// configuration names `builders` builds there each path that no
     /// substituter holds, so the run names no builder either.
-    fn realise(&self, root: &StorePath, named: &[String]) -> SeamResult<()> {
+    fn realise(&self, root: &StorePath, named: &[&str]) -> SeamResult<()> {
         let args = [
             "--realise",
             root.as_str(),
@@ -285,7 +288,7 @@ impl Fleet for Clan {
         ))
     }
 
-    fn update(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<()> {
+    fn update(&self, flake: &Path, machine: &str, named: &[&str]) -> SeamResult<()> {
         let flake = flake.display().to_string();
         let args = [
             "machines",
@@ -308,7 +311,7 @@ impl Fleet for Clan {
         flake: &Path,
         machine: &str,
         marker: &MarkerPath,
-        named: &[String],
+        named: &[&str],
     ) -> SeamResult<Read> {
         let ran = self.ssh(flake, machine, &marker.read_script(), named)?;
         Read::parse(&ran.stdout).ok_or_else(|| {
@@ -325,7 +328,7 @@ impl Fleet for Clan {
         machine: &str,
         marker: &MarkerPath,
         head: &str,
-        named: &[String],
+        named: &[&str],
     ) -> SeamResult<()> {
         let ran = self.ssh(flake, machine, &marker.mark_script(head), named)?;
         if marked(&ran.stdout) {
@@ -340,11 +343,14 @@ impl Fleet for Clan {
 
 #[cfg(test)]
 mod tests {
-    use timber_seams::{Seam, SeamError, Source};
+    use std::collections::BTreeSet;
 
-    use super::{Clan, Fleet};
+    use timber_seams::{Given, Seam, SeamError, Source};
+
+    use super::{Clan, Fleet, NEEDED};
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Ran};
+    use crate::profiles::target::adapter::held_back::passed;
     use crate::profiles::target::nix_closure::StorePath;
 
     /// A stand-in for `nix-store` on a host whose Nix configuration names
@@ -384,7 +390,7 @@ mod tests {
             ("GIT_DIR", "/elsewhere/.git"),
             ("TIMBER_HOME", "/home/a"),
         ];
-        let named = ["FLEET_REGION".to_string()];
+        let named = [&NEEDED[..], &["FLEET_REGION"]].concat();
         under_env(&host, || {
             let update = fleet.update(std::path::Path::new("/flake"), "srv", &named);
             update.unwrap();
@@ -396,6 +402,23 @@ mod tests {
         }
         for not in ["FLEET_OTHER", "GIT_DIR", "TIMBER_HOME"] {
             assert_eq!(call.var(not), None, "{not}");
+        }
+    }
+
+    // Requirement: A bolt's version reaches the agent by the installation's word alone
+
+    #[test]
+    fn a_bolts_version_sees_the_agent_where_the_installation_names_it() {
+        let bolts = || Given::none().for_a_bolts_version(BTreeSet::new());
+        let agent = ["SSH_AUTH_SOCK".to_string()];
+        for (table, given, sees) in [
+            (&[][..], Given::none(), true),
+            (&[], bolts(), false),
+            (&agent, bolts(), true),
+        ] {
+            let named = passed(NEEDED, table, &given);
+            assert_eq!(named.contains(&"SSH_AUTH_SOCK"), sees, "{table:?}");
+            assert!(named.contains(&"NIX_CONFIG"));
         }
     }
 

@@ -607,15 +607,17 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
 // Requirement: A bolt's program sees nothing that proves who runs it
 
 /// A bolt's program sees no key of another installation, by the name that the
-/// policy gives it, and nothing by which the computer proves who it is. The
+/// policy gives it, and nothing by which the computer proves who it is, though the
+/// definition names it: timber says on standard error that it held that back. The
 /// default branch's own version, through the same adapter, sees each that the
 /// definition names, and neither sees one that nobody named.
 #[test]
 fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installation() {
-    const KEPT: [&str; 4] = [
+    const KEPT: [&str; 5] = [
         "FLAKE_RELEASES",
         "GITHUB_TOKEN",
         "AWS_PROFILE",
+        "AWS_ROLE_ARN",
         "MARK_OF_NONE",
     ];
     let host = Host::new();
@@ -626,7 +628,8 @@ fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installatio
     let flake = "\n[adapters.releases]\napply = [[\"true\"]]\ncredentials = \"value\"\n\n\
                  [installations.flake]\nchannel = \"beta\"\n\
                  target.releases = { credentials = { TOKEN = \"FLAKE_RELEASES\" } }\n";
-    let named = "[adapters.folder]\npass_env = [\"FLAKE_RELEASES\", \"MARK_OF_NONE\"]\n";
+    let named = "[adapters.folder]\n\
+                 pass_env = [\"FLAKE_RELEASES\", \"AWS_ROLE_ARN\", \"MARK_OF_NONE\"]\n";
     let policy = policy.replace("[adapters.folder]\n", named);
     repo.write(POLICY_FILE, &(policy + flake));
     let names = "env | sed 's/=.*//' > \"$1.env\"\n";
@@ -636,22 +639,24 @@ fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installatio
     assert_eq!(code, Some(0), "{json}");
     host.merged_into("bolt/x", "feat: of x");
 
-    let seen = |installation: &str, wrote: PathBuf| -> Vec<&'static str> {
+    let seen = |installation: &str, wrote: PathBuf| -> (Vec<&'static str>, String) {
         let args = ["apply", installation, "--json"];
         let mut command = command(&host.scratch.path(), &repo.path, &args);
         command.envs(KEPT.map(|name| (name, "the computer's")));
-        let (code, json) = answered(command);
+        let (code, json, told) = said(command);
         assert_eq!(code, Some(0), "{json}");
         let names = fs::read_to_string(wrote).unwrap();
         let is_seen = |kept: &&str| names.lines().any(|name| name == *kept);
-        KEPT.into_iter().filter(is_seen).collect()
+        (KEPT.into_iter().filter(is_seen).collect(), told)
     };
     let preview = host.scratch.path().join("previews/alpha/x.env");
-    assert_eq!(seen("preview", preview), ["MARK_OF_NONE"]);
-    assert_eq!(
-        seen("production", host.folder.with_extension("env")),
-        ["FLAKE_RELEASES", "MARK_OF_NONE"]
-    );
+    const HELD: &str = "held back AWS_ROLE_ARN from";
+    let (sees, told) = seen("preview", preview);
+    assert_eq!(sees, ["MARK_OF_NONE"]);
+    assert_eq!(told.matches(HELD).count(), 1, "{told}");
+    let (sees, told) = seen("production", host.folder.with_extension("env"));
+    assert_eq!(sees, ["FLAKE_RELEASES", "AWS_ROLE_ARN", "MARK_OF_NONE"]);
+    assert!(!told.contains(HELD), "{told}");
 }
 
 /// `bolt/fix#12` gives no channel, since a shell could read its name. The apply

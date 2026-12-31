@@ -19,7 +19,7 @@
 //!
 //! Each run sees, of the host's variables, the few that every program of an
 //! adapter sees ([`SEEN`](crate::profiles::run::SEEN)) and those that the
-//! definition and the installation name in `pass_env` ([`seen`]), less those
+//! definition and the installation name in `pass_env` ([`held_back::passed`]), less those
 //! named as a credential of the installation, which a job's own variables may
 //! hold, and, for a version that a bolt wrote, less each credential that the
 //! policy names
@@ -55,8 +55,8 @@ use timber_seams::{
 use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
+use super::held_back::{self, HeldBack};
 use super::proof::PROOF;
-use super::seen;
 use super::table::{Named, Table, TIMBER};
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
@@ -176,6 +176,20 @@ impl Answer {
 }
 
 impl<'a> Runs<'a> {
+    /// What the runs do not see though the definition names it, and where to name
+    /// it. What `env` or a credential sets is timber's to give.
+    pub(super) fn held_back(&self) -> HeldBack<'a> {
+        let (definition, table) = (self.definition, self.table);
+        let is_set =
+            |name: &str| definition.env.contains_key(name) || table.credentials.contains_key(name);
+        HeldBack::none(self.installation, &definition.name).of(
+            definition.named(),
+            &table.pass_env,
+            self.given,
+            is_set,
+        )
+    }
+
     /// The operation begun: its `{{scratch}}` made, empty, and each
     /// credential the installation names held as the definition hands it;
     /// unreadable naming the credential, with no program run, where the
@@ -322,7 +336,7 @@ impl Operation<'_> {
     /// program sees and those named for it.
     pub(super) fn tool(&self, program: impl Into<PathBuf>) -> Tool {
         let runs = self.runs;
-        let named = seen(runs.definition, runs.table, runs.given);
+        let named = held_back::passed(runs.definition.named(), &runs.table.pass_env, runs.given);
         Tool::new(program, runs.source.clone()).seeing(named)
     }
 

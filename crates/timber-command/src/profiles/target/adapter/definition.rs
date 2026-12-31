@@ -304,8 +304,6 @@ pub struct Definition {
     /// Where it is written: `timber's own alchemy`, the bindings file's
     /// path, or `the repository's .config/timber.toml`.
     pub origin: String,
-    /// Whether timber ships it.
-    pub own: bool,
     pub at_revision: bool,
     pub folder: Option<String>,
     /// What installs its program's packages before its runs, where it
@@ -1067,7 +1065,6 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
     Ok(Definition {
         name: name.to_string(),
         origin: origin.to_string(),
-        own,
         at_revision,
         folder,
         packages,
@@ -1086,6 +1083,11 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
 }
 
 impl Definition {
+    /// The host's variables that it names for its programs.
+    pub fn named(&self) -> impl Iterator<Item = &str> {
+        self.pass_env.iter().map(String::as_str)
+    }
+
     /// Whether an installation deploys by it: one that makes a place for keys
     /// alone names neither an apply nor a code.
     pub fn deploys(&self) -> bool {
@@ -1226,7 +1228,6 @@ mod tests {
             Definition {
                 name: "alchemy".into(),
                 origin: ORIGIN.into(),
-                own: false,
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
                 packages: Some(Installer::Bun),

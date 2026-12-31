@@ -537,7 +537,8 @@ mod tests {
         let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
         match target.apply(&live(site_table()), &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("the custom domain is taken"));
+                let said = u.said.unwrap();
+                assert!(said.starts_with("the custom domain is taken\n"), "{said}");
             }
             other => panic!("the apply answered {other:?}"),
         }

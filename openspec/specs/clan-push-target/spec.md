@@ -144,6 +144,17 @@ read, write and pass no key, and it SHALL keep nothing of the session
 - **WHEN** ssh to the machine is refused for want of a key
 - **THEN** apply, current and report answer unreadable with ssh's words verbatim, and timber asks no one for a key
 
+### Requirement: A bolt's version reaches the agent by the installation's word alone
+
+Where a bolt wrote the version, a run of clan, Nix or SSH SHALL see
+`SSH_AUTH_SOCK` only where the table's `pass_env` names it. An apply that
+held it back SHALL say so, as for each adapter.
+
+#### Scenario: A bolt's version on a machine
+
+- **WHEN** a person moved the machine's channel to a bolt's version, `SSH_AUTH_SOCK` is set, and the table names no `pass_env`
+- **THEN** no run of the apply sees it, and timber says that it held it back
+
 ### Requirement: Apply leaves a marker of what it applied
 
 After a converged update, apply SHALL write a marker on the machine

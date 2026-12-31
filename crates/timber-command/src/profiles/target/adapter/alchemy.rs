@@ -227,7 +227,8 @@ mod tests {
         let version = publish(&store, Some("r2"), &[], &[]);
         match target.apply(&installation, &version, &given()) {
             Err(SeamError::Unreadable(u)) => {
-                assert_eq!(u.said.as_deref(), Some("error: ConnectionRefused"));
+                let said = u.said.unwrap();
+                assert!(said.starts_with("error: ConnectionRefused\n"), "{said}");
             }
             other => panic!("the apply answered {other:?}"),
         }

@@ -278,12 +278,16 @@ impl World {
     }
 }
 
-/// The words of an unreadable answer from the `nix_cache` adapter.
+/// The program's words of an unreadable answer from the `nix_cache` adapter, which
+/// timber's one line on `pass_env` follows.
 fn unread(answer: SeamResult<()>) -> String {
     match answer {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Target, "nix_cache"), "{u:?}");
-            u.said.unwrap_or_default()
+            let said = u.said.unwrap_or_default();
+            let (words, timbers) = said.rsplit_once('\n').unwrap();
+            assert!(timbers.contains("pass_env"), "{said}");
+            words.to_string()
         }
         other => panic!("answered {other:?}, not unreadable"),
     }

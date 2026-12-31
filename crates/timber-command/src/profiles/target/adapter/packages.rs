@@ -454,7 +454,8 @@ mod tests {
         let (what, said) = unread(apply(&checkout(&[("bun.lock", "{}")]), "."));
         assert_eq!(what, "bun install --frozen-lockfile --ignore-scripts");
         let lines: Vec<&str> = said.lines().collect();
-        assert_eq!(lines.len(), LINES);
+        assert_eq!(lines.len(), LINES + 1);
+        assert!(lines[LINES].contains("pass_env"), "{said}");
         assert_eq!((lines[0], lines[LINES - 1]), ("line 11", "line 30"));
         assert!(tool.calls().is_empty());
     }
@@ -469,8 +470,9 @@ mod tests {
         let checkout = checkout(&[("bun.lock", "{}")]);
         let host = [("ACME_NPM_TOKEN", "npm_9f8e7d")];
         let (_, said) = unread(under_env(&host, || apply(&checkout, ".")));
+        let (buns, _) = said.rsplit_once('\n').unwrap();
         assert_eq!(
-            said,
+            buns,
             "error: GET https://[hidden]@npm.example.com/a - 401, [hidden]\n\
              at https://npm.example.com/a@1.0.0 with [hidden]"
         );

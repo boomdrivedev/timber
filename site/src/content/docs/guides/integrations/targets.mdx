@@ -600,10 +600,11 @@ variable that the installation names as a credential's name in its store.
 Where the version is a bolt's, the program that runs is the bolt's too, so its runs
 and the installer of its packages see less:
 
-- of the names that timber's own definition gives, none that proves who runs them,
-  such as those of an AWS role or profile. `nix_cache` keeps `SSH_AUTH_SOCK` and
-  `NIX_CONFIG`, by which Nix fetches a private input of a flake. One that the
-  installation, or a definition of your own, names in `pass_env` is seen;
+- none that proves who runs them, such as those of an AWS role or profile or
+  `SSH_AUTH_SOCK`, unless the installation's own table names it in `pass_env`. A
+  definition's `pass_env` passes it to the default branch's versions alone, since
+  a definition serves the live installation and a preview alike. timber says which
+  it held back, and where to name them;
 - no variable of the name of a credential that the policy gives another
   installation, or a tool that is told of deploys. timber cannot ask an
   installation whose adapter this computer lacks, so it does not know those names.
@@ -613,6 +614,21 @@ A deploy of a bolt that needs such a credential names it in the preview's
 from a private registry, give the registry's token a variable of its own, such as
 `NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names, the preview's `pass_env`
 names, and no `credentials` does.
+
+So a preview whose program needs a role names it itself:
+
+```toml
+[installations.site.preview.target.alchemy]
+stage = "preview-{{channel_slug}}"
+pass_env = ["AWS_PROFILE"]
+```
+
+A bolt's version through `nix_cache` whose flake has a private input fetched by SSH
+names `SSH_AUTH_SOCK` in the same way.
+
+Where a deploy's program fails, timber's answer names `pass_env` and this page after
+the program's own words. That is a reminder and no finding: the program's words say
+what went wrong.
 
 This bounds the variables of a run and no more: a program can still read what the
 user that runs it can.
@@ -2074,7 +2090,8 @@ target.clan = { machine = "example-srv", closure = "example-srv" }
 clan sees [the few that every run sees](#what-a-run-sees), and what it, Nix and
 SSH need: `SSH_AUTH_SOCK`, `NIX_CONFIG` and Nix's other settings, those of
 your terminal and folders (`USER`, `TERM`, `XDG_*`), those that open its secrets
-(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`.
+(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`. For a bolt's version it sees
+`SSH_AUTH_SOCK` only where `pass_env` names it here.
 
 Any other key is unreadable naming it and those the table reads, and
 a `machine` of any other form is unreadable naming `machine`; nothing

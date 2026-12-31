@@ -432,10 +432,10 @@ fn a_path_no_substituter_holds_is_refused_in_nixs_words_and_clan_is_not_run() {
         root()
     );
     world.fleet.lacks(&root(), &words);
-    assert_eq!(
-        refused_said(world.target.apply(&srv(), &world.version(), &Given::none())),
-        words
-    );
+    let said = refused_said(world.target.apply(&srv(), &world.version(), &Given::none()));
+    let (nixs, timbers) = said.split_once('\n').unwrap();
+    assert_eq!(nixs, words);
+    assert!(timbers.contains("pass_env"), "{said}");
     assert_eq!(world.fleet.ran(), ["eval", "realise"]);
 }
 

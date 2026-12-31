@@ -310,22 +310,52 @@ of the host's, nor one named as a credential of the installation (118,
 
 ### Requirement: A bolt's program sees nothing that proves who runs it
 
-A bolt wrote the program that its version's runs start. No run of such a version,
-its installer among them, SHALL see a variable of the name of any credential of
-the policy's, nor, though timber's own definition names it, one by which a cloud's
-role or a key store proves who runs it. One that the installation, or a
-definition of the repository's or the host's, names SHALL be seen. `nix_cache`
-SHALL keep `SSH_AUTH_SOCK`, by which Nix fetches a private input.
+No run of a version that a bolt wrote, its installer among them, SHALL see a
+variable of the name of any credential of the policy's, nor one by which a cloud's
+role, a key store or the SSH agent proves who runs it, though a definition names
+it, whoever wrote that. Such a proof SHALL be seen where the `pass_env` of the
+installation's own table names it.
 
 #### Scenario: Another installation's key
 
 - **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
 - **THEN** its runs see none of the three
 
-#### Scenario: What Nix needs
+#### Scenario: A role that the definition names
 
-- **WHEN** `nix_cache` applies a bolt's version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
-- **THEN** its run sees `SSH_AUTH_SOCK` and no `AWS_SESSION_TOKEN`
+- **WHEN** `[adapters.folder]` names `pass_env = ["AWS_ROLE_ARN"]`, and `live` and `preview` deploy by it where that is set
+- **THEN** the runs of `live` see it, and those of a bolt's version on `preview` do not
+
+#### Scenario: A role that the preview's table names
+
+- **WHEN** the table of `preview` names `pass_env = ["AWS_ROLE_ARN"]` too
+- **THEN** the runs of a bolt's version on `preview` see it
+
+### Requirement: timber says what it held back from a bolt's program
+
+Where a definition names a proof that is set and that a bolt's version does not
+see, the apply SHALL say so in one line, on standard error once its programs
+ended well, and in its answer where one fails. The line SHALL name each such
+variable, and `pass_env` of the installation's own table as where to name it. A
+variable that `env` or a credential sets SHALL NOT be in it.
+
+#### Scenario: A role held back
+
+- **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN` and `AWS_PROFILE`, `AWS_ROLE_ARN` alone is set, and the preview of `bolt/x` is applied
+- **THEN** standard error holds one line that names `AWS_ROLE_ARN`, `pass_env` and `target.folder`, and no `AWS_PROFILE`
+
+### Requirement: A deploy's program that fails is answered with pass_env beside it
+
+Where a program of an apply, its installer among them, ran and failed, the answer
+SHALL hold after the program's words, unchanged, one line of timber's that names
+`pass_env` and the address of the reference on what a run sees. It SHALL claim no
+cause. This SHALL hold for each adapter, `clan` and `dash0` among them, and for no
+read.
+
+#### Scenario: A deploy that fails
+
+- **WHEN** a run of an apply exits 1 printing `no such stage`
+- **THEN** the answer holds `no such stage`, then one line with `pass_env` and `https://timber.dev/guides/integrations/targets/#what-a-run-sees`
 
 ### Requirement: Each of timber's own adapters names what it needs
 

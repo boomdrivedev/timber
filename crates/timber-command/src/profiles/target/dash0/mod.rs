@@ -71,6 +71,7 @@ use timber_seams::{
     Running, Seam, SeamError, SeamResult, Source, Stores, Target, TargetPlace, Verified, Why,
 };
 
+use super::adapter::held_back::HeldBack;
 use super::file_artifact::{self, Words};
 use crate::credentials::file::{self, File};
 use cli::{At, Backend, Cli, Document};
@@ -356,6 +357,52 @@ impl Dash0 {
             )
         })
     }
+
+    /// The version's dashboards applied by their identifiers, every one
+    /// named in the marker before any is applied, and each the marker
+    /// named that the version does not hold removed after.
+    fn put(
+        &self,
+        installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
+        let table = Table::read(installation, &self.source)?;
+        let token = self.token(installation, &table, given)?;
+        let (repository, marker) = self.marker(installation)?;
+        let files = self.files(installation, &table, &repository, version)?;
+        let documents = self
+            .backend
+            .validate(&table.credential, &table.pass_env, &files)?;
+        let identifiers =
+            self.identifiers(installation, &table, &marker.id(), version, &documents)?;
+        let at = At {
+            api: &table.api,
+            dataset: &table.dataset,
+            credential: &table.credential,
+            token: token.path(),
+            pass_env: &table.pass_env,
+        };
+        let before = self.before(&at, &marker)?;
+        let applied = before.as_ref().and_then(Record::applied);
+        let named = before.map(|record| record.dashboards).unwrap_or_default();
+        let this = Applying {
+            index: version.index().clone(),
+            version: version.version().clone(),
+        };
+        let applying = marker.record(
+            applied.as_ref(),
+            named.iter().chain(&identifiers).cloned(),
+            Some(this.clone()),
+        );
+        self.backend.put_marker(&at, &marker, &applying)?;
+        self.backend.apply(&at, &files)?;
+        for gone in named.iter().filter(|id| !identifiers.contains(*id)) {
+            self.backend.delete(&at, gone)?;
+        }
+        let converged = marker.record(Some(&this), identifiers, None);
+        self.backend.put_marker(&at, &marker, &converged)
+    }
 }
 
 impl Target for Dash0 {
@@ -415,50 +462,16 @@ impl Target for Dash0 {
         self.running(installation, given).map(|(index, _)| index)
     }
 
-    /// The version's dashboards applied by their identifiers, every one
-    /// named in the marker before any is applied, and each the marker
-    /// named that the version does not hold removed after.
+    /// The version's dashboards applied ([`Dash0::put`]), timber's words beside
+    /// the CLI's where a run of it fails.
     fn apply(
         &self,
         installation: &Installation,
         version: &Verified,
         given: &Given,
     ) -> SeamResult<()> {
-        let table = Table::read(installation, &self.source)?;
-        let token = self.token(installation, &table, given)?;
-        let (repository, marker) = self.marker(installation)?;
-        let files = self.files(installation, &table, &repository, version)?;
-        let documents = self
-            .backend
-            .validate(&table.credential, &table.pass_env, &files)?;
-        let identifiers =
-            self.identifiers(installation, &table, &marker.id(), version, &documents)?;
-        let at = At {
-            api: &table.api,
-            dataset: &table.dataset,
-            credential: &table.credential,
-            token: token.path(),
-            pass_env: &table.pass_env,
-        };
-        let before = self.before(&at, &marker)?;
-        let applied = before.as_ref().and_then(Record::applied);
-        let named = before.map(|record| record.dashboards).unwrap_or_default();
-        let this = Applying {
-            index: version.index().clone(),
-            version: version.version().clone(),
-        };
-        let applying = marker.record(
-            applied.as_ref(),
-            named.iter().chain(&identifiers).cloned(),
-            Some(this.clone()),
-        );
-        self.backend.put_marker(&at, &marker, &applying)?;
-        self.backend.apply(&at, &files)?;
-        for gone in named.iter().filter(|id| !identifiers.contains(*id)) {
-            self.backend.delete(&at, gone)?;
-        }
-        let converged = marker.record(Some(&this), identifiers, None);
-        self.backend.put_marker(&at, &marker, &converged)
+        let put = self.put(installation, version, given);
+        put.map_err(|not| HeldBack::none(installation, PROFILE).beside(not))
     }
 
     /// The index the marker names as applied in full, and when Dash0

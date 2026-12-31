@@ -32,6 +32,7 @@ pub mod cloudflare_workers;
 pub mod code;
 pub mod definition;
 pub mod github_release;
+pub(crate) mod held_back;
 pub mod making;
 pub mod nix_cache;
 pub mod onepassword;
@@ -57,7 +58,7 @@ use timber_seams::{
     Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
-use crate::profiles::run::{names, Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
 use crate::profiles::tree::git_with_no_hook;
@@ -69,8 +70,9 @@ use table::{Named, Table};
 
 /// The variables, one that ends `*` each that it begins, by which a job or the
 /// computer proves who it is or opens the place of its keys. Where the version is
-/// a bolt's, whose program it is, no run sees one that nobody but timber named
-/// ([`seen`]), and no git that timber runs sees one ([`withheld`]).
+/// a bolt's, whose program it is, a run sees one only where the installation's own
+/// table names it ([`held_back::passed`]), and no git that timber runs sees one
+/// ([`withheld`]).
 pub(crate) const PROVES: [&str; 28] = [
     "ACTIONS_*",
     "INPUT_*",
@@ -105,28 +107,8 @@ pub(crate) const PROVES: [&str; 28] = [
 /// The computer's SSH agent.
 const AGENT: &str = "SSH_AUTH_SOCK";
 
-/// The variables of the host's that a run of `definition` and its installer see
-/// beside the few that every program sees
-/// ([`SEEN`](crate::profiles::run::SEEN)): those that the definition and
-/// `table`, the installation's own, name in `pass_env`. A bolt wrote the program
-/// that its version runs, so where `given` is for one, a name that a definition of
-/// timber's gives for what proves who runs it does not count, but the agent of
-/// `nix_cache`, by which Nix fetches a private input of the flake.
-pub(crate) fn seen<'a>(
-    definition: &'a Definition,
-    table: &'a Table,
-    given: &Given,
-) -> impl Iterator<Item = &'a String> {
-    let bolts = definition.own && given.withheld().is_some();
-    let proves = move |name: &str| {
-        !keeps_the_agent(definition, name) && PROVES.iter().any(|one| names(one, name))
-    };
-    let by_it = definition.pass_env.iter();
-    by_it
-        .filter(move |name| !(bolts && proves(name)))
-        .chain(&table.pass_env)
-}
-
+/// Whether git, run for `definition`, asks the computer's agent for a bolt's
+/// version too: [`nix_cache`]'s does.
 fn keeps_the_agent(definition: &Definition, name: &str) -> bool {
     definition.name == nix_cache::NAME && name == AGENT
 }
@@ -134,7 +116,7 @@ fn keeps_the_agent(definition: &Definition, name: &str) -> bool {
 /// The variables of the host's that git, run for `definition`, does not see, one
 /// that ends `*` each that it begins: what proves who runs it, and each credential
 /// that the policy names. None where `given` is for the default branch's own
-/// version, and the agent is kept as [`seen`] keeps it.
+/// version, and the agent is kept for `nix_cache`.
 pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
     let Some(names) = given.withheld() else {
         return Vec::new();
@@ -660,9 +642,12 @@ impl Target for Adapter {
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
             proof: proof.file(),
         };
+        let held_back = runs.held_back();
         let Some(code) = &self.code else {
-            operation.install()?;
-            operation.run(&self.definition.apply, Some(&applying))?;
+            let run = || operation.run(&self.definition.apply, Some(&applying));
+            let ran = operation.install().and_then(|()| run());
+            ran.map_err(|not| held_back.beside(not))?;
+            held_back.say();
             return Ok(());
         };
         let handed = Handed {
@@ -678,7 +663,9 @@ impl Target for Adapter {
             index: &index,
             files: files.path(),
         };
-        let undone = code.apply(&handed, &applied)?;
+        let undone = code.apply(&handed, &applied);
+        let undone = undone.map_err(|not| held_back.beside(not))?;
+        held_back.say();
         self.kept(installation, version, undone);
         Ok(())
     }
