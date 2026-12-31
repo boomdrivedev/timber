@@ -217,6 +217,12 @@ impl<'a> Runs<'a> {
         operation.holding()
     }
 
+    /// The folder that the runs run in; unreadable where it leaves the checkout.
+    pub(super) fn folder(&self) -> SeamResult<PathBuf> {
+        let operation = self.with_none_held()?;
+        operation.folder(&operation.values(None))
+    }
+
     /// Where the program keeps its state on a disk, as the definition says;
     /// unreadable naming `folder` or `state` where either leaves the checkout.
     pub(super) fn state(&self) -> SeamResult<Option<StateAt>> {

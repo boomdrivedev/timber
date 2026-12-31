@@ -41,6 +41,7 @@ pub mod packages;
 pub(crate) mod proof;
 pub mod runs;
 pub mod table;
+mod wrangler;
 
 #[cfg(test)]
 mod tests;
@@ -408,6 +409,17 @@ impl Adapter {
         )))
     }
 
+    /// That the settings by which timber's own `cloudflare_workers` deploys name no
+    /// build command; refused in words otherwise, with no credential held for a run
+    /// yet. What a host's or a repository's definition of that name runs is its own.
+    fn builds_nothing(&self, runs: &Runs<'_>) -> SeamResult<()> {
+        if self.definition.origin != cloudflare_workers::ORIGIN {
+            return Ok(());
+        }
+        let folder = runs.folder()?;
+        wrangler::builds_nothing(&runs.checkout, &folder).map_err(|said| self.refused(said))
+    }
+
     fn refused(&self, said: String) -> SeamError {
         SeamError::refused(&self.source, Why::Said, Some(said))
     }
@@ -657,10 +669,11 @@ impl Target for Adapter {
         if !placed && !holds_others {
             let revision = self.revision_of(&index, version)?;
             if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
-                return Ok(());
+                return self.builds_nothing(&self.runs(&table, installation, given));
             }
         }
-        self.at_revision(&index, version, of)
+        self.at_revision(&index, version, of)?;
+        self.builds_nothing(&self.runs(&table, installation, given))
     }
 
     /// The apply's worktree goes away.
@@ -742,6 +755,7 @@ impl Target for Adapter {
             self.at_revision(&index, version, of)?;
         }
         let runs = self.runs(&table, installation, given);
+        self.builds_nothing(&runs)?;
         if let Some(state) = runs.state()? {
             self.holds_no_state(&runs, &state)?;
             // The commit can hold the state of something else, which stays in git.

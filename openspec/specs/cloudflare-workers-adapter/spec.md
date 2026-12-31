@@ -66,6 +66,30 @@ domains. The apply SHALL stop at the first run that fails.
 - **WHEN** the checkout's head is not the revision the index names
 - **THEN** the site goes out by the lockfile and the Wrangler configuration of the index's revision, and the checkout stays as it is
 
+### Requirement: The cloudflare_workers adapter builds nothing
+
+The version's files are built and signed before a deploy, so an apply through
+timber's own definition SHALL be refused where the Wrangler configuration that
+`folder` has names a `build.command`, at its top or in an environment. The
+refusal SHALL name the file and the key, before the first read and with no
+credential handed to a program. A configuration that cannot be read, or that is
+no file of the version's, SHALL be refused naming it.
+
+#### Scenario: A build command in the settings
+
+- **WHEN** `site/wrangler.jsonc` of the version's commit names `build = { command = "bun run build" }`
+- **THEN** the apply is refused naming `site/wrangler.jsonc` and `build.command`, and neither `bun`, `mkdir` nor `tar` is run
+
+#### Scenario: A configuration that a build tool made
+
+- **WHEN** `.wrangler/deploy/config.json` in `folder` points to a configuration that names a build command
+- **THEN** the apply is refused naming that configuration
+
+#### Scenario: A configuration above the checkout
+
+- **WHEN** neither `folder` nor a folder above it in the checkout holds a configuration, and one above the checkout does
+- **THEN** the apply is refused naming that file
+
 ### Requirement: No run of cloudflare_workers reads the host's own Cloudflare or Wrangler settings
 
 Each run SHALL see no variable of the host's beginning `CLOUDFLARE_`,

@@ -11,7 +11,8 @@
 //! deployment whose message is `converged <index>`, since wrangler
 //! attaches the domains after it moves the traffic. Its read answers the
 //! index and the time of a latest deployment that holds that mark, and
-//! refuses any other, asked of the wrangler the lockfile fixes. The mark
+//! refuses any other, asked of the wrangler the lockfile fixes. A site whose
+//! settings name a build command is refused before any run ([`super::wrangler`]). The mark
 //! and the read are each a script of bun's in the definition, which
 //! `tests/end_to_end/cloudflare_workers_script.rs` runs. No run reads the
 //! host's own Cloudflare or Wrangler settings, and each credential is
@@ -30,6 +31,9 @@ use super::table::{names_the_channel, parts, Table};
 
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
+
+/// Where timber's own definition of it is written, as an answer names it.
+pub const ORIGIN: &str = "timber's own cloudflare_workers";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
@@ -290,7 +294,7 @@ mod tests {
             .into_iter()
             .find(|d| d.name == NAME)
             .expect("timber ships cloudflare_workers");
-        assert_eq!(definition.origin, "timber's own cloudflare_workers");
+        assert_eq!(definition.origin, ORIGIN);
         let settings: Vec<&str> = definition.settings.keys().map(String::as_str).collect();
         assert_eq!(settings, ["archive", "folder"]);
         let (archive, folder) = (
@@ -566,6 +570,36 @@ mod tests {
             other => panic!("the apply answered {other:?}"),
         }
         assert!(bun.calls().is_empty());
+    }
+
+    // Requirement: The cloudflare_workers adapter builds nothing
+
+    /// Refused before the first read, which would be handed the key, in the checkout
+    /// as it landed and in a worktree, and again by an apply that no read began.
+    #[test]
+    fn a_site_whose_settings_name_a_build_command_runs_nothing() {
+        const BUILDS: &str = "{ // ours\n \"build\": { \"command\": \"bun run build\" } }";
+        for head in ["r2", "r3"] {
+            let store = FakeStore::new();
+            let (bun, mkdir, tar) = (quiet("bun"), quiet("mkdir"), quiet("tar"));
+            let _git = git_at(head, "");
+            let checkout = locked("site");
+            std::fs::write(checkout.path().join("site/wrangler.jsonc"), BUILDS).unwrap();
+            let target = target(&store, checkout.path());
+            let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+            let live = live(site_table());
+            for answer in [
+                target.starts(&live, &version, &given()),
+                target.apply(&live, &version, &given()),
+            ] {
+                let said = refused(answer);
+                let words = "site/wrangler.jsonc names build.command, and a deploy builds nothing";
+                assert!(said.contains(words), "{said}");
+            }
+            for program in [bun, mkdir, tar] {
+                assert!(program.calls().is_empty(), "{:?} ran", program.program());
+            }
+        }
     }
 
     #[test]
