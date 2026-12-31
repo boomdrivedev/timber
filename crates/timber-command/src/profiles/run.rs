@@ -36,7 +36,7 @@ pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
 /// wrote the adapter and whichever branch the version is of; one that ends `*`
 /// is each variable that it begins. The page on targets says for each why it is
 /// here, and `pass_env` names any other
-/// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
+/// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac).
 pub(crate) const SEEN: [&str; 25] = [
     // Where programs, the person's files and a program's own files are.
     "PATH",

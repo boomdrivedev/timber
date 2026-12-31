@@ -6,7 +6,7 @@
 //! branch's policy writes it. So a variable is passed where the installation's own
 //! `pass_env` names it, whichever branch wrote the version, and never by a
 //! definition, whoever wrote that and whatever the variable is
-//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
+//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac).
 //!
 //! An apply that goes well says on standard error what was held back. One whose
 //! program fails says it beside the program's words, or, where nothing was held
