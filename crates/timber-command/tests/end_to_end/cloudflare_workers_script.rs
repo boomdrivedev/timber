@@ -237,6 +237,8 @@ impl World {
                 "folder": "site",
                 "archive": ARCHIVE,
                 "credentials": { "CLOUDFLARE_API_TOKEN": CREDENTIAL },
+                // The shell's bun can be proto's, which finds its versions there.
+                "pass_env": ["PROTO_HOME"],
             }),
         }
     }
@@ -363,8 +365,9 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
     fs::write(world.at.join("behind"), "").unwrap();
     let second = world.publish("two");
     let said = unread(world.apply(&second));
+    // timber's one line on `pass_env` can follow the script's.
     assert_eq!(
-        said,
+        said.lines().next().unwrap_or_default(),
         format!(
             "cloudflare_workers: version version-1 takes the traffic after the deploy, and its \
              message is {}, not {}",
@@ -373,6 +376,33 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
         )
     );
     assert_eq!(world.current(), Ok(first.index().clone()));
+}
+
+// Requirement: The cloudflare_workers adapter builds nothing
+
+/// The version's own settings count, and not those of the checkout, which a later
+/// merge mended.
+#[test]
+fn a_version_whose_settings_build_is_refused_before_wrangler_is_run() {
+    let mut world = World::new();
+    let settings = |text: &str| {
+        world.checkout.write("site/wrangler.jsonc", text);
+        world.checkout.commit("feat: the Worker's settings")
+    };
+    let revision = settings("{ // ours\n \"build\": { \"command\": \"touch built\" }, }");
+    settings("{}");
+    world.revision = revision;
+    let version = world.publish("one");
+    let started = world
+        .target
+        .starts(&world.live(), &version, &world.given())
+        .unwrap_err();
+    let words = "site/wrangler.jsonc names build.command, and a deploy builds nothing";
+    assert!(started.to_string().contains(words), "{started}");
+    world.target.ended();
+    let applied = world.apply(&version).unwrap_err();
+    assert!(applied.to_string().contains(words), "{applied}");
+    assert!(world.asked().is_empty(), "wrangler was run");
 }
 
 // Requirement: An apply's reads are made at the version's revision
