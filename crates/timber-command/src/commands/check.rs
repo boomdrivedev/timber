@@ -1013,12 +1013,15 @@ jobs:
     fn a_gate_on_a_pattern_is_refused_before_it_lands() {
         let of = |line: &str| {
             Scratch::of(&format!(
-                "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n{line}\n"
+                "[signers.laptop]\n\
+                 workflow = \"https://github.com/acme/web/.github/workflows/timber.yml\"\n\
+                 kinds = [\"provenance\"]\n\n\
+                 [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n{line}\n"
             ))
             .check()
         };
         for (line, named) in [
-            ("require = [{ kind = \"provenance\" }]", "require"),
+            (BY_LAPTOP.trim_end(), "require"),
             ("policy = \"manual\"", "policy"),
             ("promotes_from = \"beta\"", "promotes_from"),
             ("approvers = [\"@leads\"]", "approvers"),
@@ -1144,7 +1147,7 @@ jobs:
     // Requirement: timber check passes no policy that would be refused in
     // force
 
-    /// Provenance by `laptop`, whom no file here names as a signer.
+    /// Provenance by `laptop`, whom a file names as a signer or, wrongly, does not.
     const BY_LAPTOP: &str = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
 
     #[test]
