@@ -313,6 +313,7 @@ impl Host {
             config: self.config.join("timber/config.toml"),
             home: Some(self.home.clone()),
             data: None,
+            cloud: None,
         };
         let socket = host.state.join("drive-store.sock");
         let served =

@@ -68,6 +68,7 @@ fn host_in(dir: &Path) -> Host {
         config: dir.join("config/timber/config.toml"),
         home: Some(dir.join("home")),
         data: Some(dir.join("data")),
+        cloud: None,
     }
 }
 

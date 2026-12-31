@@ -160,7 +160,9 @@
 //! (a-run-ends-with-the-push-of-its-cache-entries).
 //! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
-//! write, and read each version in the store its record names; a drive of
+//! write, and read each version in the store its record names, signed in on
+//! an attached host as its push is at the registry that the cloud marks
+//! hosted for the drive; a drive of
 //! no account reads there too, and in its bound store a version with no
 //! record (a-published-version-stays-where-it-was-published). sync and
 //! the serving process bind the file's `[store]`, or the given layout,
@@ -257,7 +259,7 @@ use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
-use crate::profiles::store::registry::{Asks, Hosted, Registry};
+use crate::profiles::store::registry::{Asks, Attached, Hosted, Registry};
 use crate::profiles::store::SignIn;
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -1641,7 +1643,9 @@ pub fn bind_in(
     }
     // How every registry the binding opens signs in: as the job, or as the
     // attached host, at the host of the registry that the cloud marks
-    // hosted, and through the host's Docker configuration at every other
+    // hosted, which a reader on an attached host learns only where a
+    // registry asks for the cloud's sign-in, and through the host's Docker
+    // configuration at every other
     // (docker-credential-timber-signs-in-to-the-clouds-registry).
     let (bound_store, sign_in) = match from_file {
         Some(bound) => {
@@ -1651,6 +1655,11 @@ pub fn bind_in(
             let sign_in = match (run_login, traded) {
                 (Some(login), _) => login,
                 (None, Some(registry)) => sign_in_at(&registry, place, &client)?,
+                (None, None) if attached => SignIn::attached_host(Attached::new(
+                    drive.as_str(),
+                    cloud::cloud_of(place.cloud.as_deref()),
+                    client.clone(),
+                )),
                 (None, None) => SignIn::default(),
             };
             (bound, sign_in)
@@ -1992,7 +2001,7 @@ fn signed_in_registry(
 ) -> SeamResult<(Result<Table, SeamError>, SignIn)> {
     let named = match &place.job {
         Some(_) => client.registry().unwrap_or(JobRegistry::Unnamed(None)),
-        None => client.attached_registry()?,
+        None => client.attached_registry(None)?,
     };
     let sign_in = sign_in_at(&named, place, client)?;
     let of_drive = || {
@@ -2095,8 +2104,7 @@ fn sign_in_at(
             Asks::Host(client.clone()),
         ),
     };
-    let host = signed.name.split('/').next().unwrap_or(&signed.name);
-    Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
+    Ok(SignIn::hosted(Hosted::new(signed.host(), origin, asks)))
 }
 
 /// A refusal of a run's push with `said`, before a token is asked or

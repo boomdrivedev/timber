@@ -1103,8 +1103,8 @@ is one. Nothing SHALL be built or written.
 
 ### Requirement: A reader of an account's drive binds no store
 
-For an account's drive, promote, follow, apply, verify and status SHALL
-bind no store of the file, and none of the sign-in. Their bound store
+For an account's drive, promote, follow, apply, verify, status and qualify
+SHALL bind no store of the file, and none of the sign-in. Their bound store
 SHALL hold nothing and take no write, and each version SHALL be read in
 the store that its record names (`version-stores`).
 
@@ -1296,6 +1296,53 @@ and never the origin in `host.toml`.
 
 - **WHEN** the Docker configuration of the same host holds a login for `registry.timber.dev`
 - **THEN** the push reads no Docker configuration, and that login is never sent
+
+### Requirement: An attached host's reader signs in to the hosted registry
+
+Outside a job, for an account's drive, a command that binds no registry of
+the cloud's SHALL sign in as the host, as a push does, at the host of the
+registry that the cloud marks `hosted` for the drive, and at no other. It
+SHALL ask the cloud for that registry one time, and only once a registry
+names a realm at the cloud's origin. Every other sign-in SHALL be the Docker
+configuration's.
+
+#### Scenario: A verify on the computer that published
+
+- **WHEN** `timber verify 0.3.0` runs for `d1` on an attached host, its record names `registry registry.timber.dev/acme/shop`, and the cloud names `registry.timber.dev/acme`, `hosted`
+- **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
+
+#### Scenario: A record of another drive at the same host
+
+- **WHEN** a record names `registry registry.timber.dev/acme/tools`, and the same host reads it for `d1`
+- **THEN** the host signs in with its statement, and the cloud decides whether it may read there
+
+#### Scenario: A registry that the cloud does not name
+
+- **WHEN** a record names a registry at `registry.example`, whose realm is at the cloud's origin, and the cloud names `registry.timber.dev/acme`
+- **THEN** no statement is asked, and the read takes the Docker configuration's login or none
+
+#### Scenario: Binding asks nothing
+
+- **WHEN** status is bound for `d1` on an attached host, and it reads no registry
+- **THEN** the cloud is not asked for the drive's registry
+
+### Requirement: A cloud that is away stops no read of an outside registry
+
+Where the cloud can't be asked for the drive's registry, a reader on an
+attached host SHALL read each registry that asks for no sign-in, or whose
+realm is not at the cloud's origin, as it does otherwise. A read of a
+registry whose realm is at the cloud's origin SHALL be unreadable, saying
+that the cloud could not be asked, and SHALL send no login.
+
+#### Scenario: A version in an outside registry
+
+- **WHEN** the serving process can get no sync token, and a record names `registry ghcr.io/acme-inc/shop`
+- **THEN** the version is read with the Docker configuration's login or none, and the cloud is not asked
+
+#### Scenario: A version in the cloud's own registry
+
+- **WHEN** the serving process can get no sync token, and a record names `registry registry.timber.dev/acme/shop`
+- **THEN** the read is unreadable, naming `registry.timber.dev`, the cloud and the serving process's words
 
 ### Requirement: An attached host's push refuses an outside registry
 

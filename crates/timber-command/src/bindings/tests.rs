@@ -3279,6 +3279,260 @@ fn an_attached_hosts_push_signs_in_with_its_statement_for_timbers_cloud() {
     }
 }
 
+// Requirement: An attached host's reader signs in to the hosted registry
+// Requirement: A cloud that is away stops no read of an outside registry
+
+/// Every command that reads the versions of an account's drive where their
+/// records name them, and sync, which binds the file's store.
+const READERS: [For; 7] = [
+    For::Promote,
+    For::Follow,
+    For::Apply,
+    For::Verify,
+    For::Status,
+    For::Qualify,
+    For::Sync,
+];
+
+/// What `binding` answers for the name `v0.1.0` in the store that a record
+/// names `registry <root>`, under the Docker configuration in `login`.
+fn read_at(binding: &Binding, root: &str, login: &Path) -> SeamResult<timber_seams::Digest> {
+    let named = Source::new(Seam::Store, format!("registry {root}"));
+    crate::profiles::store::registry::under_docker_config(login, || {
+        let store = binding.seams.stores.open(&named)?;
+        store.resolve(&Name::new("v0.1.0"))
+    })
+}
+
+/// How many times `process` was asked for the drive's registry.
+fn registries_asked(process: &serving::StandIn) -> usize {
+    let asks = |line: &&String| {
+        let asked = serde_json::from_str::<Asked>(line).unwrap();
+        asked.ask == Ask::Registry
+    };
+    process.heard().iter().filter(asks).count()
+}
+
+#[test]
+fn an_attached_hosts_readers_sign_in_with_its_statement_at_the_hosted_registry() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let stub = asking_a_token_of(port);
+    let login = passwords(&[&stub]);
+    let at = format!("127.0.0.1:{}/acme", stub.port);
+    let process = a_serving_process_naming(&host, &at, true);
+    for (n, command) in READERS.into_iter().enumerate() {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        assert_eq!(
+            registries_asked(&process),
+            n,
+            "{command:?} asked in binding"
+        );
+        // The drive's own record, and one of another drive at the same host.
+        for path in ["shop", "tools"] {
+            let read = read_at(&binding, &format!("{at}/{path}"), login.path());
+            assert!(
+                matches!(read, Err(SeamError::Absent(_))),
+                "{command:?}: {read:?}"
+            );
+        }
+        assert_eq!(registries_asked(&process), n + 1, "{command:?}");
+    }
+    let realmed = asked.lock().unwrap().clone();
+    let scopes: Vec<_> = realmed
+        .iter()
+        .filter_map(|ask| ask.field("scope"))
+        .collect();
+    let each = ["shop", "tools"].map(|path| format!("repository:acme/{path}/acme/site:pull"));
+    assert_eq!(scopes, READERS.map(|_| each.clone()).concat());
+    for (n, ask) in realmed.iter().enumerate() {
+        assert_eq!(ask.method, "POST", "{ask:?}");
+        let statement = format!("statement-{}", n + 1);
+        assert_eq!(ask.field("refresh_token"), Some(statement));
+    }
+    assert_eq!(statements_asked(&process), vec![cloud; realmed.len()]);
+    let sent = stub.asked();
+    let basic = |sent: &str| sent.starts_with("Basic ");
+    assert!(
+        !sent
+            .iter()
+            .any(|a| a.authorization.as_deref().is_some_and(basic)),
+        "a person's login was sent"
+    );
+}
+
+#[test]
+fn an_attached_hosts_reader_reads_an_outside_registry_with_its_docker_login_and_asks_no_cloud() {
+    use crate::profiles::store::registry::stand_ins::{basic, passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (cloud, at_cloud) = realm();
+    let cloud = format!("http://127.0.0.1:{cloud}");
+    let (other, asked) = realm();
+    let outside = asking_a_token_of(other);
+    let login = passwords(&[&outside]);
+    let process = a_serving_process_naming(&host, "registry.example/acme", true);
+    for command in READERS {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        let root = format!("127.0.0.1:{}/r1", outside.port);
+        let read = read_at(&binding, &root, login.path());
+        assert!(
+            matches!(read, Err(SeamError::Absent(_))),
+            "{command:?}: {read:?}"
+        );
+    }
+    let realmed = asked.lock().unwrap().clone();
+    assert_eq!(realmed.len(), READERS.len());
+    for ask in &realmed {
+        assert_eq!(ask.method, "GET", "{ask:?}");
+        let sent = format!("Basic {}", basic());
+        assert_eq!(ask.authorization.as_deref(), Some(sent.as_str()));
+    }
+    assert!(process.heard().is_empty(), "the cloud was asked");
+    assert!(at_cloud.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_registry_that_names_the_clouds_realm_and_is_not_the_drives_gets_no_statement() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, asked) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let other = asking_a_token_of(port);
+    let login = passwords(&[&other]);
+    let root = format!("127.0.0.1:{}/acme/shop", other.port);
+    // Another host, and the same host where the cloud marks it not its own.
+    for (name, hosted) in [
+        ("registry.example/acme".to_string(), true),
+        (format!("127.0.0.1:{}/acme", other.port), false),
+    ] {
+        let process = a_serving_process_naming(&host, &name, hosted);
+        let verify = host
+            .bind_attached_with(&repo, For::Verify, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("verify bound nothing: {not}"));
+        let read = read_at(&verify, &root, login.path());
+        assert!(matches!(read, Err(SeamError::Absent(_))), "{read:?}");
+        assert_eq!(registries_asked(&process), 1);
+        assert!(
+            statements_asked(&process).is_empty(),
+            "a statement was asked"
+        );
+    }
+    let methods: Vec<_> = asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.method.clone())
+        .collect();
+    assert_eq!(methods, ["GET", "GET"]);
+}
+
+#[test]
+fn a_cloud_that_is_away_fails_the_hosted_registry_alone_and_says_so() {
+    use crate::profiles::store::registry::stand_ins::{passwords, realm};
+    use crate::profiles::store::registry::stub::{Behaviour, Stub};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let (port, at_cloud) = realm();
+    let cloud = format!("http://127.0.0.1:{port}");
+    let hosted = asking_a_token_of(port);
+    let open = Stub::start(Behaviour::default(), &[]);
+    let (other, _) = realm();
+    let outside = asking_a_token_of(other);
+    let login = passwords(&[&hosted, &outside]);
+    let process = a_serving_process(&host, |_| {
+        let answer = Err(SeamError::unreadable(
+            &Source::new(Seam::DriveStore, "drive, timber_d1"),
+            "the drive's registry",
+            Some("the cloud answered 503".into()),
+        ));
+        Does::Says(serde_json::to_string(&Answer { answer }).unwrap())
+    });
+    for command in READERS {
+        let binding = host
+            .bind_attached_with(&repo, command, &accounts, Some(&cloud), None)
+            .unwrap_or_else(|not| panic!("{command:?} bound nothing: {not}"));
+        for stub in [&open, &outside] {
+            let read = read_at(
+                &binding,
+                &format!("127.0.0.1:{}/r1", stub.port),
+                login.path(),
+            );
+            assert!(
+                matches!(read, Err(SeamError::Absent(_))),
+                "{command:?}: {read:?}"
+            );
+        }
+        let at = format!("127.0.0.1:{}", hosted.port);
+        let before = registries_asked(&process);
+        for _ in 0..2 {
+            match read_at(&binding, &format!("{at}/acme/shop"), login.path()) {
+                Err(SeamError::Unreadable(not)) => {
+                    let said = format!("{}: {}", not.what, not.said.unwrap());
+                    for word in [&at, &cloud, "could not be asked", "the cloud answered 503"] {
+                        assert!(said.contains(word), "no {word}: {said}");
+                    }
+                }
+                other => panic!("{command:?} answered {other:?}"),
+            }
+        }
+        assert_eq!(registries_asked(&process), before + 1, "{command:?}");
+    }
+    assert!(at_cloud.lock().unwrap().is_empty());
+    assert!(
+        hosted.asked().iter().all(|a| a.authorization.is_none()),
+        "a login was sent to the hosted registry"
+    );
+}
+
+#[test]
+fn an_attached_hosts_reader_with_no_login_says_whose_sign_in_the_registry_wants() {
+    use crate::profiles::store::registry::stub::{Asks, Behaviour, Stub};
+
+    let host = Host::new();
+    let (repo, _) = a_layout_host(&host);
+    let accounts = accounts(&host, true);
+    let none = TempDir::new().unwrap();
+    let wants = Stub::start(
+        Behaviour {
+            asks: Some(Asks::Basic),
+            ..Behaviour::default()
+        },
+        &[],
+    );
+    let verify = host.bind_attached(&repo, For::Verify, &accounts).unwrap();
+    let at = format!("127.0.0.1:{}", wants.port);
+    match read_at(&verify, &format!("{at}/r1"), none.path()) {
+        Err(SeamError::Refused(refused)) => {
+            let said = refused.said.unwrap();
+            for word in [
+                format!("{at} asks for a sign-in, and none was given"),
+                format!("docker login {at}"),
+                "authentication required".into(),
+            ] {
+                assert!(said.contains(&word), "no {word}: {said}");
+            }
+        }
+        other => panic!("a registry with no login answered {other:?}"),
+    }
+}
+
 // Requirement: A pool's push of a folder takes the registry its run gives
 
 /// A Docker configuration of a run's: a folder whose `config.json` is

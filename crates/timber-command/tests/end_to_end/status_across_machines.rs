@@ -311,6 +311,7 @@ impl Two {
             config: self.nowhere.clone(),
             home: Some(self.b_home.clone()),
             data: None,
+            cloud: None,
         }
     }
 }

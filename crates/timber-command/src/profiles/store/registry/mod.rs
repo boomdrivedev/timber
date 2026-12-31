@@ -131,7 +131,7 @@ use super::oci::{
 };
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
-pub use hosted::{Asks, Hosted};
+pub use hosted::{Asks, Attached, Hosted};
 use parts::Length;
 
 /// What a cache entry's name begins with, and the space of repositories
@@ -413,10 +413,13 @@ impl Registry {
     /// identity token for the cloud's origin, or as the attached host, with
     /// its registry statement, where `sign_in` marks this registry's host
     /// the cloud's own registry's, and through the host's
-    /// Docker configuration otherwise, for every other host
+    /// Docker configuration otherwise, for every other host. A reader on an
+    /// attached host learns from the cloud whether this host is the one, at
+    /// a challenge that names the cloud's realm ([`Attached`])
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
         self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client.attached(sign_in.attached().cloned());
         self.client
             .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
         self
