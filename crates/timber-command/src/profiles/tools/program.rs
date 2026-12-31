@@ -23,7 +23,7 @@ use timber_seams::{
 };
 
 use super::{exited, key_of, said, Bound, Folder, Told};
-use crate::profiles::run::Tool;
+use crate::profiles::run::{last_line, Ran, Tool};
 use crate::profiles::target::adapter::definition::Handed;
 use crate::profiles::target::adapter::held_back;
 use crate::profiles::target::adapter::proof::{Written, PROOF};
@@ -40,11 +40,36 @@ const WHY: &str = "TIMBER_WHY";
 const ISSUES: &str = "TIMBER_ISSUES";
 const FILES: &str = "TIMBER_FILES";
 
-/// What is said after the last words of a program that failed: a package that it
-/// imports, or a file that it reads, may be in the checkout alone, and the last line
-/// of a program that found none seldom says so.
+/// What is said after the last words of a program that found no file or no package:
+/// what it looked for may be in the checkout alone, and the last line of such a
+/// program seldom says so.
 const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
                       alone, so no installed package is there and no file that git ignores";
+
+/// The words by which the system, and the runtimes that a program is written for, say
+/// that a file or a package is not there.
+const MISSING: [&str; 7] = [
+    "No such file",
+    "ENOENT",
+    "Cannot find module",
+    "Cannot find package",
+    "Module not found",
+    "ModuleNotFoundError",
+    "cannot load such file",
+];
+
+/// Whether `ran`, which failed, said that a file or a package was not there, in what
+/// its last words are of. A program that `env` finds on no `PATH` is missing from no
+/// folder.
+fn misses_a_file(ran: &Ran) -> bool {
+    let said = match last_line(&ran.stderr) {
+        Some(_) => &ran.stderr,
+        None => &ran.stdout,
+    };
+    let said = String::from_utf8_lossy(said);
+    let mut lines = said.lines().filter(|line| !line.starts_with("env: "));
+    lines.any(|line| MISSING.iter().any(|words| line.contains(words)))
+}
 
 const WORDS: Words = Words {
     file: "file",
@@ -350,8 +375,9 @@ impl Told for Program<'_> {
             let folder = if of_the_folder { FOLDER } else { "" };
             format!("{e}{folder}")
         })?;
+        let folder = if misses_a_file(&ran) { FOLDER } else { "" };
         exited(ran)
             .map(|_| ())
-            .map_err(|last| format!("{last}{FOLDER}"))
+            .map_err(|last| format!("{last}{folder}"))
     }
 }
