@@ -78,6 +78,7 @@ mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
+mod setups;
 mod shared_history;
 mod signed_results;
 mod status_across_machines;

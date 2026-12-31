@@ -128,6 +128,8 @@ weir-sign = { workspace = true, features = ["soft"] }
 # weir's reader of a kind, with which the binary tier reads the plugin's kinds as
 # flume does (the-kind-format-is-weirs-and-read-through-weir-kinds-alone).
 weir-kinds.workspace = true
+# The one list of the setups that a job installs, each deployed by in the binary tier.
+sluice-setup.workspace = true
 timber-fakes = { path = "../timber-fakes" }
 git2.workspace = true
 timber-conformance = { path = "../timber-conformance" }

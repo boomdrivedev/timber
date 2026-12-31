@@ -51,7 +51,7 @@ const JOBS: [&str; 6] = [
 
 /// The definition's apply: the version's site put in the folder that it is
 /// handed, and the version's index and moment written beside it.
-const DEPLOY: &str = "set -e\n\
+pub const DEPLOY: &str = "set -e\n\
                       mkdir -p \"$1\"\n\
                       cp \"$TIMBER_FILES\"/* \"$1\"\n\
                       printf '%s\\n%s\\n' \"$TIMBER_INDEX\" \"$TIMBER_AT\" > \"$1.state\"\n";
@@ -187,7 +187,7 @@ impl Host {
     /// The built binary run in the repository with `args` and `--json`, with
     /// no variable of a CI service: its exit and the one JSON document that
     /// it printed.
-    fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
+    pub fn timber(&self, args: &[&str]) -> (Option<i32>, Value) {
         let (code, json, _) = self.timber_said(args);
         (code, json)
     }
@@ -219,7 +219,7 @@ impl Host {
     }
 
     /// `landed` published: the version offered and its index.
-    fn published(&self, landed: &str) -> (String, String) {
+    pub fn published(&self, landed: &str) -> (String, String) {
         let (code, json) = self.timber(&["publish", landed]);
         assert_eq!(code, Some(0), "{json}");
         let component = &json["value"]["components"][0];
