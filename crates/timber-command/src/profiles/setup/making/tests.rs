@@ -369,7 +369,8 @@ fn terminal_of_a_places_runs_is_one_of_their_own_and_the_same_for_each() {
                 .map(Into::into)
                 .to_vec(),
             dir: None,
-            env: std::env::vars_os().collect(),
+            // Read while no other test has its own `PATH` set.
+            env: under_env(&[], || std::env::vars_os().collect()),
             input: Some(Vec::new()),
             terminal: false,
             limit: Some(LIMIT),
