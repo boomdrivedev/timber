@@ -27,8 +27,8 @@ use crate::profiles::run::stand_in::{at_terminal, StandIn};
 use crate::profiles::run::{under_env, Ran};
 use crate::profiles::target::adapter::proof::proven;
 
-/// What follows the last words of a program that failed: neither an installed package
-/// nor a file that git ignores is in its folder.
+/// What follows the last words of a program that found no file or no package: neither
+/// an installed package nor a file that git ignores is in its folder.
 const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
                       alone, so no installed package is there and no file that git ignores";
 
@@ -277,7 +277,7 @@ fn tries_of_one_state_not_taken_leave_the_next_its_own_minute() {
         .open(&tool, &deploy(&store), &|| Ok(Given::none()))
         .unwrap();
     let said = telling.tell(&DeployState::Started);
-    assert_eq!(said, Err(format!("503{FOLDER}")));
+    assert_eq!(said, Err("503".into()));
     assert_eq!(telling.tell(&DeployState::Succeeded), Ok(()));
     assert_eq!(program.calls().len(), 7);
     let limits: Vec<Option<u64>> = program
@@ -402,7 +402,7 @@ fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
         let none = || Ok(Given::none());
         let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
         assert_eq!(telling.tell(&DeployState::Started).is_ok(), takes == 1);
-        assert_eq!(telling.tell(&end), Err(format!("503{FOLDER}{words}")));
+        assert_eq!(telling.tell(&end), Err(format!("503{words}")));
     }
 }
 
@@ -434,7 +434,7 @@ fn untold_words_hold_no_line_of_a_key_of_three_lines() {
             }));
             let mut telling = tools.open(&tool, &deploy(&store), &key).unwrap();
             let said = telling.tell(&DeployState::Started);
-            assert_eq!(said, Err(format!("{shown}{FOLDER}")));
+            assert_eq!(said, Err(shown.into()));
         }
     }
 }
@@ -739,7 +739,42 @@ fn program_that_fails_answers_its_last_words_without_its_key() {
         }));
         let mut telling = tools.open(&tool, &deploy(&store), &|| Ok(key())).unwrap();
         let said = telling.tell(&DeployState::Started);
-        assert_eq!(said, Err(format!("{words}{FOLDER}")));
+        assert_eq!(said, Err(words.into()));
+    }
+}
+
+/// A runtime says in a line before its last one what it did not find. What a service
+/// answered has nothing to do with the folder, nor has a program that no `PATH` has.
+#[test]
+fn program_that_finds_no_file_is_answered_with_what_its_folder_holds() {
+    let node = "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'left-pad'\n\nNode.js v24\n";
+    for (stdout, stderr, last, says) in [
+        ("", node, "Node.js v24", true),
+        (
+            "",
+            "cat: .env: No such file or directory\n",
+            "cat: .env: No such file or directory",
+            true,
+        ),
+        ("ENOENT: .env\n", "", "ENOENT: .env", true),
+        ("ENOENT: .env\n", "503\n", "503", false),
+        ("", "404 Not Found\n", "404 Not Found", false),
+        (
+            "",
+            "env: bun: No such file or directory\n",
+            "env: bun: No such file or directory",
+            false,
+        ),
+    ] {
+        let store = FakeStore::new();
+        let (tools, ..) = tellers(&store);
+        let _program = StandIn::new("tracker", move |_| Ok(Ran::exited(1, stdout, stderr)));
+        let tool = tracker(json!({ "program": ["tracker"] }));
+        let none = || Ok(Given::none());
+        let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+        let folder = if says { FOLDER } else { "" };
+        let said = telling.tell(&DeployState::Started);
+        assert_eq!(said, Err(format!("{last}{folder}")));
     }
 }
 
@@ -1073,7 +1108,7 @@ fn program_inactive_that_is_not_taken_is_said_with_the_version_before() {
     telling.tell(&DeployState::Started).unwrap();
     telling.tell(&DeployState::Succeeded).unwrap();
     let state = inactive(Ok(vec![]));
-    assert_eq!(telling.tell(&state), Err(format!("503{FOLDER}")));
+    assert_eq!(telling.tell(&state), Err("503".into()));
     assert_eq!(clock.waited(), [1, 2, 4, 8, 16], "it had no minute");
     let untold = |state, why: &str| Untold {
         integration: tool.integration.clone(),

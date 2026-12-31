@@ -239,7 +239,7 @@ pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let printed = match args[2..] {
             ["rev-parse", .., "--git-common-dir"] => common.path().display().to_string(),
-            ["rev-parse", "--is-inside-work-tree"] => "true\n".to_string(),
+            ["rev-parse", "--is-inside-work-tree", "HEAD"] => format!("true\n{head}\n"),
             ["rev-parse", ..] => format!("{head}\n"),
             ["status", ..] => status.to_string(),
             ["worktree", "add", .., made, _] => {
@@ -459,12 +459,12 @@ mod applies {
         let version = world.publish(Some("r2"), &[], &[]);
         let started = world.target.starts(&production(), &version, &Given::none());
         started.unwrap();
-        let args = git.calls().into_iter().map(|call| call.args_text());
-        let status = args
-            .into_iter()
-            .find(|args| args.contains(&"status".into()));
+        let asked: Vec<_> = git.calls().iter().map(|call| call.args_text()).collect();
+        let status = asked.iter().find(|args| args.contains(&"status".into()));
         let status = status.expect("git is asked for the status");
         assert!(status.contains(&"--no-optional-locks".into()), "{status:?}");
+        let head = |args: &&Vec<String>| args.contains(&"rev-parse".into());
+        assert_eq!(asked.iter().filter(head).count(), 1, "{asked:?}");
     }
 
     /// A bare repository has no files of its own to read in, whatever its head is.
@@ -481,7 +481,7 @@ mod applies {
                     "",
                     "fatal: this operation must be run in a work tree\n",
                 ),
-                () if asks("--is-inside-work-tree") => Ran::exited(0, "false\n", ""),
+                () if asks("--is-inside-work-tree") => Ran::exited(0, "false\nr2\n", ""),
                 () if asks("--git-common-dir") => {
                     Ran::exited(0, common.path().display().to_string(), "")
                 }
