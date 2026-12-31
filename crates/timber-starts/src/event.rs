@@ -45,6 +45,9 @@ pub enum Event {
 pub struct Unread {
     /// The event's name.
     pub name: String,
+    /// Whether the crate does not know the name. Such an event alone may be
+    /// left out, where its schema marks it skippable.
+    pub unknown: bool,
     /// Why it does not read.
     pub words: String,
 }
@@ -78,6 +81,7 @@ impl Event {
             | "v1.SignedPolicyOffered" => Ok(Event::Other),
             _ => Err(Unread {
                 name: name.to_owned(),
+                unknown: true,
                 words: "this version of timber's rule does not know the event".to_owned(),
             }),
         }
@@ -87,11 +91,12 @@ impl Event {
 fn typed<T: DeserializeOwned>(name: &str, args: &Value) -> Result<T, Unread> {
     T::deserialize(args).map_err(|error| Unread {
         name: name.to_owned(),
+        unknown: false,
         words: error.to_string(),
     })
 }
 
-fn moment<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Timestamp, D::Error> {
+pub(crate) fn moment<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Timestamp, D::Error> {
     String::deserialize(deserializer)?
         .parse()
         .map_err(D::Error::custom)

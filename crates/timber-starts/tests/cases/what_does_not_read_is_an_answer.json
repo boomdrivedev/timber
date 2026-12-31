@@ -1,0 +1,62 @@
+[
+  {
+    "given": "",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "EOF while parsing a value at line 1 column 0"
+      }
+    }
+  },
+  {
+    "given": "[]",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "invalid length 0, expected struct Given with 4 elements at line 1 column 2"
+      }
+    }
+  },
+  {
+    "given": "{}",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "missing field `subject` at line 1 column 2"
+      }
+    }
+  },
+  {
+    "given": "{\"subject\":{\"repository\":\"acme/app\",\"branch\":\"main\",\"component\":\"app\",\"installation\":\"staging\",\"channel\":\"beta\"},\"events\":[],\"taken\":{},\"now\":\"yesterday\"}",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "`now` is no moment: failed to parse four digit integer as year: invalid digit, expected 0-9 but got y at line 1 column 154"
+      }
+    }
+  },
+  {
+    "given": "{\"subject\":{\"repository\":\"acme/app\",\"branch\":\"main\",\"component\":\"app\",\"installation\":\"staging\",\"channel\":\"beta\"},\"events\":[],\"taken\":{\"run-1\":\"yesterday\"},\"now\":\"2026-12-07T10:00:00Z\"}",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "`taken` of run-1 is no moment: failed to parse four digit integer as year: invalid digit, expected 0-9 but got y at line 1 column 154"
+      }
+    }
+  },
+  {
+    "given": "{\"subject\":{\"repository\":\"acme/app\",\"branch\":\"main\",\"component\":\"app\",\"installation\":\"staging\",\"channel\":\"beta\"},\"events\":[],\"taken\":{},\"now\":\"2026-12-07T10:00:00Z\",\"clock\":\"mine\"}",
+    "answer": {
+      "answer": "unreadable",
+      "error": {
+        "kind": "unreadable",
+        "message": "unknown field `clock`, expected one of `subject`, `events`, `taken`, `now` at line 1 column 172"
+      }
+    }
+  }
+]

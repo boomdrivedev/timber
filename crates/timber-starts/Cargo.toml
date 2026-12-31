@@ -4,7 +4,10 @@ edition.workspace = true
 license.workspace = true
 description = "timber's rule of when an installation's apply starts, over the events of timber's store: no clock, no store, no network and no process, for the binary, the cloud and the page."
 
+# An rlib for the binary, and a cdylib for wasm-bindgen to make the WebAssembly
+# module of.
 [lib]
+crate-type = ["rlib", "cdylib"]
 doctest = false
 
 [dependencies]
@@ -12,6 +15,11 @@ doctest = false
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+# The WebAssembly module's bindings for a JavaScript host, at the release that
+# timber-verify names, since one wasm-bindgen CLI builds both modules.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.127"
 
 [dev-dependencies]
 # timber's store's events, by which each event of a case is held to its
