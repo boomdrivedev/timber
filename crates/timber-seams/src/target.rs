@@ -1,6 +1,8 @@
 //! A target: where an installation runs, converged by its own reconciler
 //! on the version its channel names.
 
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -186,6 +188,42 @@ pub struct OutputSetting {
     pub names: Vec<OutputName>,
 }
 
+/// Where a target puts an installation's version for the channel that it is of.
+/// Two installations of one place overwrite each other, and so do two channels
+/// of one installation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TargetPlace {
+    /// The place as the settings fill to it, as a refusal names it, such as `the
+    /// stage preview of the stack web`; the same words for the same place.
+    pub place: String,
+    /// The same place by what else its settings fill to, where two tables can
+    /// name one place by other words, as two of one program and stage that
+    /// give the stack two names; none where `place` alone says it.
+    pub also: Option<String>,
+    /// The setting that says the place; none where the target has no such
+    /// setting, or where another value of it can still say the same place.
+    pub setting: Option<String>,
+    /// Whether that setting can hold the channel, which then gives each channel
+    /// a place of its own.
+    pub holds_the_channel: bool,
+    /// Why the target's system takes no such place, in words that follow `and`;
+    /// none where it takes it.
+    pub not_taken: Option<String>,
+}
+
+impl TargetPlace {
+    /// The words of the one place that this and `other` are at; none where they
+    /// are apart.
+    pub fn met_by(&self, other: &TargetPlace) -> Option<&str> {
+        let also = self.also.as_deref();
+        let one = also.filter(|also| other.also.as_deref() == Some(also));
+        match self.place == other.place {
+            true => Some(&self.place),
+            false => one,
+        }
+    }
+}
+
 /// A target reads no setting but its own: a key of the installation's
 /// settings it does not read answers unreadable naming it, so no
 /// credential sits where the policy is written
@@ -288,6 +326,20 @@ pub trait Target {
     /// (the-policy-is-read-from-a-landed-revision), and so names no
     /// target's key.
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>>;
+
+    /// The place that `installation`'s version goes to for the channel that it
+    /// follows, a branch's own and never a pattern
+    /// (each-bolt-moves-an-alpha-channel-of-its-own); none where no version
+    /// overwrites another's, and where the target cannot know, as for the runs
+    /// that a repository or a host defines. It is read from the target's own
+    /// settings alone, runs nothing and opens no credential; where the settings
+    /// cannot be read it is unreadable naming the key, as desired is.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>>;
+
+    /// From now each run of the target is made in `checkout`, at another revision
+    /// of the repository than the one that it was bound in, and with none, in that
+    /// one again. A target that runs nothing in a checkout has nothing to do.
+    fn run_in(&self, _checkout: Option<&Path>) {}
 }
 
 /// The binding's one maker of targets from the repository's definitions
@@ -302,6 +354,10 @@ pub trait Adapters {
         name: &TargetProfile,
         definition: &serde_json::Value,
     ) -> SeamResult<Box<dyn Target>>;
+
+    /// From now each target that this makes runs in `checkout`, as
+    /// [`Target::run_in`] says.
+    fn run_in(&self, _checkout: Option<&Path>) {}
 }
 
 #[cfg(test)]

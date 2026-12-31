@@ -24,11 +24,35 @@
 //! one by Cloudflare's own `cf`, under a profile of timber's
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
+use timber_seams::{Installation, TargetPlace};
+
+use super::table::{names_the_channel, parts, Table};
+
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
+
+/// The Worker that the site's Wrangler configuration names. The configuration is
+/// a file of the repository, which names no channel, so a `folder` that holds the
+/// channel is told as written and gives no channel a Worker of its own. Another
+/// folder's configuration can name the same Worker, so no setting says the place.
+pub fn place(installation: &Installation, table: &Table) -> Option<TargetPlace> {
+    let written = names_the_channel(installation, "folder");
+    let folder = written.unwrap_or_else(|| table.string("folder"));
+    let folder = match parts(folder).as_slice() {
+        [] => "the checkout".to_string(),
+        parts => parts.join("/"),
+    };
+    Some(TargetPlace {
+        place: format!("the Worker that the Wrangler configuration in {folder} names"),
+        also: None,
+        setting: None,
+        holds_the_channel: false,
+        not_taken: None,
+    })
+}
 
 #[cfg(test)]
 mod tests {

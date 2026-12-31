@@ -2443,6 +2443,23 @@ sign-in for the answer.
 - **WHEN** no setup ran for `site/live` where the apply runs
 - **THEN** the answer is none
 
+### Requirement: A host or a job says whether it is a job
+
+The binding SHALL answer the variable that shows that this runs in a CI job, and
+none on a computer: one that a CI service sets in each job, one by which a job
+proves who it is, or one that holds a sign-in of the policy's store, which a
+computer keeps in no variable. An empty one, `false` and `0` SHALL show none.
+
+#### Scenario: A job
+
+- **WHEN** `GITHUB_ACTIONS` is `true`, `CODEBUILD_BUILD_ID` holds an id, or `TIMBER_SIGN_IN_ACCESS_TOKEN` is set and the policy names `access_token`
+- **THEN** the answer is that variable
+
+#### Scenario: A person's computer
+
+- **WHEN** `AWS_PROFILE` and `GITHUB_TOKEN` alone are set
+- **THEN** the answer is none
+
 ### Requirement: Landed names the revision whose gate judged the landing
 
 With a yes, landed SHALL also answer the judging revision: the revision
@@ -2607,6 +2624,51 @@ its settings.
 
 - **WHEN** the `alchemy` target is asked of an installation
 - **THEN** it answers no setting
+
+### Requirement: A target makes its runs in the checkout it is given
+
+A target that runs a program in a checkout, and the maker of targets from the
+repository's definitions, SHALL make each run in the checkout last given in place
+of the one that it was bound in, and in the bound one again once none is given.
+
+#### Scenario: A worktree and back
+
+- **WHEN** timber's `alchemy`, bound in a checkout, is given a worktree, applies, is given none, and applies
+- **THEN** the first deploy runs in the worktree and the second in the bound checkout
+
+### Requirement: A target says the place where it puts an installation
+
+A target SHALL say the place that an installation's version goes to for the
+channel that it is of, as its settings fill to it, the same words for the same
+place; the setting that says it, and whether that can hold the channel; and why
+its system takes no such place. It SHALL say none where no version overwrites
+another's, and for a host's or a repository's definition, whose runs timber
+cannot judge. It SHALL read its settings alone and run nothing.
+
+#### Scenario: Two channels that meet
+
+- **WHEN** timber's `cloudflare_workers`, `github_release`, `clan`, `dash0` or `jira_version` is asked for two channels
+- **THEN** it says for both the same Worker, release marked latest or tag of the major version, machine, dataset, or project
+
+#### Scenario: A stage
+
+- **WHEN** timber's `alchemy` is asked for `alpha/x` with `stage = "preview-{{channel_slug}}"`, and with `stage = "preview-{{channel}}"`
+- **THEN** it says the stage `preview-alpha-x` and the setting `stage`, and then that Alchemy takes no `/` in a stage
+
+#### Scenario: Two stacks of one program
+
+- **WHEN** `alchemy` is asked with one `stage`, `folder` and `program` and two values of `stack`
+- **THEN** the two places are one, since the deploy never reads `stack`
+
+#### Scenario: Two channels that never meet
+
+- **WHEN** timber's `nix_cache` is asked, whose cache holds each path by its hash
+- **THEN** it says none
+
+#### Scenario: A definition of the repository's
+
+- **WHEN** the repository defines `[adapters.cloudflare_workers]` with one name in its apply
+- **THEN** it says none
 
 ### Requirement: The policy answers the signers it names
 

@@ -35,8 +35,8 @@ use timber_seams::{
     ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given,
     Head, Installation, InstallationId, InstallationName, IntegrationName, IssueKey, Moved,
     NamedSigner, NotesFrom, OutputSetting, Promotion, Required, RequiredClaim, Revision, Running,
-    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetProfile, TargetTable, ToolTold,
-    Verified, Version, Why,
+    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetPlace, TargetProfile, TargetTable,
+    ToolTold, Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -389,6 +389,10 @@ impl Target for Watched {
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
+    }
+
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 

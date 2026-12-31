@@ -67,12 +67,25 @@ use super::code::{self, Declared, Role, CODES};
 use super::making::{self, Making};
 use super::packages::Installer;
 
+/// The placeholder of the channel that the installation follows, a branch's own
+/// where it follows a pattern, so that each branch gets an address of its own
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A definition's own setting of
+/// the name wins over it.
+pub const CHANNEL: &str = "channel";
+
+/// The placeholder of the same channel in the form of
+/// [`ChannelName::slug`](timber_seams::ChannelName::slug), for a tool that takes
+/// no `/` in a name. A definition's own setting of the name wins over it too.
+pub use timber_seams::CHANNEL_SLUG;
+
 /// What timber gives every run, beside the settings: the installation's
-/// component, its name, an empty folder of the operation's own, and the
-/// checkout's repository, `<owner>/<name>`, its owner and its name.
-pub const GIVEN: [&str; 6] = [
+/// component, its name, its channel in both forms, an empty folder of the operation's own,
+/// and the checkout's repository, `<owner>/<name>`, its owner and its name.
+pub const GIVEN: [&str; 8] = [
     "component",
     "installation",
+    CHANNEL,
+    CHANNEL_SLUG,
     "scratch",
     "repository",
     "repository_owner",
@@ -516,7 +529,8 @@ impl Reader<'_> {
                     ))
                 })?,
             };
-            let given = GIVEN.contains(&name.as_str())
+            let of_the_channel = [CHANNEL, CHANNEL_SLUG].contains(&name.as_str());
+            let given = (GIVEN.contains(&name.as_str()) && !of_the_channel)
                 || VERSION.contains(&name.as_str())
                 || name == ASKING;
             // A boolean and a list fill no placeholder, so either may bear

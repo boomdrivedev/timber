@@ -581,7 +581,9 @@ pub(in crate::profiles) mod tests {
     /// (logic-is-tested-as-units-and-few-tests-run-the-binary).
     pub(in crate::profiles::build::moon) fn git() -> StandIn {
         StandIn::new("git", |call| {
-            let args = call.args_text();
+            let Some(args) = crate::profiles::tree::stand_in::asked(call) else {
+                return Ok(Ran::exited(1, "", ""));
+            };
             let asked: Vec<&str> = args.iter().map(String::as_str).collect();
             let ["-C", at, ref rest @ ..] = asked[..] else {
                 panic!("git {} names no repository", args.join(" "));

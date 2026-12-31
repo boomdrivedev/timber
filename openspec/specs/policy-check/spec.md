@@ -159,6 +159,34 @@ kept, which it does not read.
 - **WHEN** `[secrets]` names a `store` and `sign_in = []`
 - **THEN** nothing is refused for it
 
+### Requirement: timber check refuses a preview at a place that is not its own
+
+`timber check` SHALL refuse each preview that an apply would refuse for its
+place, in the apply's words: at one place for every channel, at one that its
+target's system does not take, or at another installation's. It SHALL judge a
+pattern by channels that the pattern would make, and by each channel of it that
+another installation follows.
+
+#### Scenario: A stage of one name
+
+- **WHEN** `preview` of `web` follows `alpha/*` with `target.alchemy = { stage = "preview" }`
+- **THEN** it refuses, naming `web/preview`, the stage `preview` and `write {{channel_slug}} in its stage`, and exits 1
+
+#### Scenario: The channel in the stage
+
+- **WHEN** the same table says `stage = "preview-{{channel_slug}}"`
+- **THEN** nothing is refused for it
+
+#### Scenario: A stage that holds a slash
+
+- **WHEN** the same table says `stage = "preview-{{channel}}"`
+- **THEN** it refuses, naming the stage `preview-alpha/x`, that Alchemy takes no `/` there, and `write {{channel_slug}} in its stage`
+
+#### Scenario: Another installation's Worker
+
+- **WHEN** `live` follows `beta` with `folder = "site"`, and `preview` follows `alpha/x` with `folder = "./site/"`, both through `cloudflare_workers`
+- **THEN** it refuses `preview`, naming `live` and the Worker
+
 ### Requirement: Each refusal of timber check is one the reader can act on
 
 `timber check` SHALL print each refusal as the file it is of, `: `, and the
@@ -443,6 +471,58 @@ SHALL name the policy file, the pattern's table and `branches`.
 
 - **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
 - **THEN** nothing of it is refused
+
+### Requirement: timber check refuses a gate on a channel pattern
+
+`timber check` SHALL refuse a pattern's table that names `require`, `approvers`,
+`promotes_from`, a `policy` other than `auto` or `prereleases = false`, in the
+words that a move of the pattern's channel would be refused in, so that a merge
+says it before each bolt does
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A manual pattern
+
+- **WHEN** `[channels."alpha/*"]` names `policy = "manual"`, and no installation follows it
+- **THEN** it refuses, naming `[channels."alpha/*"]` and `policy`, and exits as unreadable
+
+#### Scenario: A pattern that takes no prereleases
+
+- **WHEN** `[channels."alpha/*"]` names `prereleases = false`
+- **THEN** it refuses, naming the table and `prereleases = false`
+
+### Requirement: timber check refuses a channel whose slug a pattern's can be
+
+`timber check` SHALL refuse a declared channel, and a pattern, where a branch of
+another pattern of its component can have the same `{{channel_slug}}`, naming
+both, that slug and the pattern: one would go out over the other at a place that
+the slug names (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A channel with a dash
+
+- **WHEN** the policy declares `[channels."alpha-x"]` and `[channels."alpha/*"]`
+- **THEN** it refuses, naming `[channels.alpha-x]`, `alpha/x` and `[channels."alpha/*"]`
+
+#### Scenario: The pattern's own channel by hand
+
+- **WHEN** the policy declares `[channels."alpha/x"]` and `[channels."alpha/*"]`
+- **THEN** nothing is refused for it
+
+### Requirement: timber check prints what a preview's settings fill to
+
+Where nothing is refused, and git holds a branch that a pattern names, `timber
+check` SHALL print beneath each installation that follows the pattern each of
+its settings that names the channel, filled for that branch, and the branch. It
+SHALL ask no remote, and the JSON document SHALL hold none of it.
+
+#### Scenario: A bolt that stands
+
+- **WHEN** `preview` follows `alpha/*` with `stage = "p-{{channel_slug}}"`, and `bolt/x` stands
+- **THEN** it prints `stage is p-alpha-x for bolt/x`
+
+#### Scenario: No bolt
+
+- **WHEN** no branch that the pattern names stands
+- **THEN** it prints the installation and its adapter alone
 
 ### Requirement: Main's prereleases sort after a bolt's version
 

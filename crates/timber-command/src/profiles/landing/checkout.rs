@@ -25,7 +25,12 @@ use crate::profiles::run::Ran;
 /// A stand-in for `git`, answering each run for the checkout its `-C`
 /// names, on this thread until it is dropped.
 pub(crate) fn git() -> StandIn {
-    StandIn::new("git", |call| Ok(answer(&call.args_text())))
+    StandIn::new("git", |call| {
+        Ok(match crate::profiles::tree::stand_in::asked(call) {
+            Some(args) => answer(&args),
+            None => Ran::exited(1, "", ""),
+        })
+    })
 }
 
 /// What git answers `args`, `-C <checkout>` first and any `-c`

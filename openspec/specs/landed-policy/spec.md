@@ -312,6 +312,54 @@ goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
 - **WHEN** `release` matches no pattern of `main`'s policy, and its own policy names `beta`
 - **THEN** its policy governs no channel and no installation
 
+### Requirement: A pattern makes a branch's own channel
+
+Each act that reads the channels in force at a revision of a branch SHALL read
+there the own channel that each pattern of the policy at that revision gives the
+branch, `alpha/x` for `bolt/x`, though no table names it. A table that names it
+SHALL say how it moves; otherwise each publish of the branch moves it, and it
+takes prereleases (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt that no table names
+
+- **WHEN** the policy at `bolt/x`'s head has `bolt/*` move `alpha/*` and names no `alpha/x`, and `bolt/x` publishes 0.3.0-bolt.x.1
+- **THEN** `timber follow 0.3.0-bolt.x.1 --branch bolt/x` moves `alpha/x` to it
+
+#### Scenario: The same policy on main
+
+- **WHEN** the channels in force are read at `main`'s head, with the same file
+- **THEN** no channel that the pattern makes is among them
+
+### Requirement: A branch whose name a shell could run gets no channel
+
+Where a pattern names a branch, and the channel that it would give holds more
+than ASCII letters, digits, `.`, `_`, `-` and `/`, no channel SHALL be made. Each
+act that goes by the branch's channels SHALL be refused, naming the branch, the
+channel, the signs allowed and the way on. The name SHALL never be cleaned or
+quoted, since an adapter's run may hand the channel to a shell
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A command in a branch's name
+
+- **WHEN** `main`'s policy has `bolt/*` move `alpha/*`, and `timber follow` or `timber apply preview` runs for the branch `bolt/x$(id);id|sh`
+- **THEN** it is refused naming that branch and the signs allowed, no channel moves, and no program is run
+
+#### Scenario: A plain name
+
+- **WHEN** the branch is `bolt/Reads_its-store/1.2`
+- **THEN** its own channel is `alpha/Reads_its-store/1.2`
+
+### Requirement: A bolt whose policy lacks the pattern is told
+
+Where the default branch's policy gives a branch a channel of its own and the
+policy at the branch's head does not, a publish of the branch and a follow SHALL
+warn, naming the channel, the pattern and the branch to merge.
+
+#### Scenario: A bolt cut before the pattern landed
+
+- **WHEN** `main` landed the pattern `alpha/*` after `bolt/x` was cut, and `bolt/x` publishes
+- **THEN** no channel moves, and a warning names `alpha/x` and `alpha/*` and says `Merge main into bolt/x.`
+
 ### Requirement: A branch that is not the default one is told which decides
 
 For a branch that is neither the remote's default one nor a bolt, and that no
@@ -333,14 +381,15 @@ this branch the one.
 
 #### Scenario: A bolt
 
-- **WHEN** `bolt/x` publishes, with a channel of its own or none
+- **WHEN** `bolt/x` publishes, and `main`'s policy gives it no channel, or one that its own policy has too
 - **THEN** no warning names a channel that it leaves out
 
 ### Requirement: A version moves the channels of its own branch alone
 
-On a publish, a version of the default branch SHALL move no channel for a bolt,
-and a bolt's version none for the default branch or another bolt, whatever a
-policy says of prereleases. A bolt's own channel SHALL take each version of
+The policy's move, on a publish, on reports or on requirements, SHALL by the
+default branch move no channel that a pattern makes, though its file writes one
+by hand, and by a bolt none of the default branch's or another bolt's, whatever
+a policy says of prereleases. A bolt's own channel SHALL take each version of
 that bolt, though its table does not name `prereleases`
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
@@ -354,10 +403,27 @@ that bolt, though its table does not name `prereleases`
 - **WHEN** `timber follow 0.3.0 --branch bolt/x` runs, and `bolt/x`'s policy has `alpha/x` move on a publish
 - **THEN** no channel moves
 
+#### Scenario: A bolt's channel that main's file writes
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]` with `promotes_from = "beta"`, and `timber follow` runs for `main`
+- **THEN** `alpha/x` is not moved and not answered, and each other channel moves as it would
+
 #### Scenario: A bolt's own channel
 
 - **WHEN** `alpha/x` moves on a publish and names no `prereleases`, and `bolt/x` publishes 0.3.0-bolt.x.1
 - **THEN** `alpha/x` moves to it
+
+### Requirement: A gate on the default branch's pattern holds for every bolt
+
+A move of a bolt's own channel SHALL be refused where the default branch's policy
+for that channel cannot be read, in the words of that policy, though the bolt's
+own file lacks what makes it so
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt cut before the gate
+
+- **WHEN** `main`'s `[channels."alpha/*"]` names `policy = "manual"`, `bolt/x`'s does not, and `timber follow` runs for a version of `bolt/x`
+- **THEN** `alpha/x` is not moved, and the refusal names `[channels."alpha/*"]` and `policy`
 
 ### Requirement: The default branch's policy places each preview
 

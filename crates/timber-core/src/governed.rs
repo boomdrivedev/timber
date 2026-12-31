@@ -15,15 +15,15 @@
 //! what its version carries, and what its channel requires of it, the branch's.
 
 use timber_seams::{
-    Audience, Branch, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredInstallation,
-    InstallationName, Policy, PolicyDigests, Seam, SeamError, SeamResult, Seams, Source, Version,
-    Why, BOUND,
+    Audience, Branch, ChannelId, ChannelName, ChannelPattern, ComponentName, DeclaredChannel,
+    DeclaredInstallation, InstallationName, Policy, PolicyChannels, PolicyDigests, Seam, SeamError,
+    SeamResult, Seams, Source, Version, Why, BOUND,
 };
 
 use crate::check::of_a_bolt;
 use crate::reading::followed;
 use crate::release::{newest_elsewhere, Stops, APPLY, MOVE};
-use crate::{Landed, Stated};
+use crate::{Landed, Reports, Stated, VersionsOf};
 
 /// What an act that goes by a branch may reach.
 #[derive(Clone, Debug)]
@@ -38,13 +38,18 @@ pub struct Governed {
 struct ByDefault {
     landed: Landed,
     patterns: Vec<ChannelPattern>,
+    /// Each pattern that the branch moves, as the channel that an installation
+    /// which follows it names, and the branch's own channel by it.
+    own: Vec<(ChannelId, ChannelId)>,
     installations: Vec<DeclaredInstallation>,
 }
 
 impl Governed {
     /// What an act that puts nothing live may reach by `branch`: where the
     /// landing's remote does not answer, by the default branch's policy as last
-    /// read, as the act reads the branch's own.
+    /// read, as the act reads the branch's own. Refused, as every act by the
+    /// branch then is, where the branch's name gives no channel
+    /// ([`ChannelPattern::own_of`]).
     pub fn of(seams: &Seams, branch: &Branch) -> SeamResult<Governed> {
         Governed::by(seams, branch, &MOVE, true)
     }
@@ -61,8 +66,10 @@ impl Governed {
             None
         } else {
             let landed = newest_elsewhere(seams.landing.as_ref(), &default, stops, as_read)?;
+            let patterns = seams.policy.channels(landed.revision())?.patterns;
             Some(ByDefault {
-                patterns: seams.policy.channels(landed.revision())?.patterns,
+                own: own(&patterns, branch)?,
+                patterns,
                 installations: seams.policy.installations(landed.revision())?,
                 landed,
             })
@@ -78,12 +85,50 @@ impl Governed {
         self.by_default.is_none()
     }
 
+    /// Whether an installation that follows `channel`, by the policy that the act
+    /// goes by, is a preview, whose programs a bolt wrote: each one that another
+    /// branch than the default one reaches, and by the default one each that
+    /// follows a pattern or a channel that a pattern makes.
+    pub(crate) fn is_a_preview(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+        channel: &ChannelId,
+    ) -> SeamResult<bool> {
+        if !self.is_the_default() || ChannelPattern::names(channel) {
+            return Ok(true);
+        }
+        // Every channel that a pattern makes holds one.
+        if !channel.name.as_str().contains('/') {
+            return Ok(false);
+        }
+        let patterns = policy.channels(at_head.revision())?.patterns;
+        Ok(patterns.iter().any(|pattern| pattern.makes(channel)))
+    }
+
     /// Whether the branch's policy governs `channel`: every one of the default
     /// branch's, and of another branch its own alone.
     pub fn governs(&self, channel: &ChannelId) -> bool {
         self.by_default
             .as_ref()
-            .is_none_or(|by| by.own(&self.branch).any(|(_, own)| own == *channel))
+            .is_none_or(|by| by.own.iter().any(|(_, own)| own == channel))
+    }
+
+    /// Of `channels`, those that the branch's policy lists, the ones that the
+    /// policy's move moves by the branch: those that it governs, and of the default
+    /// branch's none that a pattern makes, though its file writes one by hand too,
+    /// since such a channel takes its own branch's versions alone
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    pub(crate) fn moved_by_the_policy(&self, channels: PolicyChannels) -> Vec<DeclaredChannel> {
+        let PolicyChannels {
+            in_force, patterns, ..
+        } = channels;
+        let is_a_branchs = |c: &ChannelId| patterns.iter().any(|pattern| pattern.makes(c));
+        in_force
+            .into_iter()
+            .filter(|c| self.governs(&c.channel))
+            .filter(|c| !self.is_the_default() || !is_a_branchs(&c.channel))
+            .collect()
     }
 
     /// Refused, naming whose `channel` is, where the branch's policy does not
@@ -94,6 +139,56 @@ impl Governed {
                 let default = by.landed.branch();
                 Err(self.refused(format!("{} is {default}'s channel", channel.name)))
             }
+            _ => Ok(()),
+        }
+    }
+
+    /// Refused where a person would move `channel`, a bolt's own by a pattern, to
+    /// a version that is none of that bolt's, whichever branch they go by and
+    /// though a policy writes the channel by hand
+    /// (each-bolt-moves-an-alpha-channel-of-its-own). `at_head` is the branch's
+    /// landed head.
+    pub(crate) fn takes(
+        &self,
+        policy: &dyn Policy,
+        at_head: &Landed,
+        channel: &ChannelId,
+        version: &Version,
+    ) -> SeamResult<()> {
+        // Every channel that a pattern makes holds one.
+        if !channel.name.as_str().contains('/') {
+            return Ok(());
+        }
+        let patterns = match &self.by_default {
+            Some(by) => by.patterns.clone(),
+            None => policy.channels(at_head.revision())?.patterns,
+        };
+        let branch = patterns.iter().find_map(|p| p.branch_of(channel));
+        let Some(bolt) = branch.filter(|branch| branch.bolt().is_some()) else {
+            return Ok(());
+        };
+        if VersionsOf::bolt(&bolt).names(version) {
+            return Ok(());
+        }
+        let said = format!(
+            "{} is {bolt}'s own channel, and takes the versions of {bolt} alone: {version} is \
+             none of them",
+            channel.name
+        );
+        Err(SeamError::refused(&self::policy(), Why::Said, Some(said)))
+    }
+
+    /// Refused, in the words of the default branch's policy, where that policy
+    /// cannot say what `channel`, the branch's own, asks of a move: its pattern
+    /// holds a gate, which nothing would hold, and the branch's own file can lack
+    /// it (each-bolt-moves-an-alpha-channel-of-its-own).
+    pub(crate) fn gate(&self, policy: &dyn Policy, channel: &ChannelId) -> SeamResult<()> {
+        let Some(by) = &self.by_default else {
+            return Ok(());
+        };
+        let asked = Audience::Channel(channel.clone());
+        match policy.policy_for(by.landed.revision(), &asked) {
+            Err(not @ SeamError::Unreadable(_)) => Err(not),
             _ => Ok(()),
         }
     }
@@ -127,7 +222,7 @@ impl Governed {
             declared.name == *name
                 && component.is_none_or(|c| declared.channel.component_name() == *c)
         };
-        if by.previews(&self.branch).iter().any(|it| is_asked(&it)) {
+        if by.previews().iter().any(|it| is_asked(&it)) {
             return Ok(());
         }
         let default = by.landed.branch();
@@ -152,6 +247,14 @@ impl Governed {
         }
     }
 
+    /// The installations and the channel patterns that the default branch's policy
+    /// declares, for another branch than the default one, whose previews it
+    /// places; none for the default branch, whose own the act reads.
+    pub(crate) fn placed_among(&self) -> Option<(&[DeclaredInstallation], &[ChannelPattern])> {
+        let by = self.by_default.as_ref()?;
+        Some((&by.installations, &by.patterns))
+    }
+
     /// The installations that the act may reach: every one that the policy at
     /// `at_head`, the branch's landed head, declares where the branch is the
     /// default one, and otherwise its previews.
@@ -161,7 +264,7 @@ impl Governed {
         at_head: &Landed,
     ) -> SeamResult<Vec<DeclaredInstallation>> {
         match &self.by_default {
-            Some(by) => Ok(by.previews(&self.branch)),
+            Some(by) => Ok(by.previews()),
             None => policy.installations(at_head.revision()),
         }
     }
@@ -179,7 +282,7 @@ impl Governed {
         let mut stated = Stated::at(policy, at_head.revision());
         if let Some(by) = &self.by_default {
             let default = by.landed.revision();
-            stated.installations = Ok(by.previews(&self.branch));
+            stated.installations = Ok(by.previews());
             stated.channels = followed(&stated.installations)
                 .into_iter()
                 .map(|own| policy.policy_for(at_head.revision(), &Audience::Channel(own)))
@@ -209,6 +312,18 @@ impl Governed {
         policy.written_for(self.placed_at(at_head).revision(), follows, installation)
     }
 
+    /// Of `reports`, an installation's, those that say what runs where the act
+    /// puts it: for a preview, which has a place for each branch, those of
+    /// `channel`, the branch's own
+    /// (each-bolt-moves-an-alpha-channel-of-its-own); every one of another
+    /// installation's.
+    pub(crate) fn of_its_place(&self, reports: &mut Reports, channel: &ChannelName) {
+        if !self.is_the_default() {
+            let attached = &mut reports.attached;
+            attached.retain(|kept| kept.report.channel == *channel);
+        }
+    }
+
     /// The digests of the default branch's policy, by which an installation of
     /// another branch is placed; none for the default branch, whose own the act
     /// reads.
@@ -230,6 +345,23 @@ impl Governed {
         Ok(placed(&now) != placed(self))
     }
 
+    /// What a person is told where the default branch's policy gives the branch a
+    /// channel of its own that is not among `listed`, the channels by the
+    /// branch's own policy: a branch cut before the pattern landed moves nothing
+    /// until it takes the default branch in. None where each is there.
+    pub(crate) fn lacks(&self, listed: &[DeclaredChannel]) -> Option<String> {
+        let by = self.by_default.as_ref()?;
+        let is_lacking =
+            |(_, own): &&(ChannelId, ChannelId)| !listed.iter().any(|c| c.channel == *own);
+        let (pattern, own) = by.own.iter().find(is_lacking)?;
+        let (default, branch) = (by.landed.branch(), &self.branch);
+        Some(format!(
+            "{default}'s policy gives {branch} the channel {} by {}, and the policy of {branch} \
+             has no such pattern, so no version moves it. Merge {default} into {branch}.",
+            own.name, pattern.name
+        ))
+    }
+
     /// Which branch decides what is released, and how the one that the act goes
     /// by would, for a branch that no pattern gives a channel of its own: a team
     /// can release from another branch than the remote's default one, and nothing
@@ -238,7 +370,7 @@ impl Governed {
     pub(crate) fn advice(&self) -> Option<String> {
         let by = self.by_default.as_ref()?;
         let branch = &self.branch;
-        if branch.bolt().is_some() || by.own(branch).next().is_some() {
+        if branch.bolt().is_some() || !by.own.is_empty() {
             return None;
         }
         Some(default_decides(by.landed.branch(), branch))
@@ -281,10 +413,7 @@ pub fn takes_a_bolts_version(
         return None;
     }
     let patterns = seams.policy.channels(at_head.revision()).ok()?.patterns;
-    let a_bolts = patterns.iter().any(|pattern| {
-        let before = pattern.name.strip_suffix('*').unwrap_or(&pattern.name);
-        pattern.component == channel.component && channel.name.as_str().starts_with(before)
-    });
+    let a_bolts = patterns.iter().any(|pattern| pattern.makes(channel));
     let name = &channel.name;
     (!a_bolts).then(|| {
         format!(
@@ -295,28 +424,16 @@ pub fn takes_a_bolts_version(
 }
 
 impl ByDefault {
-    /// Each pattern that `branch` moves, as the channel that an installation
-    /// which follows it names, and `branch`'s own channel by it.
-    fn own<'a>(&'a self, branch: &'a Branch) -> impl Iterator<Item = (ChannelId, ChannelId)> + 'a {
-        self.patterns.iter().filter_map(|pattern| {
-            let name = under(pattern.branches.prefix(), branch.as_str())?;
-            let before = pattern.name.strip_suffix('*')?;
-            let of = |name| ChannelId::new(pattern.component.clone(), ChannelName::new(name));
-            Some((of(pattern.name.clone()), of(format!("{before}{name}"))))
-        })
-    }
-
-    /// The previews of `branch`: each installation that follows a pattern which
-    /// `branch` moves, or `branch`'s own channel, on that channel.
-    fn previews(&self, branch: &Branch) -> Vec<DeclaredInstallation> {
-        let own: Vec<(ChannelId, ChannelId)> = self.own(branch).collect();
+    /// The previews of the branch: each installation that follows a pattern which
+    /// the branch moves, or the branch's own channel, on that channel.
+    fn previews(&self) -> Vec<DeclaredInstallation> {
         self.installations
             .iter()
             .filter_map(|declared| {
                 let follows = |(pattern, own): &&(ChannelId, ChannelId)| {
                     declared.channel == *pattern || declared.channel == *own
                 };
-                let (_, channel) = own.iter().find(follows)?;
+                let (_, channel) = self.own.iter().find(follows)?;
                 Some(DeclaredInstallation {
                     channel: channel.clone(),
                     ..declared.clone()
@@ -326,10 +443,16 @@ impl ByDefault {
     }
 }
 
-/// What `named` holds after `prefix` and a `/`, where it holds more.
-fn under<'a>(prefix: &str, named: &'a str) -> Option<&'a str> {
-    let rest = named.strip_prefix(prefix)?.strip_prefix('/')?;
-    (!rest.is_empty()).then_some(rest)
+/// Each of `patterns` that `branch` moves, as the channel that an installation
+/// which follows it names, and `branch`'s own channel by it.
+fn own(patterns: &[ChannelPattern], branch: &Branch) -> SeamResult<Vec<(ChannelId, ChannelId)>> {
+    let mut own = Vec::new();
+    for pattern in patterns {
+        if let Some(channel) = pattern.own_of(branch)? {
+            own.push((pattern.followed(), channel));
+        }
+    }
+    Ok(own)
 }
 
 fn policy() -> Source {

@@ -962,9 +962,10 @@ promotes_from = "beta"      # to a version beta has held
 So every component has `beta` and `stable` with no line written,
 declared all the same (102). The fragment can also hold a given off,
 with `held = true`, its own mark, which your file never writes. It holds
-none off today: the held givens are `alpha/*` and `lts/*`, a channel for
-each branch and for each line, never a single `alpha` or `lts`, and they
-come with pattern channels. A pattern's `branches` names bolts, `bolt/*`,
+none off today. A channel for each branch is a pattern that your file
+writes, such as `[channels."alpha/*"]`: it makes `alpha/x` for `bolt/x`, which
+[each preview of a bolt](/guides/integrations/targets/#a-preview-of-each-bolt)
+follows, and no file names `alpha/x`. A pattern's `branches` names bolts, `bolt/*`,
 since timber makes versions of the default branch and of bolts alone:
 `timber check` refuses any other branch there, and `timber publish` on one is
 refused.

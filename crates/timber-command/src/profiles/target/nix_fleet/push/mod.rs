@@ -67,11 +67,12 @@ use serde_json::Value;
 use timber_seams::{
     AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
     RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
-    Verified, Why,
+    TargetPlace, Verified, Why,
 };
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::tree::git_with_no_hook;
 use fleet::{Clan, Fleet};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
@@ -280,7 +281,9 @@ impl ClanPush {
         let commit = String::from_utf8_lossy(&commit.stdout).trim().to_string();
         let at = common.join("timber").join("fleet").join(&commit);
         if !at.join(".git").is_file() {
-            self.git(
+            git_with_no_hook(
+                &self.git,
+                &self.checkout,
                 &[
                     OsStr::new("worktree"),
                     OsStr::new("add"),
@@ -290,7 +293,7 @@ impl ClanPush {
                     at.as_os_str(),
                     OsStr::new(&commit),
                 ],
-                &[0],
+                &[],
             )?;
         }
         Ok(at)
@@ -340,6 +343,18 @@ impl Target for ClanPush {
             required: true,
             names: vec![table.closure],
         }])
+    }
+
+    /// The machine, which runs one closure.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(Some(TargetPlace {
+            place: format!("the machine {}", table.machine),
+            also: None,
+            setting: Some("machine".into()),
+            holds_the_channel: false,
+            not_taken: None,
+        }))
     }
 
     /// The marker's index, where the machine runs the closure the

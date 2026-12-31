@@ -111,10 +111,10 @@ use crate::stored;
 use crate::waiting::{self, NotBuilt, Waiting};
 use crate::{
     also, answer_json, channels_at, claim, declared_judged, derive, layout_policy_body,
-    layout_policy_claims, makes_versions, noted_of, paths_hold, policy_at, recorded, touched,
-    AskedPolicy, At, Carried, DeclaredAt, Derived, FromResult, History, Judging, Landed, MadeBy,
-    Provenance, Refusing, Requirement, Tag, Versioned, VersionsOf, ACCEPTANCE_TABLE, BOUND, LOCAL,
-    NOTES, REPOSITORY,
+    layout_policy_claims, makes_versions, noted_of, paths_hold, policy_at, policy_channels_at,
+    recorded, touched, AskedPolicy, At, Carried, DeclaredAt, Derived, FromResult, History, Judging,
+    Landed, MadeBy, Provenance, Refusing, Requirement, Tag, Versioned, VersionsOf,
+    ACCEPTANCE_TABLE, BOUND, LOCAL, NOTES, REPOSITORY,
 };
 
 /// What a publish is asked: the revision, the branch that landed it, the
@@ -1000,7 +1000,8 @@ pub(crate) fn published_index(
 
 /// The policy the landed revision declares, its channels and its
 /// installations as the policy seam answers them at it
-/// (the-policy-is-read-from-a-landed-revision), each channel with its
+/// (the-policy-is-read-from-a-landed-revision), the branch's own channel that a
+/// pattern makes among them, each channel with its
 /// gate: the claims each version requires, an absent acceptance requiring
 /// none as a check of a move reads it
 /// (each-check-of-a-move-works-out-the-acceptance), and the channel's
@@ -1013,7 +1014,7 @@ pub(crate) fn published_index(
 /// (the-core-starts-nothing-after-an-offer-or-a-landing).
 fn policy(seams: &Seams, asked: &dyn Policy, landed: &Landed) -> SeamResult<DeclaredPolicy> {
     let revision = landed.revision();
-    let channels = asked.channels(revision)?;
+    let channels = policy_channels_at(asked, landed)?;
     let installations = asked.installations(revision)?;
     let acceptance = match asked.policy_for(revision, &Audience::Acceptance) {
         Ok(required) => required.claims().to_vec(),

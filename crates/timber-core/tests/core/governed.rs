@@ -10,7 +10,7 @@ use timber_core::{
     follow, in_force, overview, promote, setup, takes_a_bolts_version, verify, FollowAsk, Governed,
     InForceAsk, Landed, OverviewAsk, PromoteAsk, SetupAsk, To, VerifyAsk,
 };
-use timber_fakes::{LandingOp, TargetOp};
+use timber_fakes::{LandingOp, PolicyOp, TargetOp};
 use timber_seams::{
     AgentRules, Approvers, Audience, Branch, BranchPattern, ChannelId, ChannelName, ChannelPattern,
     ComponentName, DeclaredInstallation, InstallationName, Required, Revision, SeamError,
@@ -221,6 +221,110 @@ fn a_bolts_follow_leaves_mains_channels_alone() {
     assert_eq!(answer.channels, vec![]);
 }
 
+/// `main`'s pattern holds a gate, which makes the policy of each channel of it
+/// unreadable. `bolt/x` was cut before and its own file lacks the gate, and still
+/// no version moves the bolt's channel, by a publish or by a person.
+#[test]
+fn a_gate_on_mains_pattern_holds_for_a_bolt_whose_own_file_lacks_it() {
+    let (world, head) = world();
+    let words = "[channels.\"alpha/*\"] names policy";
+    let audience = Audience::Channel(of("alpha/x"));
+    world.fakes.policy.cannot_read(audience, words);
+    let seams = world.fakes.seams();
+    let at_head = landed(&world, &bolt(), &head);
+    let version = Version::new("0.3.0-bolt.x.1");
+    let answer = following(&seams, &at_head, &ComponentName::new("lib"), &version);
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    assert!(not.said.unwrap().contains(words));
+    let by_a_person = promote(&seams, &world.history(), &to_x(&bolt(), version.as_str()));
+    let Err(SeamError::Unreadable(not)) = by_a_person else {
+        panic!("answered {by_a_person:?}")
+    };
+    assert!(not.said.unwrap().contains(words));
+    let mains = policy_reads_at(&world, &world.head);
+    assert!(mains > 0, "main's policy was not asked for the channel");
+}
+
+/// A person's move of `alpha/x` to `version`, by `branch`.
+fn to_x(branch: &Branch, version: &str) -> PromoteAsk {
+    PromoteAsk {
+        branch: branch.clone(),
+        component: lib(),
+        channel: of("alpha/x").name,
+        to: To::Version(Version::new(version)),
+        from: None,
+        at: AT,
+    }
+}
+
+/// `main`'s policy writes `alpha/x` by hand, and its pattern makes it the own
+/// channel of `bolt/x`: a person moves it to no version of `main`'s and to none of
+/// another bolt's, whichever branch they go by.
+#[test]
+fn a_persons_move_of_a_bolts_channel_to_a_version_of_another_is_refused() {
+    let (world, _) = world();
+    let (seams, history) = (world.fakes.seams(), world.history());
+    for branch in [&world.main, &bolt()] {
+        for version in ["0.2.0", "0.3.0-bolt.y.1"] {
+            let words = said(promote(&seams, &history, &to_x(branch, version)));
+            let own = "alpha/x is bolt/x's own channel";
+            assert!(words.contains(own) && words.contains(version), "{words}");
+        }
+        // Its own is refused for nothing but that none is published here.
+        let own = promote(&seams, &history, &to_x(branch, "0.3.0-bolt.x.1"));
+        assert!(!format!("{own:?}").contains("own channel"), "{own:?}");
+    }
+}
+
+/// How often the policy at `revision` was asked for the bolt's channel.
+fn policy_reads_at(world: &World, revision: &Revision) -> usize {
+    let calls = world.fakes.policy.calls();
+    let asked = calls.iter().filter(|call| {
+        call.op == PolicyOp::PolicyFor
+            && call.given["revision"] == json!(revision)
+            && call.given.to_string().contains("alpha/x")
+    });
+    asked.count()
+}
+
+/// `main`'s policy writes `alpha/x` by hand and binds it to `beta`, on reports
+/// and on its requirements: a plain `timber follow` on `main` would give the
+/// bolt's channel `main`'s version, so it leaves that channel alone, though it
+/// asks `stable`, bound alike.
+#[test]
+fn mains_follow_leaves_a_channel_that_a_pattern_makes_alone() {
+    for on_reports in [true, false] {
+        let (world, _) = world();
+        let policy = &world.fakes.policy;
+        for channel in ["alpha/x", "stable"] {
+            let bound = Required::Channel {
+                claims: vec![],
+                promotes_from: Some(ChannelName::new("beta")),
+                promoted_by: vec![],
+                approvers: Approvers::NoneNamed(vec![chuck()]),
+            };
+            if on_reports {
+                let live = [InstallationName::new("live")];
+                policy.after(&of(channel), &live, &[], bound);
+            } else {
+                policy.require(Audience::Channel(of(channel)), bound);
+                policy.auto(&of(channel), true);
+            }
+        }
+        let ask = FollowAsk {
+            branch: world.main.clone(),
+            component: lib(),
+            signer: SignerId::new(HOST),
+            at: AT,
+        };
+        let answer = follow(&world.fakes.seams(), &world.history(), &ask).unwrap();
+        let asked: Vec<&ChannelId> = answer.channels.iter().map(|(id, _)| id).collect();
+        assert_eq!(asked, [&of("stable")], "on reports: {on_reports}");
+    }
+}
+
 #[test]
 fn a_bolts_promote_of_mains_channel_is_refused() {
     let (world, _) = world();
@@ -290,6 +394,85 @@ fn a_branch_that_is_not_the_remotes_default_one_is_told_which_decides() {
     let answer = promote(&world.fakes.seams(), &world.history(), &ask);
     let whose = "beta is develop's channel. main may only put out its own preview.";
     assert_eq!(said(answer), format!("{whose} {advice}"));
+}
+
+// Requirement: A pattern makes a branch's own channel
+
+/// `bolt/z`, whose channel no policy names: it is
+/// the pattern's, which each version of the bolt moves and no other branch's.
+#[test]
+fn a_bolt_that_no_table_names_moves_the_channel_that_the_pattern_makes() {
+    let (world, _) = world();
+    let bolt = Branch::new("bolt/z");
+    world.repo.branch(bolt.as_str(), None);
+    let head = world.repo.touch("feat: of another bolt", &["crates/lib"]);
+    world.fakes.landing.land(&bolt, &head);
+    let at_bolt = landed(&world, &bolt, &head);
+    let moves = |at: &Landed, version: &str| {
+        let lib = ComponentName::new("lib");
+        let moved = following(&world.fakes.seams(), at, &lib, &Version::new(version));
+        moved.unwrap()
+    };
+    let made = ChannelPattern::made(of("alpha/z"));
+    assert_eq!(moves(&at_bolt, "0.3.0-bolt.z.1"), [made]);
+    assert_eq!(moves(&at_bolt, "0.3.0"), []);
+    let mains = moves(&landed(&world, &world.main, &world.head), "0.3.0");
+    let mains: Vec<&str> = mains.iter().map(|c| c.channel.name.as_str()).collect();
+    assert_eq!(mains, ["beta"], "main's version moves a bolt's channel");
+}
+
+// Requirement: A branch whose name a shell could run gets no channel
+
+/// git takes each of these names for a branch, and an adapter's run may hand the
+/// channel to a shell, so no act goes on by a channel of such a name.
+#[test]
+fn a_branch_whose_name_a_shell_could_run_gets_no_channel() {
+    let (world, head) = world();
+    let seams = world.fakes.seams();
+    for name in [
+        "bolt/x$(id);id|sh",
+        "bolt/x`id`",
+        "bolt/x&id",
+        "bolt/x'id'",
+        "bolt/x\"id\"",
+        "bolt/\u{fc}",
+    ] {
+        let branch = Branch::new(name);
+        world.fakes.landing.land(&branch, &head);
+        let at_head = landed(&world, &branch, &head);
+        let (lib, version) = (ComponentName::new("lib"), Version::new("0.3.0-bolt.x.1"));
+        for words in [
+            said(Governed::of(&seams, &branch)),
+            said(Governed::of_an_apply(&seams, &branch)),
+            said(following(&seams, &at_head, &lib, &version)),
+        ] {
+            for named in [name, "letters, digits, ., _, - and /", "Rename the branch"] {
+                assert!(words.contains(named), "{named} is not in {words}");
+            }
+        }
+    }
+
+    let plain = Branch::new("bolt/Reads_its-store/1.2");
+    let governed = Governed::of(&seams, &plain).unwrap();
+    assert!(governed.governs(&of("alpha/Reads_its-store/1.2")));
+}
+
+/// The bolt was cut before `main` landed the pattern: nothing moves, and the
+/// person is told what does.
+#[test]
+fn a_bolt_whose_policy_lacks_the_pattern_is_told_to_take_main_in() {
+    let (world, _) = world();
+    let bolt = Branch::new("bolt/z");
+    world.repo.branch(bolt.as_str(), None);
+    let head = world.repo.touch("feat: of an older bolt", &["crates/lib"]);
+    world.fakes.landing.land(&bolt, &head);
+    let told = || left_out(&world.fakes.seams(), &world.history(), &bolt);
+    assert_eq!(told(), None);
+    world.fakes.policy.lacks_patterns_at(&head);
+    let words = told().unwrap();
+    for said in ["alpha/z", "alpha/*", "Merge main into bolt/z."] {
+        assert!(words.contains(said), "{said} is not in {words}");
+    }
 }
 
 #[test]

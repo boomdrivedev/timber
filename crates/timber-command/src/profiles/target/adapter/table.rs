@@ -17,12 +17,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
+use timber_seams::{ChannelName, CredentialName, Installation, SeamError, SeamResult, Source};
 use timber_verify::policy::HOST_VARIABLES as HOSTS;
 /// The prefix of the variables timber sets for an apply's runs.
 pub use timber_verify::policy::TIMBER_VARIABLES as TIMBER;
 
-use super::definition::{filled, output, outputs, Definition, Kind, Typed};
+use super::definition::{
+    braced, filled, output, outputs, Definition, Kind, Typed, CHANNEL, CHANNEL_SLUG,
+};
 
 /// What an installation's table gives the adapter: each setting's value,
 /// of its kind, and each credential's variable with its SecretSpec
@@ -31,6 +33,13 @@ use super::definition::{filled, output, outputs, Definition, Kind, Typed};
 pub struct Table {
     pub settings: BTreeMap<String, Typed>,
     pub credentials: BTreeMap<String, CredentialName>,
+}
+
+/// The parts of `path`, a path in the checkout, however it is written.
+pub(super) fn parts(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect()
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -46,6 +55,24 @@ impl fmt::Display for Named<'_> {
             installation.channel.component_name()
         )
     }
+}
+
+/// The setting `key` of `installation`'s table as it is written, where it names
+/// the channel in either form.
+pub fn names_the_channel<'a>(installation: &'a Installation, key: &str) -> Option<&'a str> {
+    let written = installation.settings.get(key).and_then(Value::as_str)?;
+    let names = [CHANNEL, CHANNEL_SLUG].map(braced);
+    names
+        .iter()
+        .any(|name| written.contains(name))
+        .then_some(written)
+}
+
+/// `text`, a setting as it is written, with the channel `name` in place of each
+/// form of it.
+pub fn with_the_channel(text: &str, name: &ChannelName) -> String {
+    text.replace(&braced(CHANNEL), name.as_str())
+        .replace(&braced(CHANNEL_SLUG), &name.slug())
 }
 
 /// The words every refusal of the table ends with: what the adapter
@@ -144,7 +171,11 @@ impl Table {
                 ));
             };
             let read = match (declared.kind, value) {
-                (Kind::String, Value::String(text)) => Typed::String(text.clone()),
+                // A setting may name the channel, by which one table gives
+                // each branch's preview an address of its own.
+                (Kind::String, Value::String(text)) => {
+                    Typed::String(with_the_channel(text, &installation.channel.name))
+                }
                 (Kind::String, _) => {
                     return Err(setting(
                         key,
@@ -235,6 +266,14 @@ impl Table {
             settings,
             credentials,
         })
+    }
+
+    /// The value of the string setting `key`, empty where the table has none.
+    pub fn string(&self, key: &str) -> &str {
+        match self.settings.get(key) {
+            Some(Typed::String(text)) => text,
+            _ => "",
+        }
     }
 
     /// Each string setting's value and each output setting's, as the runs' placeholders name it.

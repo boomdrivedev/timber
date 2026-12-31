@@ -97,6 +97,7 @@ pub mod names;
 pub mod notes;
 mod output_settings;
 pub mod place;
+pub mod previews;
 pub mod promotion;
 mod proof;
 pub mod prune;
@@ -140,13 +141,16 @@ pub use in_force::*;
 pub use moved::{Moved, MovedEntry};
 pub use named::*;
 pub use place::{address_of, joined_name};
+pub use previews::{previews, PreviewOf, Previews};
 pub use promotion::*;
 pub use prune::*;
 pub use publish::*;
 pub use publisher::Publisher;
 pub use push::*;
 pub use qualify::*;
-pub use reading::{reading, AskedFor, FoundTarget, ReadInstallation, Reading, Stated, Targets};
+pub use reading::{
+    reading, AskedFor, FoundTarget, ReadFor, ReadInstallation, Reading, Stated, Targets,
+};
 pub use record::*;
 pub use refused::*;
 pub use render::*;

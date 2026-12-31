@@ -526,6 +526,8 @@ fn sees_the_persons_own_sign_in_where_the_items_are_read() {
         ("COFFER_TOKEN", "theirs"),
         ("COFFER_SESSION", "old"),
         ("CLOUDFLARE_API_TOKEN", "theirs"),
+        ("AWS_PROFILE", "theirs"),
+        ("SSH_AUTH_SOCK", "theirs"),
     ];
     bench.under(&shell, |programs| {
         for with in [
@@ -541,6 +543,10 @@ fn sees_the_persons_own_sign_in_where_the_items_are_read() {
     for (call, account) in calls[1..].iter().zip([None, Some(OsStr::new("A1"))]) {
         assert_eq!(call.var("COFFER_TOKEN"), Some(OsStr::new("theirs")));
         assert_eq!(call.var("COFFER_SESSION"), None);
+        // What a bolt's deploy never sees, a person's store may be opened by.
+        for own in ["AWS_PROFILE", "SSH_AUTH_SOCK"] {
+            assert_eq!(call.var(own), Some(OsStr::new("theirs")), "{own}");
+        }
         assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
         assert_eq!(call.var("COFFER_ACCOUNT"), account);
         assert!(call.apart.is_none());

@@ -94,7 +94,7 @@ impl Operation<'_> {
         };
         let values = self.values(None);
         let folder = normal(&self.folder(&values)?);
-        let checkout = normal(runs.checkout);
+        let checkout = normal(&runs.checkout);
         let refused = |said: String| SeamError::refused(runs.source, Why::Said, Some(said));
         let locked = locked(&checkout, &folder).map_err(|(lockfile, e)| {
             SeamError::unreadable(

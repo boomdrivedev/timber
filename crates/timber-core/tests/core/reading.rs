@@ -3,7 +3,7 @@
 //! following beta and stable.
 
 use serde_json::{json, Value};
-use timber_core::{reading, AskedFor, FoundTarget, Stated, Targets};
+use timber_core::{reading, AskedFor, FoundTarget, ReadFor, Stated, Targets};
 use timber_fakes::{
     AdaptersOp, FakeAdapters, FakePolicy, FakeTarget, Fault, PolicyOp, TargetOp, Times, CI_WORDS,
 };
@@ -99,6 +99,7 @@ impl Judging {
             component: Some(&web),
             installation,
         });
+        let asked = asked.map_or(ReadFor::Check(&[]), ReadFor::Apply);
         reading(Stated::at(&self.policy, &head()), targets, asked, &CI_WORDS).map(|read| {
             read.installations
                 .into_iter()
@@ -288,7 +289,7 @@ fn a_refusal_given_twice_is_answered_once() {
         adapters: &judging.adapters,
     };
     assert_eq!(
-        reading(stated, targets, None, &CI_WORDS).err(),
+        reading(stated, targets, ReadFor::Check(&[]), &CI_WORDS).err(),
         Some(vec![same])
     );
 }
@@ -343,6 +344,30 @@ fn another_installations_settings_refuse_the_one_asked_for() {
     ]);
     let refused = judging.refused(Some("live"));
     assert_eq!(what(&refused[0]), "setting floder of docs");
+}
+
+// Requirement: timber check refuses a preview at a place that every channel
+// shares
+
+/// The whole policy read refuses it, and an apply of another installation does
+/// not, since the preview is none of its own.
+#[test]
+fn a_preview_where_every_channel_meets_is_refused_and_stops_no_other_installation() {
+    let judging = Judging::of([
+        installation("live", "stable", fake(json!({ "at": "live" }))),
+        installation("preview", "alpha/*", fake(json!({ "at": "live" }))),
+    ]);
+    let both = read(&[("live", true), ("preview", true)]);
+    assert_eq!(judging.read(None), both);
+    judging
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    let refused = judging.refused(None);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    for named in ["web/preview follows alpha/*", "the Worker site"] {
+        assert!(what(&refused[0]).contains(named), "{refused:?}");
+    }
+    assert_eq!(judging.read(Some("live")), both);
 }
 
 #[test]
@@ -420,7 +445,7 @@ fn a_reading_carries_the_declarations_and_the_target_it_asked() {
     let Ok(read) = reading(
         Stated::at(&judging.policy, &head()),
         targets,
-        None,
+        ReadFor::Check(&[]),
         &CI_WORDS,
     ) else {
         panic!("refused a policy that reads")

@@ -486,6 +486,15 @@ fn asking(
 ) -> SeamResult<Asked> {
     let found = found(seams, at_head, ask.component.as_ref(), &ask.channel)?;
     refusing.component = Some(found.component.name.clone());
+    let own = |version: &Version| {
+        let (policy, channel) = (seams.policy.as_ref(), &found.listed.channel);
+        found
+            .governed
+            .takes(policy, &found.at_head, channel, version)
+    };
+    if let To::Version(version) = &ask.to {
+        own(version)?;
+    }
     let m = Move {
         branch: &ask.branch,
         at_head: &found.at_head,
@@ -542,6 +551,7 @@ fn asking(
     // member its signature names
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified), the head
     // its predecessor, and the statement it is signed as.
+    own(&prepared.to.version)?;
     let promotion = Promotion {
         channel: m.listed.channel.name.clone(),
         component: m.component.name.clone(),
@@ -690,6 +700,8 @@ fn recording(
         &promotion.channel,
     )?;
     let channel = &found.listed.channel;
+    let (policy, to) = (seams.policy.as_ref(), &promotion.to.version);
+    found.governed.takes(policy, &found.at_head, channel, to)?;
     let counted = counted::counted(seams, history, &found.at_head, channel, &found.required)?;
     carry::hand_known_roots(seams, history, &found.at_head)?;
     let kept = kept(
@@ -885,6 +897,7 @@ pub(crate) struct Found {
     pub component: Component,
     pub listed: DeclaredChannel,
     pub required: Required,
+    pub governed: Governed,
 }
 
 pub(crate) fn found(
@@ -897,7 +910,9 @@ pub(crate) fn found(
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
-    Governed::of(seams, at_head.branch())?.channel(&listed.channel)?;
+    let governed = Governed::of(seams, at_head.branch())?;
+    governed.channel(&listed.channel)?;
+    governed.gate(seams.policy.as_ref(), &listed.channel)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
@@ -909,6 +924,7 @@ pub(crate) fn found(
         component,
         listed,
         required,
+        governed,
     })
 }
 

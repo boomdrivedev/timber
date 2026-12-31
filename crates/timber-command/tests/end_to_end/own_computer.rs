@@ -28,6 +28,7 @@ use clap::CommandFactory;
 use scratch::recorder::{Ran, Recorder};
 use scratch::{
     git_command, moon_workspace, policy_file, reached_by_ssh, ssh_keygen, Repo, Scratch, Task,
+    POLICY_FILE,
 };
 use serde_json::{json, Value};
 use timber_command::profiles::store::layout::Layout;
@@ -232,6 +233,546 @@ impl Host {
         let state = fs::read_to_string(self.folder.with_extension("state")).unwrap();
         state.lines().next().unwrap().to_string()
     }
+
+    /// The policy has every bolt move a channel of its own, by the one pattern
+    /// `alpha/*`, and `preview` follow it into a folder for each channel. It
+    /// writes no bolt's channel.
+    fn previews_every_bolt(&self) {
+        let repo = &self.scratch.repo;
+        let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+        let previews = format!(
+            "\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.preview]\nchannel = \"alpha/*\"\n\n\
+             [installations.preview.target.folder]\npath = \"{}/{{{{channel}}}}\"\n",
+            self.scratch.path().join("previews").display()
+        );
+        repo.write(POLICY_FILE, &(policy + &previews));
+    }
+
+    /// A merge into `bolt` that changes the site, published and followed: the
+    /// version, its index, and the answer of the follow.
+    fn merged_into(&self, bolt: &str, message: &str) -> (String, String, Value) {
+        let repo = &self.scratch.repo;
+        if repo.git(&["branch", "--list", bolt]).is_empty() {
+            repo.git(&["checkout", "-q", "-b", bolt, "main"]);
+        } else {
+            repo.git(&["checkout", "-q", bolt]);
+        }
+        repo.write("web/more.txt", message);
+        let landed = repo.commit(message);
+        repo.git(&["push", "-q", "origin", bolt]);
+        let (code, json) = self.timber(&["publish", &landed, "--branch", bolt]);
+        assert_eq!(code, Some(0), "{json}");
+        let component = &json["value"]["components"][0]["value"];
+        let text = |name: &str| component[name].as_str().unwrap().to_string();
+        let (version, index) = (text("version"), text("index"));
+        let (code, followed) = self.timber(&["follow", &version, "--branch", bolt]);
+        assert_eq!(code, Some(0), "{followed}");
+        repo.git(&["checkout", "-q", "main"]);
+        (version, index, followed)
+    }
+
+    /// The index that the preview of `channel` runs, none where none is there.
+    fn previewed(&self, channel: &str) -> Option<String> {
+        let state = self
+            .scratch
+            .path()
+            .join(format!("previews/{channel}.state"));
+        let state = fs::read_to_string(state).ok()?;
+        state.lines().next().map(str::to_string)
+    }
+}
+
+// Requirement: A pattern makes a branch's own channel
+
+/// `main`'s policy says once that every bolt gets a preview. No file names the
+/// bolt's channel, and each merge into the bolt puts its preview out.
+#[test]
+fn a_bolts_preview_goes_out_by_the_pattern_that_mains_policy_writes_once() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+
+    let mut before = None;
+    for message in ["feat: of the bolt", "feat: more of the bolt"] {
+        let (version, index, followed) = host.merged_into("bolt/x", message);
+        assert!(version.contains("-bolt.x."), "{version}");
+        let channels = followed["value"]["channels"].as_array().unwrap();
+        assert_eq!(channels.len(), 1, "{followed}");
+        assert_eq!(channels[0]["channel"]["name"], "alpha/x", "{followed}");
+        assert_eq!(channels[0]["value"]["promoted"], "moved", "{followed}");
+
+        let (code, json) = host.timber(&["apply", "preview", "--branch", "bolt/x"]);
+        assert_eq!(code, Some(0), "{json}");
+        assert_eq!(json["value"]["channel"], "alpha/x", "{json}");
+        assert_eq!(json["value"]["version"], version.as_str(), "{json}");
+        assert_eq!(host.previewed("alpha/x"), Some(index.clone()));
+        assert_ne!(before.replace(index.clone()), Some(index));
+    }
+}
+
+/// One apply of the installation by `main`'s policy puts out each open bolt's
+/// version, each at an address of its own, and says so where there is none.
+#[test]
+fn an_apply_by_the_pattern_puts_out_each_open_bolt_and_none_is_no_success() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+    let apply = || host.timber(&["apply", "preview"]);
+    let none = |(code, json): (Option<i32>, Value)| {
+        assert_eq!(code, Some(4), "{json}");
+        assert_eq!(json["error"]["kind"], "absent", "{json}");
+        assert!(json.to_string().contains("alpha/*"), "{json}");
+    };
+    none(apply());
+
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let (_, y, _) = host.merged_into("bolt/y", "feat: of y");
+    let (code, json) = apply();
+    assert_eq!(code, Some(0), "{json}");
+    let applied: Vec<&str> = json["value"]["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|each| each["channel"].as_str().unwrap())
+        .collect();
+    assert_eq!(applied, ["alpha/x", "alpha/y"], "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(host.previewed("alpha/y"), Some(y));
+    assert!(!host.folder.exists(), "production was put out");
+
+    // A bolt whose branch is deleted has no preview to put out. The other's
+    // runs already, and its own report stands beside the newer one of the first.
+    let reported = json["value"]["channels"][0]["value"]["report"].clone();
+    let repo = &host.scratch.repo;
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/y"]);
+    let (code, json) = apply();
+    assert_eq!(code, Some(0), "{json}");
+    let left = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(left.len(), 1, "{json}");
+    assert_eq!(left[0]["channel"], "alpha/x", "{json}");
+    assert_eq!(left[0]["value"]["applied"], false, "{json}");
+    assert_eq!(left[0]["value"]["report"], reported, "{json}");
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
+    none(apply());
+}
+
+/// The adapter runs in a checkout at the version's revision alone, as timber's
+/// own do, and one apply is of three bolts: each version goes out by its own
+/// files, the bolt whose deploy fails stops no other, and the person's checkout
+/// stays as it is, a file they are writing included.
+#[test]
+fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let at_revision = policy.replace(
+        "[adapters.folder]\n",
+        "[adapters.folder]\nat_revision = true\n",
+    );
+    assert_ne!(at_revision, policy);
+    repo.write(POLICY_FILE, &at_revision);
+    host.land("feat: the site");
+
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    repo.git(&["checkout", "-q", "-b", "bolt/fails", "main"]);
+    repo.write(
+        "deploy.sh",
+        "echo the deploy of this bolt fails >&2\nexit 1\n",
+    );
+    repo.commit("feat: a deploy that fails");
+    repo.git(&["checkout", "-q", "main"]);
+    host.merged_into("bolt/fails", "feat: of the one that fails");
+    let (_, y, _) = host.merged_into("bolt/y", "feat: of y");
+
+    let writing = "exit 7\n";
+    repo.write("deploy.sh", writing);
+    let before = repo.git(&["rev-parse", "HEAD"]);
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_ne!(code, Some(0), "{json}");
+    let answered = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(answered.len(), 3, "{json}");
+    for each in answered {
+        if each["channel"] == "alpha/fails" {
+            assert!(each.to_string().contains("this bolt fails"), "{json}");
+        } else {
+            assert_eq!(each["value"]["applied"], true, "{json}");
+        }
+    }
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(host.previewed("alpha/y"), Some(y));
+    assert_eq!(host.previewed("alpha/fails"), None);
+
+    assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
+    let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
+    assert_eq!(left, writing);
+    let checkouts = repo.git(&["worktree", "list", "--porcelain"]);
+    assert_eq!(checkouts.matches("worktree ").count(), 1, "{checkouts}");
+}
+
+/// The repository's hooks are the person's: one can hand the tree that git just
+/// wrote to a program of that tree. So git runs none where timber has it write a
+/// bolt's tree, neither one in the folder of the hooks nor one that git's
+/// configuration names, as git runs from 2.54.
+#[test]
+fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let at_revision = policy.replace(
+        "[adapters.folder]\n",
+        "[adapters.folder]\nat_revision = true\n",
+    );
+    assert_ne!(at_revision, policy);
+    repo.write(POLICY_FILE, &at_revision);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+
+    let ran = host.scratch.path().join("hooks-ran");
+    let writes = |hook: &str| format!("echo {hook} >> '{}'", ran.display());
+    let hooks = repo.path.join(".git/hooks");
+    fs::create_dir_all(&hooks).unwrap();
+    for event in [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+    ] {
+        let file = hooks.join(event);
+        fs::write(&file, format!("#!/bin/sh\n{}\n", writes(event))).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        // A name can hold what ends one in git's own arguments.
+        let key = |of: &str| format!("hook.the={event}.{of}");
+        repo.git(&["config", &key("event"), event]);
+        repo.git(&[
+            "config",
+            &key("command"),
+            &format!("{}; :", writes(&format!("named {event}"))),
+        ]);
+    }
+    let _ = fs::remove_file(&ran);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    // Each act of git that only moves a ref, as a fetch does, is no tree's.
+    let ran = fs::read_to_string(&ran).unwrap_or_default();
+    for of_a_tree in ["post-checkout", "post-index-change"] {
+        assert!(!ran.contains(of_a_tree), "{of_a_tree} ran: {ran}");
+    }
+}
+
+/// timber is killed while a bolt's deploy runs, so nothing of it removes the
+/// bolt's tree. The next apply does, and git lists the person's checkout alone.
+#[test]
+fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let once = host.scratch.path().join("killed");
+    let once = once.display();
+    let kills = format!("[ -e '{once}' ] || {{ : > '{once}'; kill -9 $PPID; exit 1; }}\n{DEPLOY}");
+    repo.write("deploy.sh", &kills);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+
+    let checkouts = || {
+        let listed = repo.git(&["worktree", "list", "--porcelain"]);
+        listed.matches("worktree ").count()
+    };
+    let args = ["apply", "preview", "--json"];
+    let killed = command(&host.scratch.path(), &repo.path, &args).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    assert_eq!(checkouts(), 2);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(checkouts(), 1);
+    let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
+    let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
+    let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// timber is killed, and the deploy that it started goes on in the bolt's tree. The
+/// next apply leaves that tree as long as the deploy runs.
+#[test]
+fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let (pid, ends) = (
+        host.scratch.path().join("goes-on"),
+        host.scratch.path().join("ends"),
+    );
+    let goes_on = format!(
+        "[ -e '{pid}' ] || {{ echo $$ > '{pid}'; kill -9 $PPID\n\
+         n=0; while [ ! -e '{ends}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done\n\
+         exit 1; }}\n{DEPLOY}",
+        pid = pid.display(),
+        ends = ends.display()
+    );
+    repo.write("deploy.sh", &goes_on);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let trees = || {
+        let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
+        let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.starts_with("at-")).count()
+    };
+
+    let args = ["apply", "preview", "--json"];
+    let killed = command(&host.scratch.path(), &repo.path, &args).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    let (code, json) = host.timber(&["apply", "preview"]);
+    let left = trees();
+    fs::write(&ends, "").unwrap();
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(left, 1, "the tree went away under its deploy");
+
+    let deploy = fs::read_to_string(&pid).unwrap();
+    let runs = || {
+        let asked = Command::new("kill").args(["-0", deploy.trim()]).output();
+        asked.unwrap().status.success()
+    };
+    while runs() {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(trees(), 0);
+}
+
+// Requirement: A CI job puts out no bolt's preview
+
+/// A job holds what proves that it is `main`'s, and each program in it can reach
+/// that, so no bolt's program is started there: neither by the bolt's branch nor
+/// by `main`. `main`'s own installation goes on, and the preview goes out from a
+/// computer.
+#[test]
+fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    let in_a_job = |args: &[&str], (name, value): (&str, &str)| {
+        let args = [args, &["--json"]].concat();
+        let mut command = command(&host.scratch.path(), &host.scratch.repo.path, &args);
+        command.env(name, value);
+        answered(command)
+    };
+
+    let marks = [
+        ("CI", "true"),
+        ("CODEBUILD_BUILD_ID", "site:1"),
+        ("ACTIONS_ID_TOKEN_REQUEST_URL", "https://run.example.com"),
+    ];
+    for mark in marks {
+        for args in [
+            &["apply", "preview"][..],
+            &["apply", "preview", "--branch", "bolt/x"],
+        ] {
+            let (code, json) = in_a_job(args, mark);
+            assert_eq!(code, Some(1), "{json}");
+            assert_eq!(json["error"]["kind"], "refused", "{json}");
+            for named in ["preview", mark.0, "from a computer"] {
+                assert!(json.to_string().contains(named), "{named}: {json}");
+            }
+            assert_eq!(host.previewed("alpha/x"), None, "a deploy ran");
+        }
+    }
+
+    let (code, json) = in_a_job(&["apply", "production"], marks[0]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.runs(), index);
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+}
+
+// Requirement: A bolt's program sees nothing that proves who runs it
+
+/// A bolt's program sees no key of another installation, by the name that the
+/// policy gives it, and nothing by which the computer proves who it is. The
+/// default branch's own version, through the same adapter, sees each of them.
+#[test]
+fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_it_did() {
+    const KEPT: [&str; 4] = [
+        "FLAKE_RELEASES",
+        "GITHUB_TOKEN",
+        "AWS_PROFILE",
+        "MARK_OF_NONE",
+    ];
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let flake = "\n[adapters.releases]\napply = [[\"true\"]]\ncredentials = \"value\"\n\n\
+                 [installations.flake]\nchannel = \"beta\"\n\
+                 target.releases = { credentials = { TOKEN = \"FLAKE_RELEASES\" } }\n";
+    repo.write(POLICY_FILE, &(policy + flake));
+    let names = "env | sed 's/=.*//' > \"$1.env\"\n";
+    repo.write("deploy.sh", &format!("{DEPLOY}{names}"));
+    let (version, _) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    host.merged_into("bolt/x", "feat: of x");
+
+    let seen = |installation: &str, wrote: PathBuf| -> Vec<&'static str> {
+        let args = ["apply", installation, "--json"];
+        let mut command = command(&host.scratch.path(), &repo.path, &args);
+        command.envs(KEPT.map(|name| (name, "the computer's")));
+        let (code, json) = answered(command);
+        assert_eq!(code, Some(0), "{json}");
+        let names = fs::read_to_string(wrote).unwrap();
+        let is_seen = |kept: &&str| names.lines().any(|name| name == *kept);
+        KEPT.into_iter().filter(is_seen).collect()
+    };
+    let preview = host.scratch.path().join("previews/alpha/x.env");
+    assert_eq!(seen("preview", preview), ["MARK_OF_NONE"]);
+    assert_eq!(seen("production", host.folder.with_extension("env")), KEPT);
+}
+
+/// `bolt/fix#12` gives no channel, since a shell could read its name. The apply
+/// says so beside the good bolt's answer, puts that one out, and is no success.
+#[test]
+fn a_bolt_whose_name_gives_no_channel_is_told_beside_one_that_goes_out() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    repo.git(&["push", "-q", "origin", "main:refs/heads/bolt/fix#12"]);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_ne!(code, Some(0), "{json}");
+    let answered = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(answered.len(), 2, "{json}");
+    assert_eq!(answered[0]["value"]["applied"], true, "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(answered[1]["branch"], "bolt/fix#12", "{json}");
+    assert_eq!(answered[1]["error"]["kind"], "refused", "{json}");
+}
+
+/// A bolt is deleted and another made under its name. The channel still holds the
+/// first one's version, which is none of the second's, so there is nothing to put
+/// out for it until it publishes, and that is no failure of the other bolt's.
+#[test]
+fn a_bolt_made_anew_under_an_old_name_has_no_version_until_it_publishes() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.land("feat: the site");
+    host.merged_into("bolt/x", "feat: of the first x");
+    host.merged_into("bolt/y", "feat: of y");
+    let repo = &host.scratch.repo;
+    repo.git(&["push", "-q", "origin", "--delete", "bolt/x"]);
+    repo.git(&["branch", "-q", "-D", "bolt/x"]);
+    repo.git(&["checkout", "-q", "-b", "bolt/x", "main"]);
+    repo.write("web/anew.txt", "of the second x");
+    repo.commit("feat: of the second x");
+    repo.git(&["push", "-q", "origin", "bolt/x"]);
+    repo.git(&["checkout", "-q", "main"]);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    let applied = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(applied.len(), 1, "{json}");
+    assert_eq!(applied[0]["channel"], "alpha/y", "{json}");
+}
+
+// Requirement: Apply sends no preview to a place that every channel shares
+
+/// `preview` follows `alpha/*` through `cloudflare_workers`, whose Worker the
+/// site's Wrangler configuration names: every bolt's version would go over the
+/// live site, so nothing is run. The same deploy with the channel in the
+/// Worker's name goes out.
+#[test]
+fn a_bolts_preview_never_goes_out_over_a_worker_of_one_name() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let previews = |target: &str| {
+        let text = format!(
+            "{policy}\n[channels.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.preview]\nchannel = \"alpha/*\"\n{target}\n"
+        );
+        repo.write(POLICY_FILE, &text);
+    };
+    previews("target.cloudflare_workers = { archive = \"site\" }");
+    host.land("feat: the site");
+    host.merged_into("bolt/x", "feat: of the bolt");
+
+    // Every deploy is a run of `bun`, which writes down what it is given, and
+    // refuses a Worker's name that Wrangler refuses.
+    let (programs, ran) = (
+        host.scratch.path().join("bin"),
+        host.scratch.path().join("ran"),
+    );
+    fs::create_dir_all(&programs).unwrap();
+    let bun = programs.join("bun");
+    fs::write(
+        &bun,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nwhile [ $# -gt 0 ]; do\n\
+             if [ \"$1\" = --name ]; then case $2 in\n\
+             '' | -* | *[!a-z0-9_-]*) echo \"no Worker's name: $2\" >&2; exit 1 ;;\n\
+             esac; fi\nshift\ndone\n",
+            ran.display()
+        ),
+    )
+    .unwrap();
+    let marked = Command::new("chmod").arg("+x").arg(&bun).status().unwrap();
+    assert!(marked.success());
+    let path = std::env::var("PATH").unwrap();
+    let apply = |args: &[&str]| {
+        let args = [&["apply", "preview", "--json"], args].concat();
+        let mut command = command(&host.scratch.path(), &repo.path, &args);
+        command.env("PATH", format!("{}:{path}", programs.display()));
+        answered(command)
+    };
+
+    for args in [&["--branch", "bolt/x"][..], &[]] {
+        let (code, json) = apply(args);
+        assert_eq!(code, Some(1), "{json}");
+        for named in ["/preview follows alpha/*", "Worker", "{{channel_slug}}"] {
+            assert!(json.to_string().contains(named), "{named} is not in {json}");
+        }
+        assert!(!ran.exists(), "a deploy ran");
+    }
+
+    previews(&format!(
+        "target.workers = {{ name = \"site-{{{{channel_slug}}}}\", path = \"{}/{{{{channel}}}}\" }}\n\n\
+         [adapters.workers]\n\
+         apply = [[\"bun\", \"x\", \"wrangler\", \"deploy\", \"--name\", \"{{{{name}}}}\"], \
+         [\"sh\", \"deploy.sh\", \"{{{{path}}}}\"]]\n\n\
+         [adapters.workers.settings]\nname = {{}}\npath = {{}}\n\n\
+         [adapters.workers.read]\nrun = [[\"sh\", \"read.sh\", \"{{{{path}}}}\"]]\n\
+         index = \"/index\"\nat = \"/at\"",
+        host.scratch.path().join("previews").display()
+    ));
+    host.land("fix: a Worker for each bolt");
+    let (code, json) = apply(&["--branch", "bolt/x"]);
+    assert_eq!(code, Some(0), "{json}");
+    let ran = fs::read_to_string(&ran).unwrap();
+    assert_eq!(ran, "x wrangler deploy --name site-alpha-x\n");
 }
 
 /// The one channel's answer of `timber follow`, which must be `beta`'s.

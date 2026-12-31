@@ -1312,6 +1312,31 @@ impl History {
         beside.then(|| (remote.to_string(), default))
     }
 
+    /// The branches that stand beside the repository at `at`, its own and those
+    /// that git's copies of its remotes hold, each once, in their order. Read by
+    /// the git library, with no request; those that cannot be read left out.
+    pub fn branches_of(at: &Path) -> Vec<Branch> {
+        let named = |git: &Repository| -> Result<Vec<Branch>, git2::Error> {
+            let mut names = Vec::new();
+            for branch in git.branches(None)? {
+                let (branch, kind) = branch?;
+                let Ok(Some(name)) = branch.name() else {
+                    continue;
+                };
+                let name = match kind {
+                    git2::BranchType::Local => name,
+                    git2::BranchType::Remote => name.split_once('/').map_or(name, |(_, name)| name),
+                };
+                names.push(name.to_string());
+            }
+            names.sort();
+            names.dedup();
+            Ok(names.into_iter().map(Branch::new).collect())
+        };
+        let read = Repository::open(at).and_then(|git| named(&git));
+        read.unwrap_or_default()
+    }
+
     /// The root of the working tree that holds the folder `at`, absolute,
     /// found by the git library with no history opened; absent where the
     /// repository there is bare, and unreadable naming `at` with git's

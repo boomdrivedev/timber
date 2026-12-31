@@ -480,10 +480,10 @@ use jiff::tz::TimeZoneDatabase;
 use serde::Deserialize;
 use sigstore_trust_root::TrustedRoot;
 use timber_seams::{
-    given_upstream, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers, AskedOf, Audience,
-    BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind, CodeBuild,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest, HeldChannel,
-    InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
+    given_upstream, plain_name, AccessTime, ActionCommit, AgentRules, AppliedBy, Approvers,
+    AskedOf, Audience, BranchPattern, ChannelId, ChannelName, ChannelPattern, Check, ClaimKind,
+    CodeBuild, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, Digest,
+    HeldChannel, InstallationAddress, InstallationName, Keeping, Machines, NamedSigner, OutputName,
     PinnedDomain, Policy, PolicyChannels, PromotionPolicy, ReleaseBinding, Required, RequiredClaim,
     Revision, RootFile, Seam, SeamError, SeamResult, Secrets, SetupName, SignedOver, SignerId,
     SoakTime, Source, StartedBy, Suite, TargetProfile, TargetTable, Team, ToolTold, UnknownKey,
@@ -920,7 +920,42 @@ struct Resolution {
     channels: BTreeMap<ChannelId, Resolved>,
     installations: Vec<DeclaredInstallation>,
     patterns: Vec<ChannelPattern>,
+    /// Each pattern whose table writes a gate that no channel of it takes, or
+    /// that it takes no prereleases, with
+    /// the words that say so.
+    gated: Vec<(ChannelPattern, String)>,
     tools: Vec<ToolTold>,
+}
+
+impl Resolution {
+    /// `channel` as a pattern of the file makes it, moved by each publish of
+    /// its branch and asking no claim of its own; none where no pattern makes
+    /// it. Where the pattern's table writes a gate, which nothing would hold,
+    /// the words that make the channel's policy unreadable
+    /// (each-bolt-moves-an-alpha-channel-of-its-own).
+    fn made_by_a_pattern(&self, channel: &ChannelId) -> Result<Option<Resolved>, String> {
+        let Some(pattern) = self.patterns.iter().find(|p| p.makes(channel)) else {
+            return Ok(None);
+        };
+        if let Some((_, said)) = self.gated.iter().find(|(gated, _)| gated == pattern) {
+            return Err(said.clone());
+        }
+        let made = ChannelPattern::made(channel.clone());
+        Ok(Some(Resolved {
+            moves: Movement {
+                policy: made.policy,
+                promotes_from: made.promotes_from,
+                after: made.after,
+                soak_time: made.soak_time,
+                prereleases: made.prereleases,
+            },
+            followers_see: made.followers_see,
+            origin: Origin::Made,
+            table: pattern_table(&pattern.component, &pattern.name),
+            require: Vec::new(),
+            approvers: Vec::new(),
+        }))
+    }
 }
 
 /// The policy seam and the policy file, as every answer of it names them.
@@ -1970,7 +2005,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
     )?;
 
     // 3: a table whose name ends in `/*` is a channel pattern, read for
-    // its branches alone and never a channel
+    // its branches and never a channel, a gate that it writes kept to be told
     // (each-bolt-moves-an-alpha-channel-of-its-own); every other table
     // in force names no branches, moves as it says
     // (a-channel-is-its-component-and-its-name), names no key that would
@@ -1990,9 +2025,22 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         Vec<InstallationName>,
     )> = Vec::new();
     let mut patterns: Vec<ChannelPattern> = Vec::new();
+    let mut gated: Vec<(ChannelPattern, String)> = Vec::new();
     for (component, name, full, keys) in written {
         if name.ends_with(PATTERN_END) {
-            patterns.push(pattern_of(component, &name, &keys.branches)?);
+            let pattern = pattern_of(component, &name, &keys.branches)?;
+            if let Some(key) = gate_key(&keys) {
+                let said = format!(
+                    "{full} names {key}, and a channel that a pattern makes has no gate of its own: it moves by each publish of its branch, once the version meets [acceptance] (C.10)"
+                );
+                gated.push((pattern.clone(), said));
+            } else if keys.prereleases == Some(false) {
+                let said = format!(
+                    "{full} names prereleases = false, and each version that moves a channel of a pattern is a prerelease: write prereleases = true, or take the line out"
+                );
+                gated.push((pattern.clone(), said));
+            }
+            patterns.push(pattern);
             continue;
         }
         if keys.branches.is_some() {
@@ -2421,6 +2469,7 @@ fn resolve(table: &InForce) -> Result<Resolution, String> {
         channels: resolved,
         installations: declared,
         patterns,
+        gated,
         tools: turned.tools,
     })
 }
@@ -2446,7 +2495,7 @@ fn pattern_of(
     name: &str,
     branches: &Option<toml::Value>,
 ) -> Result<ChannelPattern, String> {
-    let full = table_name("channels", &component, &format!("\"{name}\""));
+    let full = pattern_table(&component, name);
     let stem = name.strip_suffix(PATTERN_END).unwrap_or(name);
     if stem.contains('*') {
         return Err(format!(
@@ -2467,21 +2516,34 @@ fn pattern_of(
     })
 }
 
+/// The table of the channel pattern `name` of `component`, as a file heads it.
+fn pattern_table(component: &Option<ComponentName>, name: &str) -> String {
+    table_name("channels", component, &format!("\"{name}\""))
+}
+
+/// The first key of a pattern's table that would gate a channel, none where it
+/// writes none. A pattern's channel takes none of them, and a gate that a file
+/// writes and nothing holds would let through what its author stopped.
+fn gate_key(keys: &ChannelTable) -> Option<&'static str> {
+    let written = [
+        ("require", !keys.require.is_empty()),
+        (
+            "policy",
+            keys.policy.as_deref().is_some_and(|p| p != "auto"),
+        ),
+        ("promotes_from", keys.promotes_from.is_some()),
+        ("approvers", keys.approvers.is_some()),
+    ];
+    written
+        .into_iter()
+        .find_map(|(key, is_written)| is_written.then_some(key))
+}
+
 /// Whether `text` is in a channel pattern's `branches` form: a prefix of
 /// one or more segments of ASCII letters, digits, `-`, `_` and `.`, none
 /// `.` or `..`, joined by `/`, and then `/*`.
 fn branch_pattern(text: &str) -> bool {
-    let Some(prefix) = text.strip_suffix(PATTERN_END) else {
-        return false;
-    };
-    prefix.split('/').all(|segment| {
-        !segment.is_empty()
-            && segment != "."
-            && segment != ".."
-            && segment
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-    })
+    text.strip_suffix(PATTERN_END).is_some_and(plain_name)
 }
 
 /// The form an installation's `target` takes, as an answer that refuses
@@ -3792,7 +3854,9 @@ impl Parsed {
     /// channel it is bound to and the signers whose promotion of it counts
     /// (offering-is-never-trusting); for a layout, the signers as the file
     /// writes them, in its order, and with no `[layout]` the given, marked
-    /// so. Absent naming the audience where the file, or the table of
+    /// so. A channel that no table names and a pattern makes asks no claim of
+    /// its own (each-bolt-moves-an-alpha-channel-of-its-own). Absent naming the
+    /// audience where the file, or the table of
     /// acceptance or a channel, is missing and the channel is neither on
     /// in the table in force nor made, and unreadable naming the file and
     /// the revision, with git's or the parser's words, where it cannot be
@@ -3811,8 +3875,13 @@ impl Parsed {
                 None => (&File::none(), &BTreeMap::new()),
             };
             let resolved = resolve(&in_force(file, &self.givens)).map_err(unreadable)?;
-            let entry = resolved.channels.get(channel).ok_or_else(absent)?;
-            return channel_policy(&channel.component_name(), entry, signers).map_err(unreadable);
+            let component = channel.component_name();
+            if let Some(entry) = resolved.channels.get(channel) {
+                return channel_policy(&component, entry, signers).map_err(unreadable);
+            }
+            let made = resolved.made_by_a_pattern(channel).map_err(unreadable)?;
+            let entry = made.ok_or_else(absent)?;
+            return channel_policy(&component, &entry, signers).map_err(unreadable);
         }
         let Some(Read {
             file,

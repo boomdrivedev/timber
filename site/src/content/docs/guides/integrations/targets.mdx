@@ -425,7 +425,8 @@ read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
-`{{scratch}}`, and the checkout's repository as timber reads it from its
+`{{channel}}`, the channel that the installation follows, `{{channel_slug}}`,
+[the same without a slash](#the-channel-without-a-slash), `{{scratch}}`, and the checkout's repository as timber reads it from its
 remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
 and `{{repository_name}}`. An apply's runs and `env` also name the
 version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
@@ -542,7 +543,9 @@ installation's credentials.
 
 Each run sees the host's variables less those `drop` names, less every
 `TIMBER_*` of the host's, and less each variable named as one of the
-installation's credentials; then `env`; then the credentials; then,
+installation's credentials; then `env`; then the credentials; then
+`TIMBER_CHANNEL`, the channel that the installation follows, and
+`TIMBER_CHANNEL_SLUG`, [the same without a slash](#the-channel-without-a-slash); then,
 for an apply, the verified version:
 
 | variable | what |
@@ -553,6 +556,27 @@ for an apply, the verified version:
 | `TIMBER_FILES` | a folder of the apply's own holding each file artifact of the version, under its name |
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
+
+Where the version is a bolt's, the program that runs is the bolt's too, so its runs
+and the installer of its packages see less, whoever defines the adapter:
+
+- nothing that proves who runs them: the identity token and the inputs of a GitHub
+  Actions job (`ACTIONS_*`, `INPUT_*`), its `GITHUB_TOKEN`, the credentials of an
+  AWS role or profile, `AZURE_*`, a key store's token and `SSH_AUTH_SOCK`.
+  `nix_cache` keeps `SSH_AUTH_SOCK` and `NIX_CONFIG`, by which Nix fetches a private
+  input of a flake;
+- no variable of the name of a credential that the policy gives another
+  installation, or a tool that is told of deploys. timber cannot ask an
+  installation whose adapter this computer lacks, so it does not know those names.
+
+A deploy of a bolt that needs such a credential names it in the preview's
+`credentials`. The installer sees none of those. So where a bolt's packages come
+from a private registry, give the registry's token a variable of its own, such as
+`NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names and no `credentials` does.
+
+This bounds the variables of a run and no more: a program can still read what the
+user that runs it can. The default branch's own version sees every variable that
+its adapter does not drop, such as those of an AWS role.
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
@@ -1394,7 +1418,7 @@ A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
 the program runs once more, for the version before. Each run is in the checkout, with no shell
 and no terminal, whether a job, a host or a person makes the deploy. It sees
-[what an apply's run sees](#what-a-run-sees), with these beside
+[what an apply's run sees](#what-a-run-sees) but `TIMBER_CHANNEL_SLUG`, with these beside
 `TIMBER_VERSION` and the others there:
 
 | variable | what |
@@ -1681,6 +1705,135 @@ live follows main's beta. bolt/x may only put out its own preview.
 A new preview therefore has to land on the default branch before a bolt
 can put it out.
 
+#### A preview of each bolt
+
+Write once that every bolt gets a preview: a channel pattern, and an
+installation that follows it. No file names a bolt.
+
+```toml
+[channels."alpha/*"]
+branches = "bolt/*"
+prereleases = true
+
+[installations.site.preview]
+channel = "alpha/*"
+target.static_site = { path = "previews/{{channel}}" }
+```
+
+The first publish of `bolt/x` and a `timber follow` of its version make the
+channel `alpha/x`, and each later one moves it. `timber apply preview --branch
+bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
+each bolt that has a version and whose branch is there, with an answer for
+each. One that fails stops no other, and the exit is the worst of them. Each goes
+out from a worktree of its own at its version's revision, which timber makes
+under the repository's git folder and removes after, so your checkout stays as it
+is; where timber is killed first, the next apply removes it once the deploy in it is
+over. The worktree holds
+what git tracks alone, and no hook of the repository runs
+as git writes it. git sees no `SSH_AUTH_SOCK` and no other
+[proof of who you are](#what-a-run-sees) there: in a clone that leaves files out
+until they are needed, fetch that revision's files first. Where no bolt has a version, the
+apply says so and exits 4. An open bolt whose name gives no channel, such as
+`bolt/fix#12`, is answered as refused beside the others.
+
+One installation has a preview for each bolt, so its address has to hold the
+channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
+suits a path. For a tool that takes no `/` in a name, such as a stage or a
+Worker, write `{{channel_slug}}`: `alpha-x`. Each run sees the two as
+`TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`.
+
+##### From a computer, and in no CI job
+
+A job holds what is the default branch's, such as the identity by which it signs,
+and every program in it can reach that, whatever variables it is given. So timber
+puts out no bolt's preview in a CI job, and says so before it starts a program:
+
+```text
+site/preview is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as GITHUB_ACTIONS says, where that program could reach everything that the job holds: run `timber apply preview` from a computer
+```
+
+Run it on your own computer, where `timber init` kept what opens the preview's keys,
+and write no `runs` for the preview. Every other installation is applied in a job as
+before. A computer whose shell sets `CI` counts as a job: unset it there.
+
+##### Keys of the previews alone
+
+A bolt's deploy runs what the bolt wrote: an Alchemy program, a Wrangler
+configuration or a script, with the keys that the preview's `credentials` name.
+Whoever can merge into a bolt can use those keys, and a program can name a place
+that no setting says, such as a Worker of a fixed name, which timber doesn't see.
+So give the previews keys that reach the previews alone, and never those of what
+is live: an account of their own, or a token that covers no other Worker or
+stage.
+
+```toml
+[installations.site.preview]
+channel = "alpha/*"
+target.alchemy = { stage = "preview-{{channel_slug}}", credentials = { CLOUDFLARE_API_TOKEN = "CF_PREVIEWS" } }
+
+[installations.site.live]
+channel = "stable"
+target.alchemy = { stage = "live", credentials = { CLOUDFLARE_API_TOKEN = "CF_LIVE" } }
+```
+
+##### The channel without a slash
+
+`{{channel_slug}}` is the channel in small letters, digits and dashes, its first
+`/` a dash: `alpha/reads-its-store` gives `alpha-reads-its-store`. Where a name has
+more to change, is longer than 40 characters or ends as such a hash does, the
+slug is cut to make room and ends in a dash and the first 8 hex digits of the
+name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
+`alpha-reads-its-store-of-every-daa94992`.
+
+`timber check` prints what each setting fills to for one bolt that stands, such as
+`stage is preview-alpha-x for bolt/x`. It refuses two channels of one slug, such as
+`alpha-x` declared beside `alpha/*`, where `bolt/x` would have the same. Two open
+bolts of one slug, which only two names made for it have, are refused at the apply
+until one is renamed.
+
+A preview never goes out over another bolt's, nor over another installation of
+the policy. timber works out the place that the settings of each installation fill
+to, and compares them, whether the preview follows the pattern or one channel of
+it by name. It refuses a preview at a place that is not its own: `timber check`
+before the merge, and `timber apply` before it reads a key or runs anything. An
+apply of any other installation goes on.
+
+```text
+site/preview follows alpha/*, and cloudflare_workers puts every channel at one place, the Worker that the Wrangler configuration in site names, where one bolt's version would overwrite what runs: cloudflare_workers has no setting that gives each channel a place of its own, so name an adapter whose setting for the place holds {{channel_slug}}
+site/preview follows alpha/x, and alchemy puts it at the stage next of the stack site, where site/live is, which follows beta: a preview never goes out over another installation, so give site/preview a stage that no other installation has, with {{channel_slug}} in it
+```
+
+| adapter | do two channels meet? |
+|---|---|
+| `alchemy` | yes, at the one stage of a program or of a `stack`, unless `stage` holds `{{channel_slug}}`; Alchemy takes no `/` in a stage, so `{{channel}}` there is refused |
+| `cloudflare_workers` | yes, at the Worker that the Wrangler configuration names |
+| `github_release` | yes, at the release marked latest, or at `v<major>` with `draft = true` |
+| `clan` | yes, at the machine |
+| `dash0` | yes, at the dataset |
+| `jira_version` | yes, at the project's versions |
+| `nix_cache` | no: a cache holds each path by its hash |
+| your own, in the repository's policy or on a host | timber cannot know |
+
+timber cannot judge the runs of an adapter that you define, so it applies them,
+and whoever writes the definition answers for a place of its own for each bolt,
+apart from every other installation. Nor does timber read a Wrangler
+configuration or an Alchemy program: two folders whose configurations name one
+Worker are one place, and timber takes them for two.
+
+- The branch's name becomes the channel's, and a run may hand that to a shell. So
+  a pattern makes a channel of ASCII letters, digits, `.`, `_`, `-` and `/` alone.
+  For a branch of any other name, timber refuses the follow and the apply, and
+  says to rename the branch.
+- A bolt reads the pattern in its own policy file. One that was cut before the
+  pattern landed moves nothing, and `timber follow` says to merge the default
+  branch into it.
+- The pattern's table takes no gate. With `require`, `approvers`,
+  `promotes_from`, `policy = "manual"` or `prereleases = false` there, `timber
+  check` refuses the policy, and no bolt's channel moves, though the bolt's own
+  file lacks the line. The refusal names the key.
+- Once a bolt's branch is deleted, nothing is applied for it. timber does not
+  yet remove what it put out: remove that by hand.
+
 The default branch is the one that the remote names. Where your team
 releases from another, such as `main` in a repository whose default branch
 is `develop`, `main` has no versions: timber makes them of the default branch
@@ -1713,11 +1866,12 @@ at the landed head.
 
 The flake is the repository's own source, so the definition names
 `at_revision = true`: the apply runs in the checkout at the revision the
-version's index names, with no change to a tracked file, and makes no
-worktree of its own. It is refused otherwise, naming both revisions, the
+version's index names, with no change to a tracked file, and the adapter makes
+no worktree of its own. It is refused otherwise, naming both revisions, the
 checkout, or the index that names no revision, and nothing runs. What
 runs the apply checks the version's revision out first; in CI, timber's
-action does.
+action does. An apply of [every bolt's preview](#a-preview-of-each-bolt) checks
+out each revision itself.
 
 The apply writes each file of the version into a folder of its own, then
 runs `sh` once:

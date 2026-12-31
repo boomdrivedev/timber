@@ -82,8 +82,9 @@ use crate::names;
 use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move, Moving, Wants};
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
-    acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, Governed,
-    History, Landed, Promoted, Refusing, ReportClaim, Reported, Reports, VersionsOf, BOUND,
+    acted_reports, answer_json, chosen, declared, policy_at, policy_channels_at, recorded, tell,
+    Governed, History, Landed, Promoted, Refusing, ReportClaim, Reported, Reports, VersionsOf,
+    BOUND,
 };
 
 /// An installation's newest report: the digest of the claim's envelope
@@ -489,15 +490,16 @@ fn reports_followed(
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
     // channels in force of it that an `after` makes, of another branch than
-    // the default one its own alone
+    // the default one its own alone, and of that one none that a pattern makes
     // (a-channel-is-its-component-and-its-name).
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), at_head.revision())?;
     refusing.component = Some(component.name.clone());
     let governed = Governed::of(seams, at_head.branch())?;
-    let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?
+    let channels = policy_channels_at(seams.policy.as_ref(), &at_head)?;
+    let mut left: Vec<DeclaredChannel> = governed
+        .moved_by_the_policy(channels)
         .into_iter()
-        .filter(|c| governed.governs(&c.channel))
         .filter(|c| c.channel.component_name() == component.name)
         .filter(|c| c.moves_on_reports() || c.moves_on_requirements())
         .collect();

@@ -62,6 +62,213 @@ asked, naming the channel that it follows, and one that it lacks SHALL be absent
 - **WHEN** the remote's default branch is `develop`, whose policy has `cache` follow `stable`, and `timber apply cache` runs for `main`
 - **THEN** it is refused naming `develop`'s `stable`, and says that `develop`'s policy decides and how to make `main` the remote's default branch
 
+### Requirement: Apply by the default branch puts out each open branch's preview
+
+Where apply is asked by the default branch for an installation that follows a
+pattern, it SHALL be made once for each branch that the pattern names, that the
+repository holds and whose own channel holds a version that landed on it, each
+answered on its own: one that fails SHALL stop no other. Where there is none, it
+SHALL be absent, naming the pattern
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two bolts
+
+- **WHEN** `preview` follows `alpha/*`, `bolt/x` and `bolt/y` each published a version, and `timber apply preview` runs
+- **THEN** each version is put out for its own channel, `alpha/x` and `alpha/y`
+
+#### Scenario: A deleted bolt
+
+- **WHEN** `bolt/x` is deleted, and `timber apply preview` runs again
+- **THEN** `alpha/y` alone is applied
+
+#### Scenario: A bolt made anew
+
+- **WHEN** `bolt/x` is deleted once it published, another `bolt/x` is made of `main` and published nothing, and `timber apply preview` runs
+- **THEN** `alpha/x` is not applied, and `alpha/y` is, with exit 0
+
+#### Scenario: A bolt that fails
+
+- **WHEN** the deploy of `bolt/x` fails, and that of `bolt/y` goes well
+- **THEN** `alpha/y` runs its version, the answer names the failure at `alpha/x`, and the exit is not 0
+
+#### Scenario: No bolt
+
+- **WHEN** no open bolt has a version, and `timber apply preview` runs
+- **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
+
+### Requirement: A CI job puts out no bolt's preview
+
+In a CI job, whichever service's, the apply of an installation that follows a
+pattern, or a channel that a pattern makes, SHALL be refused by whichever branch it
+goes, before a key is read or a program started. The refusal SHALL say in one line
+which variable shows the job, and to run the apply from a computer. Every other
+installation SHALL be applied there as elsewhere.
+
+#### Scenario: A job of the default branch's
+
+- **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs
+- **THEN** it is refused naming `preview`, `CI` and the same command from a computer, and no program is run
+
+#### Scenario: The live installation
+
+- **WHEN** the same job runs `timber apply production`, which follows `beta`
+- **THEN** its version goes out
+
+#### Scenario: A computer
+
+- **WHEN** no variable shows a job, and `timber apply preview` runs
+- **THEN** the version of `bolt/x` goes out
+
+### Requirement: An open branch whose name gives no channel is told
+
+Where one apply is of each open branch's preview, it SHALL answer each open branch
+that the pattern names and whose name gives no channel as refused, naming the
+branch, beside the others, which go out. Its exit SHALL not be 0
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A sign that a shell reads
+
+- **WHEN** `bolt/x` published, `bolt/fix#12` is open, and `timber apply preview` runs
+- **THEN** `alpha/x` is applied, `bolt/fix#12` is answered as refused with the signs allowed, and the exit is not 0
+
+### Requirement: Each open branch's preview goes out from its own revision
+
+Where one apply is of each open branch's preview, each SHALL be made in a
+detached worktree at its version's revision, under the repository's common git
+directory, removed once that apply is over. The act SHALL open its drive's store
+once for all of them. The checkout that the apply was asked in SHALL stay as it is
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: An adapter that needs the revision
+
+- **WHEN** `preview` follows `alpha/*` through an adapter whose definition says `at_revision = true`, `bolt/x` and `bolt/y` each published, and `timber apply preview` runs in a checkout at `main`
+- **THEN** both versions go out, each run in a checkout at its own revision
+
+#### Scenario: The person's checkout
+
+- **WHEN** that checkout holds a change to a tracked file
+- **THEN** its head and that file are as they were, and `git worktree list` names it alone
+
+### Requirement: A worktree that a killed apply left is removed by the next
+
+An apply that makes a worktree SHALL first remove each one that an apply left
+which was killed, and have git forget it. It SHALL leave the worktree of an apply
+that goes on, one in which a program that an apply started still runs, one whose
+lock it cannot read, and any other of the repository's.
+
+#### Scenario: A kill
+
+- **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
+- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+
+#### Scenario: Two at once
+
+- **WHEN** one apply's deploy runs, and another starts
+- **THEN** the first one's worktree stays until that apply is over
+
+#### Scenario: A deploy that outlives timber
+
+- **WHEN** timber alone is killed, the deploy that it started goes on, and `timber apply preview` runs
+- **THEN** that deploy's worktree stays, and the next apply after the deploy ends removes it
+
+#### Scenario: A lock that cannot be read
+
+- **WHEN** the lock of a worktree's folder is there and does not open
+- **THEN** the folder stays, and git forgets nothing of it
+
+### Requirement: No hook runs where timber has git write a tree
+
+Where timber has git make a worktree, or read the status of the tree that an
+adapter applies, git SHALL run no hook of the repository, neither one in the
+folder of its hooks nor one that its configuration names, and no monitor of its
+files, and SHALL see no `TIMBER_*` variable. For a tree that a bolt wrote, whose
+attributes pick the filters that git runs, it SHALL see nothing that proves who
+runs it (`timber-keeps-no-credential`).
+
+#### Scenario: A hook that writes a file
+
+- **WHEN** the repository has a `post-checkout` hook in its hooks' folder and another in its configuration, each of which writes a file, and `timber apply preview` puts out `bolt/x`
+- **THEN** the version goes out, and neither file is there
+
+#### Scenario: A filter
+
+- **WHEN** `AWS_PROFILE` is set, and git writes the tree of a bolt's version
+- **THEN** git, and so each filter that it runs, sees no `AWS_PROFILE`
+
+### Requirement: Apply sends no preview to a place that every channel shares
+
+Where the default branch's policy has an installation follow a pattern, and its
+settings fill to one place for two channels of it, or to one that the target's
+system does not take, apply SHALL be refused before a key is read or the target
+is asked what runs, naming the installation, the pattern, the place, and what
+gives each channel its own (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A Worker of one name
+
+- **WHEN** `preview` follows `alpha/*` through timber's `cloudflare_workers`, and is applied for `bolt/x`
+- **THEN** it is refused naming `preview`, `alpha/*` and the Worker that the Wrangler configuration names, and no program is run
+
+#### Scenario: The channel in the name
+
+- **WHEN** `preview` follows `alpha/*` through the repository's own definition, with `name = "site-{{channel_slug}}"`, and is applied for `bolt/x`
+- **THEN** the version goes out, and the run is given `site-alpha-x`
+
+#### Scenario: Another installation
+
+- **WHEN** the policy also declares `live` on `beta`, and `live` is applied
+- **THEN** the preview's place stops nothing
+
+### Requirement: Apply sends no preview out over another open bolt's
+
+Where the channels that a pattern gives two open branches have one
+`{{channel_slug}}`, the preview of each SHALL be refused, before a key is read or
+the target is asked what runs, naming both channels, the other's branch and the
+slug (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two names of one hash
+
+- **WHEN** `bolt/reaDS-ITs-StoRe-Of-Every` published, `bolt/REAds-itS-StOrE-OF-Every` is open, and the first one's preview is applied
+- **THEN** it is refused naming both and `alpha-reads-its-store-of-every-d238c876`, and once the other is deleted it goes out
+
+### Requirement: Apply sends no preview out over another installation
+
+A preview, an installation that follows a pattern or a channel that a pattern
+makes, SHALL be refused, before a key is read or the target is asked what runs,
+where its target puts it at the place of another installation of the policy,
+whichever branch it goes by. The places SHALL be compared as the settings fill to
+them, never as a setting or a channel is written, and the refusal SHALL name both
+and the place (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: One channel by its name
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]`, `preview` follows it, and `live` follows `beta`, both through `cloudflare_workers` with one folder
+- **THEN** `timber apply preview` is refused by `main` and by `bolt/x`, naming `preview`, `live` and the Worker, and no program is run
+
+#### Scenario: Two stages that fill to one
+
+- **WHEN** `live` names `stage = "alpha-x"`, `preview` names `stage = "{{channel_slug}}"`, and it is applied for `bolt/x`
+- **THEN** it is refused naming `live` and the stage `alpha-x`, and for `bolt/y` it goes out
+
+#### Scenario: Another stack of one program
+
+- **WHEN** `live` and `preview` name one `stage`, `folder` and `program` through `alchemy`, and `preview` another `stack`, which no deploy reads
+- **THEN** it is refused naming `live`, the stage and the program
+
+#### Scenario: A place that the target cannot tell
+
+- **WHEN** both go out through a definition of the repository's
+- **THEN** nothing is refused for their places, since timber cannot judge its runs
+
+### Requirement: A preview's reports are read for its own channel
+
+What a branch's preview runs SHALL be read from the reports that name the
+branch's own channel, since one installation has a preview for each branch.
+
+#### Scenario: A newer report of another bolt
+
+- **WHEN** `alpha/x` was applied, then `alpha/y`, and `timber apply preview --branch bolt/x` runs with nothing new
+- **THEN** it answers the report made for `alpha/x`, and signs none
+
 ### Requirement: A branch's apply needs the default branch's newest landing
 
 An apply for another branch than the default one SHALL be unreadable where the

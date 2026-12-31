@@ -55,13 +55,17 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{answer_json, default_decides, reading, History, ReadInstallation, Targets};
+use timber_core::{
+    answer_json, default_decides, reading, History, ReadFor, ReadInstallation, Targets,
+};
 use timber_seams::{
-    Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
-    Source, TargetProfile, Tools, Why, WorkflowPolicy,
+    Branch, ChannelId, ChannelPattern, ComponentName, DeclaredInstallation, InstallationName,
+    Required, RequiredClaim, Seam, SeamError, SeamResult, Source, TargetProfile, Tools, Why,
+    WorkflowPolicy,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
+use crate::profiles::target::adapter::table::with_the_channel;
 use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{not_given, Broken, Parts, Requires};
@@ -93,16 +97,55 @@ pub struct CheckedInstallation {
     pub component: Option<ComponentName>,
     pub installation: InstallationName,
     pub adapter: Option<TargetProfile>,
+    /// Each of its settings that names the channel, filled for a bolt that
+    /// stands, for a person to read: none of an installation that follows no
+    /// pattern, and none where no bolt stands.
+    #[serde(skip)]
+    pub filled: Vec<String>,
 }
 
 impl CheckedInstallation {
-    fn of(read: ReadInstallation<'_>) -> CheckedInstallation {
+    fn of(
+        read: ReadInstallation<'_>,
+        patterns: &[ChannelPattern],
+        branches: &[Branch],
+    ) -> CheckedInstallation {
         CheckedInstallation {
+            filled: filled(&read.declared, patterns, branches),
             component: read.declared.channel.component,
             installation: read.declared.name,
             adapter: read.declared.target.map(|table| table.profile),
         }
     }
+}
+
+/// Each setting of `declared` that names the channel, as an apply fills it for
+/// the first of `branches` that the pattern it follows gives a channel.
+fn filled(
+    declared: &DeclaredInstallation,
+    patterns: &[ChannelPattern],
+    branches: &[Branch],
+) -> Vec<String> {
+    let follows = patterns.iter().find(|p| p.followed() == declared.channel);
+    let stands = follows.and_then(|pattern| {
+        let own = |branch: &Branch| Some((branch.clone(), pattern.own_of(branch).ok()??));
+        branches.iter().find_map(own)
+    });
+    let settings = declared
+        .target
+        .as_ref()
+        .and_then(|t| t.settings.as_object());
+    let (Some((branch, channel)), Some(settings)) = (stands, settings) else {
+        return Vec::new();
+    };
+    settings
+        .iter()
+        .filter_map(|(key, value)| {
+            let written = value.as_str()?;
+            let filled = with_the_channel(written, &channel.name);
+            (filled != written).then(|| format!("{key} is {filled} for {branch}"))
+        })
+        .collect()
 }
 
 /// One refusal of the check: a part of `file` that is not an answer, the
@@ -249,12 +292,16 @@ fn check(at: &Path, strict: bool) -> Checked {
         .into_iter()
         .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
-        match reading(policy.stated.clone(), targets, None, &WORDS) {
+        // Patterns that cannot be read are refused below.
+        let patterns = policy.patterns.as_deref().unwrap_or_default();
+        let of = ReadFor::Check(patterns);
+        match reading(policy.stated.clone(), targets, of, &WORDS) {
             Ok(read) => {
+                let branches = History::branches_of(&root);
                 installations = read
                     .installations
                     .into_iter()
-                    .map(CheckedInstallation::of)
+                    .map(|read| CheckedInstallation::of(read, patterns, &branches))
                     .collect();
             }
             Err(nots) => nots
@@ -321,7 +368,12 @@ fn rules(
         Err(SeamError::Absent(_)) => Some(&[]),
         Err(_) => None,
     });
+    let channels: Vec<ChannelId> = policy
+        .iter()
+        .flat_map(|policy| policy.channels.iter().map(|(channel, _)| channel.clone()))
+        .collect();
     refused.broken(release::broken(Parts {
+        channels: &channels,
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
         kept: policy.and_then(|p| p.kept.clone().ok()),
@@ -435,7 +487,7 @@ fn words(file: &str, not: &SeamError) -> String {
 }
 
 /// Each refusal, the file and why; or, of a checkout with none, each
-/// installation with its adapter.
+/// installation with its adapter and what its settings fill to.
 fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
     match checked {
         Err(refused) => {
@@ -458,6 +510,9 @@ fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
                 match &checked.adapter {
                     Some(adapter) => writeln!(out, "  {named}: {adapter}")?,
                     None => writeln!(out, "  {named}: no target, and nothing applies it")?,
+                }
+                for filled in &checked.filled {
+                    writeln!(out, "    {filled}")?;
                 }
             }
         }
@@ -914,6 +969,176 @@ jobs:
         assert_eq!(code, render::UNREADABLE, "{printed}");
         assert!(printed.contains("[acceptance]"), "{printed}");
         assert!(printed.contains("laptop"), "{printed}");
+    }
+
+    // Requirement: timber check prints what a preview's settings fill to
+
+    #[test]
+    fn each_setting_that_names_the_channel_is_shown_filled_for_a_bolt_that_stands() {
+        let policy = "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+                      [channels.web.\"alpha-x\"]\npolicy = \"manual\"\n\n";
+        let (code, printed) = Scratch::of(policy).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("[channels.web.alpha-x]"), "{printed}");
+
+        let s = preview(
+            "alpha/*",
+            "alchemy = { stage = \"p-{{channel_slug}}\", stack = \"web\" }",
+        );
+        let shown = |s: &Scratch| {
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            let filled = printed.lines().filter(|line| line.contains(" for "));
+            filled.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&s), [""; 0], "no bolt stands");
+        let repo = git2::Repository::open(s.dir.path()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        for branch in ["docs", "bolt/reads/the-store", "bolt/z"] {
+            repo.branch(branch, &head, false).unwrap();
+        }
+        assert_eq!(
+            shown(&s),
+            ["    stage is p-alpha-reads-the-store-e068a938 for bolt/reads/the-store"]
+        );
+        let (_, document) = check_in(&s.at(), &["check", "--json"]);
+        assert!(!document.contains("bolt/reads"), "{document}");
+    }
+
+    // Requirement: timber check refuses a gate on a channel pattern
+
+    /// No channel is in force by the pattern, so nothing else of the check asks
+    /// its table's policy.
+    #[test]
+    fn a_gate_on_a_pattern_is_refused_before_it_lands() {
+        let of = |line: &str| {
+            Scratch::of(&format!(
+                "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n{line}\n"
+            ))
+            .check()
+        };
+        for (line, named) in [
+            ("require = [{ kind = \"provenance\" }]", "require"),
+            ("policy = \"manual\"", "policy"),
+            ("promotes_from = \"beta\"", "promotes_from"),
+            ("approvers = [\"@leads\"]", "approvers"),
+            ("prereleases = false", "prereleases = false"),
+        ] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::UNREADABLE, "{line}: {printed}");
+            let named = format!("[channels.web.\"alpha/*\"] names {named}");
+            assert!(printed.contains(&named), "{printed}");
+        }
+        for line in ["prereleases = true", "policy = \"auto\"", ""] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::OK, "{line}: {printed}");
+        }
+    }
+
+    // Requirement: timber check refuses a preview at a place that is not its own
+
+    /// `web`'s `preview`, which follows `follows` with the target `target`,
+    /// where each bolt moves a channel of its own.
+    fn preview(follows: &str, target: &str) -> Scratch {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{target}\n"
+        ))
+    }
+
+    #[test]
+    fn a_preview_of_each_bolt_at_one_place_is_refused_before_it_lands() {
+        const SITE: &str = "cloudflare_workers = { folder = \"site\" }";
+        let (code, printed) = preview("alpha/*", SITE).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        for named in [
+            "web/preview follows alpha/*",
+            "the Worker that the Wrangler configuration in site names",
+            "an adapter whose setting for the place holds {{channel_slug}}",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let (code, printed) = preview("beta", SITE).check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        let (code, printed) = preview("alpha/*", "alchemy = { stage = \"preview\" }").check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in [
+            "the stage preview of the stack web",
+            "write {{channel_slug}} in its stage",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        // Alchemy takes no `/` in a stage, so the true name is no way on.
+        let slashed = "alchemy = { stage = \"preview-{{channel}}\" }";
+        let (code, printed) = preview("alpha/*", slashed).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in ["preview-alpha/x", "write {{channel_slug}} in its stage"] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let apart = "alchemy = { stage = \"preview-{{channel_slug}}\" }";
+        let (code, printed) = preview("alpha/*", apart).check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    /// `web`'s `live` follows `beta` with the target `live`, and `preview`
+    /// follows `follows`, one channel among them, with the target `previews`.
+    fn beside_live(live: &str, follows: &str, previews: &str) -> (i32, String) {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [channels.web.\"alpha/x\"]\nprereleases = true\n\n\
+             [installations.web.live]\nchannel = \"beta\"\ntarget.{live}\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{previews}\n"
+        ))
+        .check()
+    }
+
+    /// The places are compared, never the way that a setting or a channel is
+    /// written.
+    #[test]
+    fn a_preview_where_another_installation_is_is_refused_however_it_is_written() {
+        let site = "cloudflare_workers = { folder = \"site\" }";
+        let same_site = "cloudflare_workers = { folder = \"./site/\" }";
+        let stage = |name: &str| format!("alchemy = {{ stage = \"{name}\" }}");
+        let of_stack = |stage: &str, stack: &str, folder: &str| {
+            format!(
+                "alchemy = {{ stage = \"{stage}\", stack = \"{stack}\", folder = \"{folder}\" }}"
+            )
+        };
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", same_site.to_string()),
+            (stage("next"), "alpha/x", stage("next")),
+            (stage("alpha-x"), "alpha/x", stage("{{channel_slug}}")),
+            (stage("alpha-x"), "alpha/*", stage("{{channel_slug}}")),
+            // The deploy never reads `stack`, so another one is no other place.
+            (stage("next"), "alpha/x", of_stack("next", "other", ".")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "./")),
+            // Two programs can name one stack.
+            (stage("next"), "alpha/x", of_stack("next", "web", "infra")),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::REFUSED, "{live} and {previews}: {printed}");
+            let of = format!("web/preview follows {follows}");
+            for named in [
+                of.as_str(),
+                "where web/live is, which follows beta",
+                "a preview never goes out over another installation",
+            ] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+        }
+        let other = "cloudflare_workers = { folder = \"previews\" }";
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", other.to_string()),
+            (stage("live"), "alpha/*", stage("p-{{channel_slug}}")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "infra")),
+            // `beta` is no preview, so what it shares is its author's to say.
+            (site.to_string(), "beta", site.to_string()),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::OK, "{live} and {previews}: {printed}");
+        }
     }
 
     // Requirement: timber check passes no policy that would be refused in

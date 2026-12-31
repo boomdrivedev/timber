@@ -1354,7 +1354,7 @@ fn installation(
         None => Err(unlisted(heads, channel)),
         Some(Err(not)) => Err(not.clone()),
         Some(Ok(Channel::Empty { .. })) => Err(empty(declared)),
-        Some(Ok(Channel::At { .. })) => runs(seams, reporters, declared),
+        Some(Ok(Channel::At { .. })) => runs(seams, &heads.governed, reporters, declared),
     };
     let moves_on = moves_on(heads, declared, listed.map(|listed| &listed.declared));
     let state = state(declared, &should, &runs, moves_on.as_ref());
@@ -1487,15 +1487,17 @@ fn empty(declared: &DeclaredInstallation) -> SeamError {
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
+    governed: &Governed,
     reporters: &SeamResult<Vec<NamedSigner>>,
     declared: &DeclaredInstallation,
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
-    let (reports, read) = kept_reports(
+    let (mut reports, read) = kept_reports(
         &Chained(seams.drive_store.as_ref()),
         &declared.name,
         &declared.channel.component_name(),
     )?;
+    governed.of_its_place(&mut reports, &declared.channel.name);
     // No target answers a roster, so the installation is no machine's
     // instance (126).
     let counted = newest_of(seams, reporters, &reports, None)?;

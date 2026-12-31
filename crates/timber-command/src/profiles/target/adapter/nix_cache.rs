@@ -22,11 +22,21 @@
 //! beside `attic` is refused (timber-meets-each-system-through-an-adapter,
 //! timber-keeps-no-credential).
 
+use timber_seams::{Installation, TargetPlace};
+
+use super::table::Table;
+
 /// The adapter's name.
 pub const NAME: &str = "nix_cache";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("nix_cache.toml");
+
+/// None: a cache holds each path by its hash, so no version overwrites
+/// another's.
+pub fn place(_: &Installation, _: &Table) -> Option<TargetPlace> {
+    None
+}
 
 #[cfg(test)]
 mod tests {

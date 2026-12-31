@@ -23,6 +23,7 @@ use crate::credentials::file::stand_in::given as handing;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
 use crate::profiles::target::one_store;
+use crate::profiles::tree::stand_in as tree;
 
 const CHECKOUT: &str = "/work/checkout";
 const COMPONENT: &str = "web";
@@ -208,7 +209,9 @@ pub(super) fn locked(folder: &str) -> tempfile::TempDir {
 /// changed as `status` says.
 pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
     StandIn::new("git", move |call| {
-        let args = call.args_text();
+        let Some(args) = tree::asked(call) else {
+            return Ok(Ran::exited(1, "", ""));
+        };
         let printed = match args.get(2).map(String::as_str) {
             Some("rev-parse") => format!("{head}\n"),
             Some("status") => status.to_string(),
@@ -392,7 +395,7 @@ mod applies {
             "{said}"
         );
         assert!(tool.calls().is_empty(), "a program was run");
-        let asked: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+        let asked: Vec<Vec<String>> = git.calls().iter().filter_map(tree::asked).collect();
         assert_eq!(
             asked,
             [
@@ -894,7 +897,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         definition: &definition,
         table: &table,
         installation: &installation,
-        checkout: Path::new(CHECKOUT),
+        checkout: Path::new(CHECKOUT).to_path_buf(),
         repository: &repository(),
         given: &given,
         source: &source,
@@ -1489,6 +1492,167 @@ fn proof_not_read_or_not_there_runs_no_program() {
     assert!(tool.calls().is_empty() && git.calls().is_empty());
 }
 
+// Requirement: No run of timber's own adapters sees what proves the job
+
+/// The variables by which a job, or the computer, proves who it is or opens the
+/// place of its keys.
+const PROOFS: [&str; 26] = [
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ACTIONS_RUNTIME_TOKEN",
+    "INPUT_CREDENTIALS",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
+    "SIGSTORE_ID_TOKEN",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "AZURE_CLIENT_SECRET",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "BWS_ACCESS_TOKEN",
+    "VAULT_TOKEN",
+    "BAO_TOKEN",
+    "TIMBER_SIGN_IN_TOKEN",
+    AGENT,
+];
+
+/// The host's SSH agent, which Nix asks for a private input of a flake.
+const AGENT: &str = "SSH_AUTH_SOCK";
+
+/// The names among [`PROOFS`] that a run of each of timber's own definitions, its
+/// installer among them, finds in its variables, where the host sets every one and
+/// the core hands the runs `given`.
+fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
+    const HOSTS: &str = "the host's";
+    let host: Vec<(&str, &str)> = PROOFS.iter().map(|name| (*name, HOSTS)).collect();
+    let mut seen = Vec::new();
+    for definition in crate::profiles::target::shipped().unwrap() {
+        let settings = match definition.name.as_str() {
+            "alchemy" => json!({ "stage": "preview" }),
+            "cloudflare_workers" => json!({}),
+            "github_release" => json!({ "credential": "RELEASES" }),
+            "nix_cache" => json!({ "build": "packages", "list": "list" }),
+            // It deploys nothing: `timber init` runs it, on a person's computer.
+            "onepassword" => continue,
+            other => panic!("{other} is not held to it"),
+        };
+        let (tool, bun) = (StandIn::quiet("tool"), StandIn::quiet("bun"));
+        let source = Source::new(Seam::Target, definition.name.as_str());
+        let installation = installation(settings);
+        let table = Table::read(&definition, &installation, &source).unwrap();
+        let checkout = locked(".");
+        let runs = Runs {
+            definition: &definition,
+            table: &table,
+            installation: &installation,
+            checkout: checkout.path().to_path_buf(),
+            repository: &Err(SeamError::absent(&source, "a remote")),
+            given,
+            source: &source,
+        };
+        crate::profiles::run::under_env(&host, || {
+            let operation = runs.begin().unwrap();
+            operation.install().unwrap();
+            operation.run(&[vec!["tool".to_string()]], None).unwrap();
+        });
+        let calls = [bun.calls(), tool.calls()].concat();
+        let expected = 1 + usize::from(definition.packages.is_some());
+        assert_eq!(calls.len(), expected, "{}", definition.name);
+        for name in PROOFS {
+            let sees = |call: &crate::profiles::run::Call| {
+                assert!(call.var("PATH").is_some(), "{}", definition.name);
+                call.var(name) == Some(OsStr::new(HOSTS))
+            };
+            let by: Vec<bool> = calls.iter().map(sees).collect();
+            if by.contains(&true) {
+                assert!(!by.contains(&false), "{} and {name}", definition.name);
+                seen.push((definition.name.clone(), name));
+            }
+        }
+    }
+    seen
+}
+
+/// The default branch's own version sees what the host holds, as a deploy to AWS
+/// by a role's variables needs and as an installer's private registry does, but
+/// what is of the adapter's own system.
+#[test]
+fn the_default_branchs_own_version_sees_what_the_host_holds() {
+    let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
+    for definition in [
+        "alchemy",
+        "cloudflare_workers",
+        "github_release",
+        "nix_cache",
+    ] {
+        let of_it = seen.iter().filter(|(name, _)| name == definition);
+        let of_it: Vec<&str> = of_it.map(|(_, name)| *name).collect();
+        let is_its_own = |name: &&str| {
+            *name == "TIMBER_SIGN_IN_TOKEN"
+                || definition == "github_release"
+                    && (name.starts_with("GH_") || name.starts_with("GITHUB_"))
+        };
+        let hosts: Vec<&str> = PROOFS
+            .into_iter()
+            .filter(|name| !is_its_own(name))
+            .collect();
+        assert_eq!(of_it, hosts, "{definition}");
+    }
+}
+
+/// A bolt wrote the program that its version's runs start, so none of them finds
+/// what proves who runs it, nor a credential that the policy names for another
+/// installation. `nix_cache` alone keeps the agent, by which Nix fetches a private
+/// input.
+#[test]
+fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
+    let given = handing(&[("RELEASES", "the installation's")]);
+    let given = given.for_a_bolts_version(BTreeSet::new());
+    let kept = ("nix_cache".to_string(), "SSH_AUTH_SOCK");
+    assert_eq!(proofs_seen(&given), [kept]);
+}
+
+/// The same of a definition of the repository's own, which names no variable to
+/// drop, and by the name of the credential.
+#[test]
+fn a_credential_of_another_installation_is_withheld_from_a_bolts_version_alone() {
+    let tool = StandIn::quiet("tool");
+    let definition = definition(READS);
+    let installation = installation(json!({ "state": "a" }));
+    let source = Source::new(Seam::Target, NAME);
+    let table = Table::read(&definition, &installation, &source).unwrap();
+    let others = CredentialName::of("FLAKE_RELEASES").unwrap();
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::from([others]));
+    for (given, seen) in [(Given::none(), Some(OsStr::new("others"))), (bolts, None)] {
+        let runs = Runs {
+            definition: &definition,
+            table: &table,
+            installation: &installation,
+            checkout: CHECKOUT.into(),
+            repository: &repository(),
+            given: &given,
+            source: &source,
+        };
+        let host = [("FLAKE_RELEASES", "others"), ("GITHUB_TOKEN", "others")];
+        crate::profiles::run::under_env(&host, || {
+            runs.begin().unwrap().run(&definition.apply, None).unwrap();
+        });
+        let call = tool.calls().pop().unwrap();
+        for (name, _) in host {
+            assert_eq!(call.var(name), seen, "{name}");
+        }
+    }
+}
+
 // Requirement: timber's own definitions make a place, a key and a sign-in
 
 #[test]
@@ -1501,4 +1665,15 @@ fn a_place_is_no_target() {
     for words in ["production", "it names coffer", "deploys nothing"] {
         assert!(said.contains(words), "{words}: {said}");
     }
+}
+
+// Requirement: Each open branch's preview goes out from its own revision
+
+#[test]
+fn a_checkout_in_place_of_the_bound_one_is_let_go_again() {
+    let checkout = super::Checkout::of(Path::new("/work/checkout"));
+    checkout.run_in(Some(Path::new("/work/at-x")));
+    assert_eq!(checkout.now(), Path::new("/work/at-x"));
+    checkout.run_in(None);
+    assert_eq!(checkout.now(), Path::new("/work/checkout"));
 }

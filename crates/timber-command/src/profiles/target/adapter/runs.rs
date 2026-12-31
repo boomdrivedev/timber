@@ -19,7 +19,9 @@
 //!
 //! Each run sees the host's variables less those `drop` names, less
 //! those named as a credential of the installation, which a job's own
-//! variables may hold, and less every `TIMBER_*` of the host's, then `env`, then the credentials, then,
+//! variables may hold, less every `TIMBER_*` of the host's, and, for a
+//! version that a bolt wrote, less what proves who runs it and each credential
+//! that the policy names ([`withheld`]); then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
 //! (a-reconciler-verifies-before-every-apply), and `TIMBER_PROOF`, the file
@@ -47,9 +49,12 @@ use timber_seams::{
     Source, Verified,
 };
 
-use super::definition::{filled, pieces, Definition, Handed, Piece, Run, ASKING};
+use super::definition::{
+    filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
+};
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
+use super::withheld;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
@@ -73,7 +78,7 @@ pub struct Runs<'a> {
     pub definition: &'a Definition,
     pub table: &'a Table,
     pub installation: &'a Installation,
-    pub checkout: &'a Path,
+    pub checkout: PathBuf,
     pub repository: &'a SeamResult<RepositoryName>,
     pub given: &'a Given,
     pub source: &'a Source,
@@ -241,6 +246,12 @@ impl Operation<'_> {
             installation.channel.component_name().to_string(),
         );
         values.insert("installation".into(), installation.name.to_string());
+        values
+            .entry(CHANNEL.into())
+            .or_insert_with(|| installation.channel.name.to_string());
+        values
+            .entry(CHANNEL_SLUG.into())
+            .or_insert_with(|| installation.channel.name.slug());
         values.insert(
             "scratch".into(),
             self.scratch().to_string_lossy().into_owned(),
@@ -273,7 +284,7 @@ impl Operation<'_> {
     pub(super) fn folder(&self, values: &BTreeMap<String, String>) -> SeamResult<PathBuf> {
         let runs = self.runs;
         let Some(folder) = &runs.definition.folder else {
-            return Ok(runs.checkout.to_path_buf());
+            return Ok(runs.checkout.clone());
         };
         let folder = filled(folder, values).expect("a folder names nothing of the version");
         let refused = |said: String| {
@@ -305,7 +316,8 @@ impl Operation<'_> {
     }
 
     /// The variables of the host's a run does not see, each credential's
-    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, and, for an
+    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
+    /// installation's channel in `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`, and, for an
     /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
         &self,
@@ -315,6 +327,7 @@ impl Operation<'_> {
         let definition = self.runs.definition;
         let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
         drop.push(DROPPED);
+        drop.extend(withheld(definition, self.runs.given));
         drop.extend(
             self.runs
                 .table
@@ -332,6 +345,10 @@ impl Operation<'_> {
         for (variable, held) in &self.credentials {
             set.push((variable.clone(), held.as_os_str().to_os_string()));
         }
+        let channel = &self.runs.installation.channel.name;
+        set.push((format!("{TIMBER}CHANNEL"), channel.as_str().into()));
+        let slug = format!("{TIMBER}{}", CHANNEL_SLUG.to_ascii_uppercase());
+        set.push((slug, channel.slug().into()));
         if let Some(applying) = applying {
             for (variable, placeholder) in [
                 ("INDEX", "index"),
@@ -532,13 +549,22 @@ mod tests {
         given: &Given,
         f: impl FnOnce(&Runs<'_>) -> T,
     ) -> T {
-        let installation = production(settings);
-        let table = Table::read(definition, &installation, &source()).unwrap();
+        operating_on(definition, &production(settings), given, f)
+    }
+
+    /// [`operating`], for `installation`.
+    fn operating_on<T>(
+        definition: &Definition,
+        installation: &Installation,
+        given: &Given,
+        f: impl FnOnce(&Runs<'_>) -> T,
+    ) -> T {
+        let table = Table::read(definition, installation, &source()).unwrap();
         let runs = Runs {
             definition,
             table: &table,
-            installation: &installation,
-            checkout: Path::new("/work/checkout"),
+            installation,
+            checkout: "/work/checkout".into(),
             repository: &Ok(RepositoryName {
                 owner: "acme".into(),
                 name: "web".into(),
@@ -659,6 +685,64 @@ mod tests {
             call.var("CLOUDFLARE_ACCOUNT_ID"),
             Some(OsStr::new("the host's account"))
         );
+    }
+
+    // Requirement: Placeholders name the settings and what timber gives
+
+    /// The channel stands in a run, in a setting of the installation's table and
+    /// in each run's `TIMBER_CHANNEL`, so a preview's address can hold it.
+    #[test]
+    fn a_run_is_named_the_channel_that_the_installation_follows() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"{{channel}}\", \"{{address}}\"]]\n[settings]\naddress = {}\n",
+        );
+        let settings = json!({ "address": "previews/{{channel}}" });
+        operating(&definition, settings, &Given::none(), |runs| {
+            let operation = runs.begin().unwrap();
+            operation.run(&definition.apply, None).unwrap();
+        });
+        let call = tool.calls().remove(0);
+        assert_eq!(call.args_text(), ["stable", "previews/stable"]);
+        assert_eq!(call.var("TIMBER_CHANNEL"), Some(OsStr::new("stable")));
+    }
+
+    /// A tool that takes no `/` in a name is given the channel's other form, in a
+    /// run, in a setting and in each run's `TIMBER_CHANNEL_SLUG`.
+    #[test]
+    fn a_run_is_named_the_channel_in_a_form_that_holds_no_slash() {
+        let tool = StandIn::quiet("tool");
+        let definition = read(
+            "apply = [[\"tool\", \"{{channel_slug}}\", \"{{stage}}\"]]\n[settings]\nstage = {}\n",
+        );
+        for (channel, slug) in [
+            ("beta", "beta"),
+            ("alpha/reads-its-store", "alpha-reads-its-store"),
+        ] {
+            let mut followed = production(json!({ "stage": "site-{{channel_slug}}" }));
+            followed.channel.name = timber_seams::ChannelName::new(channel);
+            operating_on(&definition, &followed, &Given::none(), |runs| {
+                let operation = runs.begin().unwrap();
+                operation.run(&definition.apply, None).unwrap();
+            });
+            let call = tool.calls().pop().unwrap();
+            assert_eq!(call.args_text(), [slug.to_string(), format!("site-{slug}")]);
+            assert_eq!(call.var("TIMBER_CHANNEL"), Some(OsStr::new(channel)));
+            assert_eq!(call.var("TIMBER_CHANNEL_SLUG"), Some(OsStr::new(slug)));
+        }
+    }
+
+    /// A definition that has a setting named `channel` of its own keeps it.
+    #[test]
+    fn a_definitions_own_channel_setting_wins_over_the_placeholder() {
+        let tool = StandIn::quiet("tool");
+        let definition = read("apply = [[\"tool\", \"{{channel}}\"]]\n[settings]\nchannel = {}\n");
+        let settings = json!({ "channel": "releases" });
+        operating(&definition, settings, &Given::none(), |runs| {
+            let operation = runs.begin().unwrap();
+            operation.run(&definition.apply, None).unwrap();
+        });
+        assert_eq!(tool.calls().remove(0).args_text(), ["releases"]);
     }
 
     // Requirement: The definition says how its credentials are handed
@@ -826,7 +910,7 @@ mod tests {
             definition: &definition,
             table: &table,
             installation: &installation,
-            checkout: checkout.path(),
+            checkout: checkout.path().to_path_buf(),
             repository: &Ok(RepositoryName {
                 owner: "acme".into(),
                 name: "web".into(),

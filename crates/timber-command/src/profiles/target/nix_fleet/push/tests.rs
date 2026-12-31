@@ -85,7 +85,9 @@ fn marker_of(installation: &Installation) -> MarkerPath {
 fn git(checkout: &Path) -> StandIn {
     let checkout = checkout.to_path_buf();
     StandIn::new("git", move |call| {
-        let args = call.args_text();
+        let Some(args) = crate::profiles::tree::stand_in::asked(call) else {
+            return Ok(Ran::exited(1, "", ""));
+        };
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         let ["-C", dir, rest @ ..] = words.as_slice() else {
             panic!("git was run in no checkout: {words:?}");
@@ -463,7 +465,7 @@ fn a_converged_update_runs_once_from_the_revisions_worktree_and_reuses_it() {
     let added = |calls: Vec<Call>| -> Vec<Vec<String>> {
         calls
             .iter()
-            .map(Call::args_text)
+            .filter_map(crate::profiles::tree::stand_in::asked)
             .filter(|args| args[2] == "worktree")
             .collect()
     };

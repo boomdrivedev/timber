@@ -723,7 +723,7 @@ mod tests {
                 definition: &self.definition,
                 table: &table,
                 installation: &installation,
-                checkout: &checkout,
+                checkout: checkout.clone(),
                 repository: &read,
                 given: &given,
                 source: &source,

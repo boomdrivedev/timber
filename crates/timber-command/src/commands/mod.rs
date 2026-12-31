@@ -26,6 +26,7 @@ pub mod signed_file;
 pub mod status;
 pub mod sync;
 pub mod verify;
+mod worktree;
 
 #[cfg(test)]
 mod command_line;

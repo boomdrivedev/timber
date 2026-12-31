@@ -54,17 +54,71 @@ use tempfile::TempDir;
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
     InstallationName, OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
-    Store, Target, TargetProfile, Verified, Why,
+    Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
+use crate::profiles::tree::git_with_no_hook;
 use crate::profiles::workflow::github;
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
 use runs::{Applying, Runs};
 use table::{Named, Table};
+
+/// The variables, each as a definition's `drop` names it, by which a job or the
+/// computer proves who it is or opens the place of its keys. No run of an adapter
+/// sees them where the version is a bolt's, whose program it is ([`withheld`]).
+pub(crate) const PROVES: [&str; 28] = [
+    "ACTIONS_*",
+    "INPUT_*",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
+    "SIGSTORE_ID_TOKEN",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_CONTAINER_*",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_ROLE_ARN",
+    "AZURE_*",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "OP_SESSION_*",
+    "OP_CONNECT_*",
+    "BWS_ACCESS_TOKEN",
+    "VAULT_TOKEN",
+    "BAO_TOKEN",
+    AGENT,
+];
+
+/// The computer's SSH agent.
+const AGENT: &str = "SSH_AUTH_SOCK";
+
+/// The variables of the host's that no run of `definition`, its installer among
+/// them, sees beside those that it drops, each as a `drop` names it: what proves who
+/// runs it, and each credential that the policy names. None where `given` is
+/// for the default branch's own version. `nix_cache` keeps the agent, by which Nix
+/// fetches a private input of the flake.
+pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
+    let Some(names) = given.withheld() else {
+        return Vec::new();
+    };
+    let keeps = |name: &&str| definition.name == nix_cache::NAME && *name == AGENT;
+    let proves = PROVES.into_iter().filter(|name| !keeps(name));
+    proves
+        .chain(names.iter().map(CredentialName::as_str))
+        .collect()
+}
 
 /// What an adapter calls the version's files, as an answer names one.
 const WORDS: Words = Words {
@@ -78,6 +132,36 @@ const NOTES: Words = Words {
     carries: "notes",
 };
 
+/// The place where a definition of timber's own puts the installation, whose
+/// table it is handed read; none where no version overwrites another's
+/// ([`Target::place`]).
+pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
+
+/// The checkout that runs are made in: the one bound, or another in its place for
+/// as long as an act says ([`Target::run_in`]).
+struct Checkout {
+    bound: PathBuf,
+    instead: RefCell<Option<PathBuf>>,
+}
+
+impl Checkout {
+    fn of(bound: &Path) -> Checkout {
+        Checkout {
+            bound: bound.to_path_buf(),
+            instead: RefCell::default(),
+        }
+    }
+
+    fn now(&self) -> PathBuf {
+        let instead = self.instead.borrow().clone();
+        instead.unwrap_or_else(|| self.bound.clone())
+    }
+
+    fn run_in(&self, checkout: Option<&Path>) {
+        *self.instead.borrow_mut() = checkout.map(Path::to_path_buf);
+    }
+}
+
 /// The target over a definition: the definition, the checkout every run
 /// runs in and its repository as the binding read it from its remote,
 /// what it reads a version through, its own: the opener of the store each
@@ -90,7 +174,7 @@ const NOTES: Words = Words {
 pub struct Adapter {
     definition: Definition,
     code: Option<Box<dyn Code>>,
-    checkout: PathBuf,
+    checkout: Checkout,
     repository: SeamResult<RepositoryName>,
     reaching: Reaching,
     source: Source,
@@ -98,6 +182,9 @@ pub struct Adapter {
     /// Whether the definition is the repository's own, which reads its own
     /// settings, so its table is handed as written.
     repositorys: bool,
+    /// Where a definition of timber's own puts an installation; none for a
+    /// host's or a repository's, whose runs timber cannot judge.
+    place: Option<PlaceOf>,
     /// What the last apply of each installation did not do, by the version
     /// that it applied, which that version's report holds.
     undone: RefCell<BTreeMap<InstallationName, (Digest, String)>>,
@@ -115,11 +202,12 @@ impl Adapter {
             git: Tool::new("git", source.clone()),
             code: definition.code.as_deref().and_then(code::made),
             definition,
-            checkout: checkout.to_path_buf(),
+            checkout: Checkout::of(checkout),
             repository,
             reaching,
             source,
             repositorys: false,
+            place: None,
             undone: RefCell::default(),
         }
     }
@@ -130,6 +218,15 @@ impl Adapter {
     pub fn with_code(mut self, code: Box<dyn Code>) -> Adapter {
         self.code = Some(code);
         self
+    }
+
+    /// The adapter over a definition that timber ships, `place` telling where it
+    /// puts an installation.
+    pub fn shipped(self, place: PlaceOf) -> Adapter {
+        Adapter {
+            place: Some(place),
+            ..self
+        }
     }
 
     /// The definition this adapter runs.
@@ -173,7 +270,7 @@ impl Adapter {
             definition: &self.definition,
             table,
             installation,
-            checkout: &self.checkout,
+            checkout: self.checkout.now(),
             repository: &self.repository,
             given,
             source: &self.source,
@@ -281,7 +378,8 @@ impl Adapter {
 
     /// git run in the checkout, what it printed, trimmed.
     fn git(&self, args: &[&str]) -> SeamResult<String> {
-        let mut all = vec![OsStr::new("-C"), self.checkout.as_os_str()];
+        let checkout = self.checkout.now();
+        let mut all = vec![OsStr::new("-C"), checkout.as_os_str()];
         all.extend(args.iter().map(OsStr::new));
         let ran = self.git.output(None, &all, GIT_REPOSITORY_ENV, &[], &[0])?;
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
@@ -291,7 +389,8 @@ impl Adapter {
     /// to a tracked file: refused naming both revisions where its head is
     /// another, the checkout where a tracked file holds a change, and the
     /// index where it names no revision.
-    fn at_revision(&self, index: &IndexMeta, version: &Verified) -> SeamResult<()> {
+    /// git sees what the runs would see ([`withheld`]).
+    fn at_revision(&self, index: &IndexMeta, version: &Verified, given: &Given) -> SeamResult<()> {
         let name = &self.definition.name;
         let Some(revision) = index.revision() else {
             return Err(self.refused(format!(
@@ -306,16 +405,23 @@ impl Adapter {
             return Err(self.refused(format!(
                 "the checkout {} is at {head}, and version {} is of {revision}: the {name} \
                  adapter applies a version only in a checkout at its revision",
-                self.checkout.display(),
+                self.checkout.now().display(),
                 version.version()
             )));
         }
-        let changed = self.git(&["status", "--porcelain", "--untracked-files=no"])?;
-        if !changed.is_empty() {
+        // git writes the index of the version's tree as it reads its status.
+        let status = ["status", "--porcelain", "--untracked-files=no"];
+        let changed = git_with_no_hook(
+            &self.git,
+            &self.checkout.now(),
+            &status,
+            &withheld(&self.definition, given),
+        )?;
+        if !changed.stdout.trim_ascii().is_empty() {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
                  a version only from its revision as it landed",
-                self.checkout.display()
+                self.checkout.now().display()
             )));
         }
         Ok(())
@@ -382,6 +488,10 @@ impl Adapter {
 }
 
 impl Target for Adapter {
+    fn run_in(&self, checkout: Option<&Path>) {
+        self.checkout.run_in(checkout);
+    }
+
     /// The head the core handed, once the installation's table is read;
     /// no program is run.
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
@@ -442,6 +552,13 @@ impl Target for Adapter {
             .collect())
     }
 
+    /// As timber's own definition says, once the table is read; none for a
+    /// host's or a repository's, whose own runs say where a version goes.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        Ok(self.place.and_then(|place| place(installation, &table)))
+    }
+
     /// The index the definition's read finds, or its code answers.
     fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
         if let Some(code) = &self.code {
@@ -497,7 +614,7 @@ impl Target for Adapter {
         let store = self.reaching.stores.open(version.store())?;
         let index = file_artifact::index(store.as_ref(), version, &self.source)?;
         if self.definition.at_revision {
-            self.at_revision(&index, version)?;
+            self.at_revision(&index, version, given)?;
         }
         let files = self.folder("timber-files-", "files", version)?;
         file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;
@@ -625,7 +742,7 @@ pub type Binder = Box<dyn Fn() -> SeamResult<Reaching>>;
 /// a-published-version-stays-where-it-was-published).
 pub struct Made {
     reaching: Binder,
-    checkout: PathBuf,
+    checkout: Checkout,
     repository: SeamResult<RepositoryName>,
 }
 
@@ -633,13 +750,17 @@ impl Made {
     pub fn new(reaching: Binder, checkout: &Path, repository: SeamResult<RepositoryName>) -> Made {
         Made {
             reaching,
-            checkout: checkout.to_path_buf(),
+            checkout: Checkout::of(checkout),
             repository,
         }
     }
 }
 
 impl Adapters for Made {
+    fn run_in(&self, checkout: Option<&Path>) {
+        self.checkout.run_in(checkout);
+    }
+
     /// The adapter over `definition`, or unreadable naming
     /// `[adapters.<name>]` with the reader's words, before any store is
     /// opened or program run.
@@ -656,7 +777,7 @@ impl Adapters for Made {
             definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
         let adapter = Adapter::new(
             definition,
-            &self.checkout,
+            &self.checkout.now(),
             self.repository.clone(),
             (self.reaching)()?,
         );

@@ -40,8 +40,8 @@ use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
 use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
-    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After,
-    Governed, History, Landed, Refusing, VersionsOf,
+    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, policy_channels_at,
+    recorded, After, Governed, History, Landed, Refusing, VersionsOf,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
@@ -121,15 +121,19 @@ pub fn following(
     }
     let governed = Governed::of(seams, landed.branch())?;
     let takes_it = !is_prerelease(version) || !governed.is_the_default();
-    let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), landed)?
+    let channels = policy_channels_at(seams.policy.as_ref(), landed)?;
+    let mut left: Vec<DeclaredChannel> = governed
+        .moved_by_the_policy(channels)
         .into_iter()
-        .filter(|c| governed.governs(&c.channel))
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component
                 && (c.promotes_from.is_some() || c.prereleases || takes_it)
         })
         .collect();
+    for moved in &left {
+        governed.gate(seams.policy.as_ref(), &moved.channel)?;
+    }
     let mut ordered = Vec::with_capacity(left.len());
     while !left.is_empty() {
         let waits = |c: &DeclaredChannel| {
@@ -144,16 +148,21 @@ pub fn following(
 
 /// What a person is told beside a publish of `branch`, or a move on one: the
 /// channels that its policy moves on a publish, though the branch has no version,
-/// and which branch decides. None for the default branch, for a bolt and for a
-/// branch with a channel of its own, and none where a read of it does not
-/// answer, since the act's own answer says that.
+/// and which branch decides. For a bolt, the channel of its own that its policy
+/// lacks. None for the default branch and for a
+/// branch with a channel of its own that its policy has, and none where a read
+/// of it does not answer, since the act's own answer says that.
 pub fn left_out(seams: &Seams, history: &History, branch: &Branch) -> Option<String> {
-    if branch.bolt().is_some() || seams.landing.default_branch().ok()? == *branch {
+    if seams.landing.default_branch().ok()? == *branch {
         return None;
     }
-    let advice = Governed::of(seams, branch).ok()?.advice()?;
+    let governed = Governed::of(seams, branch).ok()?;
     let landed = newest_known(seams, history, branch, &MOVE).ok()?.landed;
     let channels = channels_at(seams.policy.as_ref(), &landed).ok()?;
+    if let Some(lacks) = governed.lacks(&channels) {
+        return Some(lacks);
+    }
+    let advice = governed.advice()?;
     let moves = channels.iter().filter(|c| c.moves_on_publish());
     let mut names: Vec<&str> = moves.map(|c| c.channel.name.as_str()).collect();
     names.sort_unstable();

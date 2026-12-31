@@ -112,6 +112,43 @@ placeholder SHALL make the definition unreadable naming it.
 - **WHEN** a definition's apply names `["tool", "--version", "{{version}}"]`, and the version `1.2.0` is applied
 - **THEN** `tool` is given `--version` and `1.2.0`
 
+### Requirement: A run is named the installation's channel
+
+`{{channel}}` SHALL be the channel that the installation follows, a branch's own
+where it follows a pattern, in a run, `env` and `folder`, and in a string setting
+of the installation's table. Each run SHALL see it as `TIMBER_CHANNEL`. A
+definition's own setting named `channel` SHALL win over the placeholder
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: An address for each bolt
+
+- **WHEN** `preview` follows `alpha/*` with `path = "previews/{{channel}}"`, and is applied for `bolt/x`
+- **THEN** `{{path}}` fills to `previews/alpha/x`, and each run sees `TIMBER_CHANNEL=alpha/x`
+
+### Requirement: A run is named the channel in a form that holds no slash
+
+`{{channel_slug}}` and `TIMBER_CHANNEL_SLUG` SHALL be given where `{{channel}}`
+and `TIMBER_CHANNEL` are: the channel in small letters, digits and dashes, at
+most 40 characters, its first `/` a dash. Where anything else of the name is
+changed or cut, or the name ends as such a hash does, the slug SHALL end in a
+dash and the first 8 hex digits of the name's SHA-256
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A plain channel
+
+- **WHEN** an installation follows `beta`, or `preview` is applied for `bolt/reads-its-store`
+- **THEN** `{{channel_slug}}` fills to `beta`, or to `alpha-reads-its-store`
+
+#### Scenario: Two names that read alike
+
+- **WHEN** the channels are `alpha/a/b` and `alpha/a-b`
+- **THEN** the slugs are `alpha-a-b-f35feb49` and `alpha-a-b`
+
+#### Scenario: Names too long to keep
+
+- **WHEN** two channels of 60 characters differ in the last one alone
+- **THEN** each slug has at most 40 characters, and the two differ
+
 ### Requirement: An apply's placeholders name the verified version
 
 In an apply, `{{index}}` SHALL be the verified index's digest,
@@ -236,6 +273,35 @@ the values of their placeholders, and `TIMBER_PROOF` (118,
 
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
+
+### Requirement: A bolt's program sees nothing that proves who runs it
+
+A bolt wrote the program that its version's runs start. For such a version no run
+of an adapter, its installer among them, SHALL see a variable by which a CI job, a
+cloud's role, a key store or an SSH agent proves who runs it, nor one of the name
+of any credential of the policy's. `nix_cache` SHALL keep `SSH_AUTH_SOCK`, by which
+Nix fetches a private input (`timber-keeps-no-credential`).
+
+#### Scenario: Another installation's key
+
+- **WHEN** `flake` names `credentials = { TOKEN = "FLAKE_RELEASES" }`, that variable, `GITHUB_TOKEN` and `AWS_PROFILE` are set, and the preview of `bolt/x` is applied through the repository's own definition
+- **THEN** its runs see none of the three
+
+#### Scenario: What Nix needs
+
+- **WHEN** `nix_cache` applies a bolt's version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
+- **THEN** its run sees `SSH_AUTH_SOCK` and no `AWS_SESSION_TOKEN`
+
+### Requirement: The default branch's own version sees what the host holds
+
+For a version of the default branch, each run and the installer SHALL see the
+host's variables but those that the definition drops and the installation's own
+credentials, and nothing more SHALL be withheld.
+
+#### Scenario: A role's variables
+
+- **WHEN** a job sets `AWS_SESSION_TOKEN` and `GITHUB_TOKEN`, and `live` applies a version of `main` through `alchemy`
+- **THEN** the install, the deploy and the read see both
 
 ### Requirement: A run's folder is the checkout's
 
