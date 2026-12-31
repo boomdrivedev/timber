@@ -940,6 +940,18 @@ never a digest and never converged (119).
 - **WHEN** a version is applied to an installation whose target holds a marker, and report is asked
 - **THEN** it answers the digest applied and when it converged
 
+### Requirement: A target says that nothing is live only where it knows
+
+current and report SHALL answer absent where what the target reads through
+says that nothing was put there yet. Any other failure of the read, such as a
+credential not taken or no network, SHALL be unreadable, never absent
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: Nothing live yet
+
+- **WHEN** current is asked of an installation of the fake target that was never applied
+- **THEN** the answer is absent, and an apply goes on
+
 ### Requirement: A target reads its own settings alone
 
 The installation a target is handed SHALL carry the target's own settings

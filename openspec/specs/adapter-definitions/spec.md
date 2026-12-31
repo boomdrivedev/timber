@@ -673,6 +673,19 @@ the reason, and no program SHALL be run.
 - **WHEN** the checkout has no remote, and a definition's read names `{{repository}}`
 - **THEN** current answers unreadable with the reason, and no program is run
 
+### Requirement: No answer shows a script
+
+An answer that names a command run SHALL show `<script>` for each argument of
+more than one line. A failed read of a definition that timber ships SHALL name
+the installation, and give on one line what matters of its program's words: the
+line with its service's error code, else the first; and, unless the
+definition's own script says why, what to check.
+
+#### Scenario: A script that fails
+
+- **WHEN** the run `["bun", "-e", "<a script of many lines>"]` of an apply exits 1 saying `no such version`
+- **THEN** the answer names `bun -e <script>`, carries `no such version`, and holds no line of the script
+
 ### Requirement: An apply hands its runs the version's notes
 
 Before its first run, an apply of a definition that names `{{notes}}`

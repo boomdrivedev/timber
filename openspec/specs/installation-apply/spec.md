@@ -598,6 +598,23 @@ target's apply SHALL be the answer, in the target's words verbatim (59).
 - **WHEN** the head is applied to an installation whose target answers current and report unreadable, saying it holds no marker
 - **THEN** the apply is asked, and the answer names the version applied with current before and the report after as those unreadable answers, never as converged
 
+### Requirement: A first deploy says in one line that nothing is live yet
+
+Where the target's `current` answers absent, apply SHALL print `before:
+nothing is live yet` and go on. A target SHALL answer so only where what it
+reads through says that nothing is there; any other failure is unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A site's first deploy
+
+- **WHEN** `live` follows `beta` with `cloudflare_workers`, and Cloudflare answers that it holds no such Worker
+- **THEN** apply prints `  before: nothing is live yet`, deploys, and prints no other line of what ran before
+
+#### Scenario: A key that Cloudflare does not take
+
+- **WHEN** the read before the deploy fails with `Authentication error [code: 10000]`
+- **THEN** what ran before is an error of two lines, the second those words with what to check, and no line says that nothing is live
+
 ### Requirement: Apply moves no name and makes no store
 
 Apply SHALL move no name (rules core.6, core.16), and SHALL make no

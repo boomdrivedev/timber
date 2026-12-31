@@ -24,8 +24,9 @@
 //! one by Cloudflare's own `cf`, under a profile of timber's
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
-use timber_seams::{Installation, TargetPlace};
+use timber_seams::{Installation, SeamError, SeamResult, TargetPlace};
 
+use super::runs::Operation;
 use super::table::{names_the_channel, parts, Table};
 
 /// The adapter's name.
@@ -52,6 +53,18 @@ pub fn place(installation: &Installation, table: &Table) -> Option<TargetPlace> 
         holds_the_channel: false,
         not_taken: None,
     })
+}
+
+/// How wrangler ends the words of an error that Cloudflare answers for a Worker
+/// that the account does not hold. A key it does not take, an account that the
+/// key does not reach and a network that fails each have other words.
+const NO_WORKER: &str = "[code: 10007]";
+
+/// Whether wrangler failed saying that the account it deploys to holds no such
+/// Worker.
+pub fn nothing(_: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
+    matches!(read, Err(SeamError::Unreadable(u))
+        if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(NO_WORKER)))
 }
 
 #[cfg(test)]
@@ -352,6 +365,7 @@ mod tests {
             }),
             crate::profiles::target::one_store(store.clone()),
         )
+        .shipped(place, Some(nothing))
     }
 
     /// A program of `name` that exits 0 printing nothing.
@@ -379,7 +393,11 @@ mod tests {
                     Some(index) => {
                         Ran::exited(0, json!({ "index": index, "at": MARKED }).to_string(), "")
                     }
-                    None => Ran::exited(2, "", "the latest deployment has no message\n"),
+                    None => Ran::exited(
+                        2,
+                        "",
+                        "cloudflare_workers: the latest deployment has no message\n",
+                    ),
                 },
                 _ => Ran::exited(0, "", ""),
             })
@@ -549,6 +567,35 @@ mod tests {
         assert_eq!(first, ["install", "x"]);
     }
 
+    // Requirement: No answer shows a script
+
+    #[test]
+    fn a_script_that_fails_is_named_and_not_shown() {
+        let store = FakeStore::new();
+        let _bun = StandIn::new("bun", |call: &Call| {
+            Ok(match call.args_text()[0].as_str() {
+                "-e" => Ran::exited(2, "", "cloudflare_workers: another version\n"),
+                _ => Ran::exited(0, "", ""),
+            })
+        });
+        let _mkdir = quiet("mkdir");
+        let _tar = quiet("tar");
+        let _git = git_at("r2", "");
+        let checkout = locked("site");
+        let target = target(&store, checkout.path());
+        let version = publish(&store, Some("r2"), &[("site.tar.gz", "the site")], &[]);
+        match target.apply(&live(site_table()), &version, &given()) {
+            Err(SeamError::Unreadable(u)) => {
+                assert_eq!(u.what, format!("bun -e <script> {}", version.index()));
+                assert_eq!(
+                    u.said.as_deref(),
+                    Some("cloudflare_workers: another version")
+                );
+            }
+            other => panic!("the apply answered {other:?}"),
+        }
+    }
+
     #[test]
     fn a_checkout_at_another_revision_deploys_nothing() {
         let store = FakeStore::new();
@@ -652,6 +699,45 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_live_only_where_cloudflare_names_no_such_worker() {
+        let checkout = locked("site");
+        let target = target(&FakeStore::new(), checkout.path());
+        let current = |words: &'static str| {
+            let _bun = StandIn::new("bun", move |call: &Call| {
+                let install = call.args_text()[0] == "install";
+                Ok(Ran::exited(if install { 0 } else { 1 }, "", words))
+            });
+            target.current(&live(site_table()), &given())
+        };
+        let absent = current("This Worker does not exist on your account. [code: 10007]\n");
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
+        for (words, first) in [
+            (
+                "Authentication error [code: 10000]\n",
+                "Authentication error [code: 10000]",
+            ),
+            (
+                "Could not route to /accounts/x, perhaps your object identifier is invalid? \
+                 [code: 7003]\n",
+                "Could not route to /accounts/x",
+            ),
+            ("\u{1b}[31mfetch failed\u{1b}[0m\n", "fetch failed ("),
+            ("", "exit"),
+        ] {
+            match current(words) {
+                Err(SeamError::Unreadable(u)) => {
+                    let said = u.said.unwrap();
+                    assert!(said.contains(first), "{said}");
+                    assert!(said.contains("check the installation's key"), "{said}");
+                    assert_eq!(said.lines().count(), 1, "{said}");
+                    assert_eq!(u.what, "what installation live of site runs");
+                }
+                other => panic!("{words}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn a_site_with_no_mark_is_unread_in_the_reads_words() {
         let _bun = site();
         let checkout = locked("site");
@@ -663,7 +749,7 @@ mod tests {
             match answer {
                 Err(SeamError::Unreadable(u)) => assert_eq!(
                     u.said.as_deref(),
-                    Some("the latest deployment has no message")
+                    Some("cloudflare_workers: the latest deployment has no message")
                 ),
                 other => panic!("the read answered {other:?}"),
             }

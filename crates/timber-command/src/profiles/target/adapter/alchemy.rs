@@ -13,8 +13,9 @@
 //! handed by value in the variable the installation names
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
-use timber_seams::{Installation, TargetPlace};
+use timber_seams::{Installation, SeamError, SeamResult, TargetPlace};
 
+use super::runs::Operation;
 use super::table::{parts, Table};
 
 /// The adapter's name.
@@ -43,6 +44,23 @@ pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
     })
 }
 
+/// Whether Alchemy's state holds no such stage. A read of an output that no
+/// deploy recorded prints `null`, which a stage whose first deploy stopped
+/// half way answers too, so the state is then asked for the stage itself.
+pub fn nothing(operation: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
+    if !matches!(read, Ok(printed) if printed.trim_ascii() == b"null") {
+        return false;
+    }
+    let table = operation.runs.table;
+    let stage = format!("{}/{}", table.string("stack"), table.string("stage"));
+    let program = table.string("program");
+    let list = ["alchemy", "state", "list", &stage, "--config", program];
+    let listed = operation.run(&[list.map(String::from).to_vec()], None);
+    let missing = format!("{stage}: path does not exist");
+    matches!(listed, Err(SeamError::Unreadable(u))
+        if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(&missing)))
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
@@ -69,7 +87,7 @@ mod tests {
     use crate::profiles::target::shipped;
 
     const TOKEN: &str = "cf-token-1a2b3c";
-    const NEVER: &str = "Error: no state at control-plane/production/output\n";
+    const NEVER: &str = "control-plane/production: path does not exist\n";
 
     #[test]
     fn the_shipped_definition_reads() {
@@ -108,7 +126,8 @@ mod tests {
 
     /// A stage as a stand-in `alchemy` keeps it: a deploy keeps
     /// `TIMBER_INDEX` and `TIMBER_AT`, and `state read` prints the stack's
-    /// output holding them, or Alchemy's words for a stage never deployed.
+    /// output holding them, or `null` for a stage never deployed, which
+    /// `state list` does not know.
     fn alchemy() -> StandIn {
         let stage: Rc<RefCell<Option<(String, String)>>> = Rc::default();
         StandIn::new("alchemy", move |call: &Call| {
@@ -128,7 +147,8 @@ mod tests {
                         .to_string(),
                         "",
                     ),
-                    None => Ran::exited(1, "", NEVER),
+                    None if call.args_text()[1] == "list" => Ran::exited(1, "", NEVER),
+                    None => Ran::exited(0, "null\n", ""),
                 },
             })
         })
@@ -151,6 +171,63 @@ mod tests {
             }),
             crate::profiles::target::one_store(store.clone()),
         )
+        .shipped(place, Some(nothing))
+    }
+
+    // Scenario: A stage never deployed
+
+    #[test]
+    fn nothing_is_live_only_where_alchemys_state_holds_no_such_stage() {
+        let _bun = StandIn::quiet("bun");
+        let checkout = locked(".");
+        let target = target(&FakeStore::new(), checkout.path());
+        let installation = production(json!({ "stage": "production" }));
+        let never = alchemy();
+        let current = target.current(&installation, &given());
+        assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
+        let asked: Vec<Vec<String>> = never.calls().iter().map(Call::args_text).collect();
+        assert_eq!(
+            asked[1],
+            [
+                "state",
+                "list",
+                "control-plane/production",
+                "--config",
+                "alchemy.run.ts"
+            ]
+        );
+        drop(never);
+
+        // A deploy that stopped half way leaves resources and no output, and
+        // a store that does not answer says nothing of the stage.
+        for (read, list) in [
+            (
+                Ran::exited(0, "null\n", ""),
+                Ran::exited(0, "control-plane/production/worker\n", ""),
+            ),
+            (
+                Ran::exited(0, "null\n", ""),
+                Ran::exited(1, "", "fetch failed\n"),
+            ),
+            (
+                Ran::exited(1, "", "fetch failed\n"),
+                Ran::exited(1, "", NEVER),
+            ),
+        ] {
+            let _alchemy = StandIn::new("alchemy", move |call: &Call| {
+                let list_asked = call.args_text()[1] == "list";
+                Ok(if list_asked {
+                    list.clone()
+                } else {
+                    read.clone()
+                })
+            });
+            let current = target.current(&installation, &given());
+            assert!(
+                matches!(current, Err(SeamError::Unreadable(_))),
+                "{current:?}"
+            );
+        }
     }
 
     #[test]

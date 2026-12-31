@@ -240,7 +240,8 @@ pub trait Target {
     /// the core read from its chain; absent when the channel is empty.
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest>;
 
-    /// The digest `installation` runs; unreadable with the reason when its
+    /// The digest `installation` runs; absent only where the target knows that
+    /// nothing is live there yet; unreadable with the reason when its
     /// state cannot be read, or where the target holds no marker of what
     /// it applied, never a guess.
     fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest>;
@@ -287,8 +288,8 @@ pub trait Target {
     }
 
     /// What `installation` runs and when it last converged, recorded
-    /// where every asker reads it; unreadable with the reason where the
-    /// target holds no marker of what it applied.
+    /// where every asker reads it; absent as current is; unreadable with
+    /// the reason where the target holds no marker of what it applied.
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running>;
 
     /// The SecretSpec name of each credential that `installation`'s

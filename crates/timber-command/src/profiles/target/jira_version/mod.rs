@@ -58,6 +58,7 @@ use timber_seams::{
 };
 
 use super::adapter::runs::now;
+use super::nothing_live;
 use crate::credentials::file::secret;
 use crate::profiles::jira::{Client, Credential};
 use marks::{Applied, Applying, Line, Whose};
@@ -164,8 +165,9 @@ impl JiraVersion {
         ))
     }
 
-    /// What `installation` runs, as the marker says; unread naming why where
-    /// it does not say.
+    /// What `installation` runs, as the marker says; absent where the project,
+    /// which the account sees, holds none; unread naming why where the marker
+    /// does not say.
     fn running(
         &self,
         installation: &Installation,
@@ -179,11 +181,10 @@ impl JiraVersion {
                 SeamError::unreadable(&self.source, what, Some(said))
             };
             let Some(marker) = project.marker(&whose)? else {
-                return Err(unread(format!(
-                    "{} has no property {}, so timber applied nothing there",
-                    project.named(),
-                    whose.key()
-                )));
+                // Jira's 404 is also its answer to an account that may not see
+                // the project, so the project is read before nothing is said.
+                project.id()?;
+                return Err(nothing_live(&self.source, installation));
             };
             if let Some(applying) = &marker.applying {
                 return Err(unread(format!(

@@ -101,8 +101,13 @@ what the stage runs (89, 91).
 
 #### Scenario: A stage never deployed
 
-- **WHEN** `alchemy state read` exits 1 saying the path holds no state
-- **THEN** current answers unreadable carrying Alchemy's words, and an apply goes on to deploy the stage
+- **WHEN** `alchemy state read` prints `null`, and `alchemy state list control-plane/production --config alchemy.run.ts` exits 1 saying `control-plane/production: path does not exist`
+- **THEN** current answers absent, and an apply goes on to deploy the stage
+
+#### Scenario: A stage whose first deploy stopped half way
+
+- **WHEN** `alchemy state read` prints `null`, and `alchemy state list` lists the stage or fails with other words
+- **THEN** current answers unreadable, and never absent
 
 ### Requirement: timber ships the alchemy adapter that an installation names
 

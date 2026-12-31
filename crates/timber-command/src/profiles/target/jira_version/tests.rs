@@ -189,11 +189,27 @@ fn marker_is_a_property_named_for_the_repository_and_the_installation() {
 // Scenario: Never applied
 
 #[test]
-fn marker_that_is_not_there_says_that_nothing_was_applied() {
+fn marker_that_is_not_there_says_that_nothing_is_live() {
     let world = World::with(&[]);
-    let said = world.unread();
-    assert!(said.contains("cli/jira"), "{said}");
-    assert!(said.contains("timber applied nothing there"), "{said}");
+    let current = world.target.current(&installation("jira"), &given());
+    match current {
+        Err(SeamError::Absent(a)) => {
+            assert_eq!(a.what, "version live on installation jira of cli");
+        }
+        other => panic!("answered {other:?}, not absent"),
+    }
+}
+
+/// Jira answers 404 for the property of a project that the account may not
+/// see too.
+#[test]
+fn marker_of_a_project_that_is_not_seen_is_unread() {
+    let world = World::with(&[]);
+    let mut elsewhere = installation("jira");
+    elsewhere.settings["project"] = json!("OTHER");
+    let current = world.target.current(&elsewhere, &given());
+    let not = current.expect_err("what runs was read");
+    assert!(matches!(not, SeamError::Unreadable(_)), "{not:?}");
 }
 
 #[test]

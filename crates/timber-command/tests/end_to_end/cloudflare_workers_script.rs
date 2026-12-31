@@ -186,7 +186,8 @@ impl World {
                 drive_store: Box::new(timber_fakes::FakeDriveStore::new()),
                 store: Box::new(store.clone()),
             },
-        );
+        )
+        .shipped(cloudflare_workers::place, Some(cloudflare_workers::nothing));
         World {
             _dir: dir,
             at,
@@ -471,10 +472,14 @@ fn a_latest_deployment_that_is_no_mark_is_unread_saying_which() {
 }
 
 #[test]
-fn a_worker_that_does_not_exist_is_unread_in_cloudflares_words() {
+fn a_worker_that_does_not_exist_is_nothing_live_and_a_key_not_taken_is_unread() {
     let world = World::new();
-    assert_eq!(
-        unread(world.current()),
-        "This Worker does not exist on your account. [code: 10007]"
+    let current = world.current();
+    assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
+    let other = handed::given(CREDENTIAL, "another-token\n");
+    let said = unread(world.target.current(&world.live(), &other));
+    assert!(
+        said.starts_with("Authentication error [code: 10000]"),
+        "{said}"
     );
 }

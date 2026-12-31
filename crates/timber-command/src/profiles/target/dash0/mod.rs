@@ -72,6 +72,7 @@ use timber_seams::{
 };
 
 use super::file_artifact::{self, Words};
+use super::nothing_live;
 use crate::credentials::file::{self, File};
 use cli::{At, Backend, Cli, Document};
 use marker::{Applying, Held, Marker, Record};
@@ -160,7 +161,8 @@ impl Dash0 {
     }
 
     /// What `installation` runs, as its marker says: the index the marker
-    /// names as applied in full, and the marker as Dash0 holds it; unread
+    /// names as applied in full, and the marker as Dash0 holds it; absent where
+    /// Dash0 says that the dataset holds no such marker, never deleted; unread
     /// naming why where the marker does not say.
     fn running(&self, installation: &Installation, given: &Given) -> SeamResult<(Digest, Held)> {
         let table = Table::read(installation, &self.source)?;
@@ -182,11 +184,7 @@ impl Dash0 {
             )
         };
         let Some(held) = self.backend.marker(&at, &id)? else {
-            return Err(unread(format!(
-                "the dataset {dataset} at {} holds no marker {id} of timber's: it holds nothing \
-                 timber applied for the installation, or what it holds was applied otherwise",
-                table.api
-            )));
+            return Err(nothing_live(&self.source, installation));
         };
         if let Some(deleted) = &held.deleted_at {
             return Err(unread(format!(

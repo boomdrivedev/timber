@@ -59,12 +59,12 @@ use timber_seams::{
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
-use crate::profiles::target::Reaching;
+use crate::profiles::target::{nothing_live, Reaching};
 use crate::profiles::tree::git_with_no_hook;
 use crate::profiles::workflow::github;
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
-use runs::{Applying, Runs};
+use runs::{Applying, Operation, Runs};
 use table::{Named, Table};
 
 /// The variables, each as a definition's `drop` names it, by which a job or the
@@ -137,6 +137,11 @@ const NOTES: Words = Words {
 /// ([`Target::place`]).
 pub type PlaceOf = fn(&Installation, &Table) -> Option<TargetPlace>;
 
+/// Whether the read of a definition that timber ships, which printed or
+/// failed as it is given, says that nothing was ever put there. Any other
+/// failure is no such answer.
+pub type NothingOf = fn(&Operation<'_>, &SeamResult<Vec<u8>>) -> bool;
+
 /// The checkout that runs are made in: the one bound, or another in its place for
 /// as long as an act says ([`Target::run_in`]).
 struct Checkout {
@@ -185,6 +190,7 @@ pub struct Adapter {
     /// Where a definition of timber's own puts an installation; none for a
     /// host's or a repository's, whose runs timber cannot judge.
     place: Option<PlaceOf>,
+    nothing: Option<NothingOf>,
     /// What the last apply of each installation did not do, by the version
     /// that it applied, which that version's report holds.
     undone: RefCell<BTreeMap<InstallationName, (Digest, String)>>,
@@ -208,6 +214,7 @@ impl Adapter {
             source,
             repositorys: false,
             place: None,
+            nothing: None,
             undone: RefCell::default(),
         }
     }
@@ -221,10 +228,11 @@ impl Adapter {
     }
 
     /// The adapter over a definition that timber ships, `place` telling where it
-    /// puts an installation.
-    pub fn shipped(self, place: PlaceOf) -> Adapter {
+    /// puts an installation and `nothing` that its read found nothing there.
+    pub fn shipped(self, place: PlaceOf, nothing: Option<NothingOf>) -> Adapter {
         Adapter {
             place: Some(place),
+            nothing,
             ..self
         }
     }
@@ -288,8 +296,10 @@ impl Adapter {
     }
 
     /// What the last run of the definition's read answers for `installation`,
-    /// with the read; unreadable with the reason, and the program's words
-    /// where it gave some.
+    /// with the read; absent where the program of a definition that timber
+    /// ships says that nothing is there yet; unreadable with the reason, and the
+    /// program's words where it gave some, for one that timber ships on one line
+    /// with what to do.
     fn answered(
         &self,
         installation: &Installation,
@@ -308,7 +318,19 @@ impl Adapter {
         let runs = self.runs(&table, installation, given);
         let operation = runs.begin()?;
         operation.install()?;
-        let printed = operation.run(&read.run, None)?;
+        let printed = operation.run(&read.run, None);
+        if let Some(nothing) = self.nothing {
+            if nothing(&operation, &printed) {
+                return Err(nothing_live(&self.source, installation));
+            }
+        }
+        let printed = printed.map_err(|not| match (self.nothing, not) {
+            (Some(_), SeamError::Unreadable(u)) if u.ended.is_some() => {
+                let said = self.advised(u.said.as_deref().unwrap_or_default());
+                self.unread(installation, said).ended(u.ended)
+            }
+            (_, not) => not,
+        })?;
         let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
             unread(format!(
                 "the read's last run printed no JSON document ({e}): {}",
@@ -316,6 +338,20 @@ impl Adapter {
             ))
         })?;
         Ok((read, answer))
+    }
+
+    /// `said`, the words of a read of timber's own that failed, on one line:
+    /// what the definition's own script says, and else what matters of its
+    /// program's words, with what to do.
+    fn advised(&self, said: &str) -> String {
+        let words = matters(said);
+        if words.starts_with(&format!("{}: ", self.definition.name)) {
+            return words;
+        }
+        format!(
+            "{} (check the installation's key, its account and the network, then apply again)",
+            words.trim_end_matches('.')
+        )
     }
 
     /// `undone`, one line of what the code did not do for `version`, none where
@@ -725,6 +761,27 @@ impl Target for Adapter {
         }
         self.running(installation, given)
     }
+}
+
+/// What matters of what a program said, on one line: the line that gives its
+/// service's error code, where one does, and else its first line; with no
+/// colour, and without the mark that wrangler begins an error by.
+fn matters(said: &str) -> String {
+    let mut plain = String::new();
+    let mut chars = said.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' && chars.next_if_eq(&'[').is_some() {
+            // The sequence ends with its first letter.
+            chars.by_ref().find(char::is_ascii_alphabetic);
+        } else {
+            plain.push(c);
+        }
+    }
+    let mut lines = plain.lines().map(str::trim).filter(|line| !line.is_empty());
+    let first = lines.clone().next().unwrap_or_default();
+    let line = lines.find(|line| line.contains("[code: ")).unwrap_or(first);
+    let line = line.trim_start_matches("\u{2718} ");
+    line.trim_start_matches("[ERROR] ").to_string()
 }
 
 /// Where a definition the repository writes is written, as an answer names

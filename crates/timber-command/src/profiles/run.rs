@@ -157,6 +157,9 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     })
 }
 
+/// What an answer shows for an argument of more than one line.
+const SCRIPT: &str = "<script>";
+
 /// What is said of a run that was ended at its limit.
 const OVER: &str = "it had not ended when its time was over, and timber ended it";
 
@@ -584,12 +587,14 @@ impl Tool {
         .ended(ran.code.map(Ended::Code))
     }
 
-    /// Unreadable naming the command run and carrying `said`.
+    /// Unreadable naming the command run and carrying `said`; an argument of
+    /// more than one line, which is a script or a text, is named and not shown.
     pub fn unreadable<S: AsRef<OsStr>>(&self, args: &[S], said: String) -> SeamError {
         let mut what = self.program.display().to_string();
         for arg in args {
             what.push(' ');
-            what.push_str(&arg.as_ref().to_string_lossy());
+            let arg = arg.as_ref().to_string_lossy();
+            what.push_str(if arg.contains('\n') { SCRIPT } else { &arg });
         }
         SeamError::unreadable(&self.source, what, Some(said))
     }
