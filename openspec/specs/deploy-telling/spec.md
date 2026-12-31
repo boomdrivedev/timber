@@ -332,8 +332,7 @@ with no key read.
 
 ### Requirement: A tool's program gets the deploy in variables
 
-A tell's program SHALL be run as written, with no shell and no terminal, in
-the checkout. It SHALL see what an apply's run sees, of the host's the few and
+A tell's program SHALL be run as written, with no shell and no terminal. It SHALL see what an apply's run sees, of the host's the few and
 those that the tell's `pass_env` names, and `TIMBER_DRIVE`,
 `TIMBER_INSTALLATION` as `<component>/<installation>`, `TIMBER_CHANNEL`,
 `TIMBER_STATE` as `started`, `succeeded`, `failed` or `inactive`, `TIMBER_ADDRESS`,
@@ -364,6 +363,24 @@ that has no value SHALL be unset.
 
 - **WHEN** a tell names `program = ["tracker", "{{version}}"]`
 - **THEN** the program is given `{{version}}` as written
+
+### Requirement: A tool's program runs in the version's folder
+
+A tell's program SHALL run in a worktree at the revision that the index of the
+version deployed names, at each state, `inactive` among them, and never in the
+checkout. It SHALL be made before the program's first run and removed once the
+tool is told. Where the version names no revision, or no worktree can be made,
+the program SHALL NOT be run, and the run SHALL say why; the deploy goes on.
+
+#### Scenario: A checkout at a later commit
+
+- **WHEN** the version is of `r2`, the checkout is at `r3`, whose `tracker.sh` is another, and an apply deploys the version
+- **THEN** `tracker` is told by the `tracker.sh` of `r2`, and the checkout stays as it is
+
+#### Scenario: A version with no revision
+
+- **WHEN** the index of the version names no revision
+- **THEN** the program is not run, the run names `tracker` and the index, and the deploy succeeds
 
 ### Requirement: A tool's program gets the version's issues
 

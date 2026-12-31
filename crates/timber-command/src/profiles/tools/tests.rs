@@ -14,12 +14,12 @@ use timber_seams::{
     AppliedBy, Artifact, ArtifactMeta, Before, ChannelName, ComponentName, CredentialName, Deploy,
     DeployState, Digest, Ecosystem, EcosystemName, Ended, Failure, Fingerprint, Given, IndexMeta,
     InstallationAddress, InstallationId, InstallationName, IntegrationName, IssueKey, Manifest,
-    Proof, RepositoryName, Seam, SeamError, SeamResult, Secret, Source, Step, Store, Stores,
-    TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
+    Proof, RepositoryName, Revision, Seam, SeamError, SeamResult, Secret, Source, Step, Store,
+    Stores, TargetProfile, ToolTold, Tools, Untold, Verified, Version, FILE,
 };
 
 use super::tries::{tries, Clock, Limits};
-use super::{run_address, run_gives_credential, Bound, Tellers, Within};
+use super::{run_address, run_gives_credential, Bound, Folder, Folders, Tellers, Within};
 use crate::credentials::file::stand_in::held;
 use crate::profiles::jira::Client;
 use crate::profiles::run::stand_in::{at_terminal, StandIn};
@@ -68,6 +68,12 @@ pub(crate) fn bound(store: &FakeStore) -> (Bound, Paused, Rc<RefCell<Vec<String>
     let bound = Bound {
         drive: "drv_home".into(),
         checkout: "/work/site".into(),
+        folders: Box::new(|revision, _| {
+            Ok(Folder {
+                at: Path::new("/work/trees").join(revision.as_str()),
+                made: None,
+            })
+        }),
         repository: Ok(RepositoryName {
             owner: "acme".into(),
             name: "site".into(),
@@ -112,8 +118,8 @@ pub(crate) fn slow<const N: usize>(
     (within, given)
 }
 
-/// `1.2.0` of `site`, holding one file, in `store`.
-fn version(store: &FakeStore) -> Verified {
+/// `1.2.0` of `site`, holding one file, made at `revision`, in `store`.
+fn version_at(store: &FakeStore, revision: Option<&str>) -> Verified {
     let meta = ArtifactMeta::new(
         Ecosystem::new(FILE),
         EcosystemName::new("site.tar.gz"),
@@ -131,13 +137,19 @@ fn version(store: &FakeStore) -> Verified {
         Version::new("1.2.0"),
         vec![Artifact { digest, meta }],
     )
-    .unwrap();
+    .unwrap()
+    .with(revision.map(Revision::new), None);
     Verified::new(
         store.put_artifact(&Manifest::Index(index)).unwrap().digest,
         Version::new("1.2.0"),
         "site-v1.2.0",
         Source::new(Seam::Store, "fake"),
     )
+}
+
+/// [`version_at`] the revision `r2`.
+fn version(store: &FakeStore) -> Verified {
+    version_at(store, Some("r2"))
 }
 
 /// The deploy of [`version`] to `site/production`, at an address.
@@ -421,7 +433,7 @@ fn untold_words_hold_no_line_of_a_key_of_three_lines() {
 // Requirement: A tool's program gets the deploy in variables
 
 #[test]
-fn program_is_run_as_written_in_the_checkout_with_no_terminal() {
+fn program_is_run_as_written_with_no_terminal() {
     let store = FakeStore::new();
     let (tools, ..) = tellers(&store);
     let program = StandIn::quiet("tracker");
@@ -432,8 +444,79 @@ fn program_is_run_as_written_in_the_checkout_with_no_terminal() {
     at_terminal(|| telling.tell(&DeployState::Started)).unwrap();
     let call = program.calls().remove(0);
     assert_eq!(call.args_text(), ["{{version}}", "two words", "$HOME"]);
-    assert_eq!(call.dir.as_deref(), Some(Path::new("/work/site")));
     assert!(!call.terminal && call.input.is_none());
+}
+
+// Requirement: A tool's program runs in the version's folder
+
+/// Never in the checkout, which can be at any commit; and one folder serves every
+/// state, `inactive` among them.
+#[test]
+fn program_runs_in_one_folder_of_the_versions_for_each_state() {
+    let store = FakeStore::new();
+    let (bound, ..) = bound(&store);
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let asked = made.clone();
+    let folders: Folders = Box::new(move |revision, named| {
+        asked
+            .borrow_mut()
+            .push((revision.to_string(), named.to_vec()));
+        Ok(Folder {
+            at: "/work/trees/r2".into(),
+            made: None,
+        })
+    });
+    let tools = Tellers::new(Bound { folders, ..bound });
+    let program = StandIn::quiet("tracker");
+    let tool = tracker(json!({ "program": ["tracker"], "pass_env": ["TRACKER_SITE"] }));
+    let none = || Ok(Given::none());
+    let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    for state in [
+        DeployState::Started,
+        DeployState::Succeeded,
+        inactive(Ok(vec![])),
+    ] {
+        telling.tell(&state).unwrap();
+    }
+    let ran: Vec<_> = program
+        .calls()
+        .into_iter()
+        .map(|c| c.dir.unwrap())
+        .collect();
+    assert_eq!(ran, [Path::new("/work/trees/r2"); 3]);
+    let named = vec!["TRACKER_SITE".to_string()];
+    assert_eq!(made.take(), [("r2".to_string(), named)]);
+}
+
+#[test]
+fn program_of_a_version_with_no_revision_or_no_folder_is_not_run() {
+    let store = FakeStore::new();
+    for revision in [None, Some("r2")] {
+        let (bound, ..) = bound(&store);
+        let not = SeamError::unreadable(&Source::new(Seam::Host, "git"), "the commit r2", None);
+        let folders: Folders = Box::new(move |_, _| Err(not.clone()));
+        let tools = Tellers::new(Bound { folders, ..bound });
+        let program = StandIn::quiet("tracker");
+        let tool = tracker(json!({ "program": ["tracker"] }));
+        let deploy = Deploy {
+            version: version_at(&store, revision),
+            ..deploy(&store)
+        };
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        let why = telling.tell(&DeployState::Started).unwrap_err();
+        let words = match revision {
+            None => "names no revision",
+            Some(_) => "the commit r2",
+        };
+        assert!(
+            why.contains("the version's folder was not made") && why.contains(words),
+            "{why}"
+        );
+        assert!(
+            program.calls().is_empty(),
+            "it ran in no folder of the version's"
+        );
+    }
 }
 
 #[test]
@@ -869,20 +952,21 @@ fn program_inactive_names_the_version_before_and_nothing_of_the_new_one() {
     assert!(lines.borrow().is_empty(), "{lines:?}");
 }
 
-/// A store whose reads would take longer than the minute is not asked.
+/// A store whose later reads would take longer than the minute is not asked again.
 #[test]
 fn program_inactive_reads_no_file() {
     let store = FakeStore::new();
     let (bound, clock, _) = bound(&store);
-    let (stores, given) = slow(&store, &clock, [70]);
+    let (stores, given) = slow(&store, &clock, [0, 70]);
     let tools = Tellers::new(Bound { stores, ..bound });
     let program = StandIn::quiet("tracker");
     let tool = tracker(json!({ "program": ["tracker"] }));
     let none = || Ok(Given::none());
     let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
+    telling.tell(&DeployState::Succeeded).unwrap();
     telling.tell(&inactive(Ok(vec![]))).unwrap();
-    assert!(given.take().is_empty(), "a file was read");
-    assert_eq!(program.calls()[0].var("TIMBER_ISSUES"), None);
+    assert_eq!(given.take().len(), 1, "a file was read");
+    assert_eq!(program.calls()[1].var("TIMBER_ISSUES"), None);
 }
 
 /// Said once, though the program is run again.

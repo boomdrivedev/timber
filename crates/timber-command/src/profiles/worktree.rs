@@ -60,7 +60,7 @@ impl Worktree {
     /// the commit where the repository lacks it; refused where the revision holds a
     /// submodule. `writer` is the git that writes the tree, and each filter that
     /// the tree's attributes pick sees of the host's variables what it does.
-    pub fn of(of: &Path, revision: &Revision, writer: &Tool) -> SeamResult<Worktree> {
+    pub(crate) fn of(of: &Path, revision: &Revision, writer: &Tool) -> SeamResult<Worktree> {
         held(of, revision)?;
         with_no_submodule(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];

@@ -1523,8 +1523,11 @@ credential = "TRACKER"             # the key's name in the installation's place
 
 A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
-the program runs once more, for the version before. Each run is in the checkout, with no shell
-and no terminal, whether a job, a host or a person makes the deploy. It sees
+the program runs once more, for the version before. Each run has no shell and no
+terminal, whether a job, a host or a person makes the deploy. It runs in a folder that
+holds the files of the deployed version's commit, wherever your checkout is, so a
+script of yours that it names is that version's. The folder holds what git tracks
+alone: no `node_modules`, and nothing that git ignores. The program sees
 [what an apply's run sees](#what-a-run-sees) but `TIMBER_CHANNEL_SLUG`, with these beside
 `TIMBER_VERSION` and the others there:
 
@@ -1569,8 +1572,9 @@ So a program must stand being run twice with the same variables: a try that
 failed may have reached the tool.
 
 The version's files, in `TIMBER_FILES`, are read before the program first
-runs, in a minute of their own. Where they are not read in it, the program is
-not run for that state, the run says so, and the next state reads them again.
+runs, in a minute of their own. Where they are not read in it, or the version's
+folder cannot be made, the program is not run for that state, the run says so, and
+the next state tries again.
 Tools are told one after another, so each can hold a deploy for two minutes at
 most for one state.
 

@@ -1,5 +1,7 @@
 //! A tool told by the program that the repository's definition names, run as
-//! written in the checkout, with no shell and no terminal. The deploy comes
+//! written, with no shell and no terminal, in a folder of its own that holds the
+//! files of the version's commit, wherever the checkout is, so what is handed the
+//! tool's key is what the version was judged with. The deploy comes
 //! in variables: an apply's own, [`PROOF`] among them, and [`DRIVE`] to
 //! [`ISSUES`], each unset where it has no value, and none of them the host's. Of the host's
 //! it sees the few that every program of an adapter sees and those that the
@@ -14,11 +16,11 @@ use std::time::Duration;
 use serde::Deserialize;
 use tempfile::TempDir;
 use timber_seams::{
-    utc, Deploy, DeployState, Digest, Given, IntegrationName, IssueKey, Seam, SeamError,
-    SeamResult, Source, ToolTold, Version,
+    utc, Deploy, DeployState, Digest, Given, IndexMeta, IntegrationName, IssueKey, Seam, SeamError,
+    SeamResult, Source, Store, ToolTold, Version, Why,
 };
 
-use super::{exited, key_of, said, Bound, Told};
+use super::{exited, key_of, said, Bound, Folder, Told};
 use crate::profiles::run::Tool;
 use crate::profiles::target::adapter::definition::Handed;
 use crate::profiles::target::adapter::proof::{Written, PROOF};
@@ -81,6 +83,12 @@ pub(super) struct Program<'a> {
     /// The key's own name, a variable that the program does not see.
     named: Option<String>,
     source: Source,
+    /// The definition's `pass_env`.
+    pass_env: Vec<String>,
+    /// The version's folder, which the program runs in, made before its first run.
+    folder: Option<Folder>,
+    /// The version's index, once it was read.
+    index: OnceCell<IndexMeta>,
     /// The version's files, written before the program is first run.
     files: Option<TempDir>,
     /// The version's proof, written before the program is first run, none
@@ -119,7 +127,10 @@ impl<'a> Program<'a> {
             bound,
             integration: told.integration.clone(),
             deploy: deploy.clone(),
-            tool: Tool::new(program, source.clone()).seeing(tell.pass_env),
+            tool: Tool::new(program, source.clone()).seeing(&tell.pass_env),
+            pass_env: tell.pass_env,
+            folder: None,
+            index: OnceCell::new(),
             args: run.collect(),
             key,
             named,
@@ -143,9 +154,54 @@ impl<'a> Program<'a> {
             .tempdir()
             .map_err(unmade)?;
         let store = (self.bound.stores)(limit).open(version.store())?;
-        let index = index(store.as_ref(), version, &self.source)?;
-        written(store.as_ref(), &index, folder.path(), WORDS, &self.source)?;
+        let index = self.index_in(store.as_ref())?;
+        written(store.as_ref(), index, folder.path(), WORDS, &self.source)?;
         Ok(folder)
+    }
+
+    /// The version's index, read from `store` where it was not yet.
+    fn index_in(&self, store: &dyn Store) -> SeamResult<&IndexMeta> {
+        if self.index.get().is_none() {
+            let read = index(store, &self.deploy.version, &self.source)?;
+            let _ = self.index.set(read);
+        }
+        Ok(self.index.get().expect("the index was read"))
+    }
+
+    /// The folder of the version deployed, at the revision that its index names.
+    fn placed(&self, limit: Duration) -> SeamResult<Folder> {
+        let version = &self.deploy.version;
+        let index = match self.index.get() {
+            Some(index) => index,
+            None => {
+                let store = (self.bound.stores)(limit).open(version.store())?;
+                self.index_in(store.as_ref())?
+            }
+        };
+        let revision = index.revision().ok_or_else(|| {
+            let said = format!(
+                "the index {} of version {} names no revision, and a tell's program runs in the \
+                 files of the version's",
+                version.index(),
+                version.version()
+            );
+            SeamError::refused(&self.source, Why::Said, Some(said))
+        })?;
+        (self.bound.folders)(revision, &self.pass_env)
+    }
+
+    /// Has the version's folder made, where no state before had it.
+    fn place(&mut self, left: &dyn Fn() -> Duration) -> Result<(), String> {
+        if self.folder.is_none() {
+            let folder = self.placed(left()).map_err(|not| {
+                format!(
+                    "it was told nothing of this state, since the version's folder was not made: {}",
+                    said(&not)
+                )
+            })?;
+            self.folder = Some(folder);
+        }
+        Ok(())
     }
 
     /// The version that `state` is of: the one before at `inactive`, and the
@@ -216,14 +272,15 @@ impl Told for Program<'_> {
     /// telling: a later state writes either again only where no state before
     /// it had it. The store is asked nothing for the proof. `inactive` needs
     /// neither, since a store may no longer hold those of the version before;
-    /// the run says here, once, where that version's issues are not known.
+    /// the run says here, once, where that version's issues are not known. Each
+    /// state is told from the folder of the version deployed, made once.
     fn ready(&mut self, state: &DeployState, left: &dyn Fn() -> Duration) -> Result<(), String> {
         if let DeployState::Inactive { before } = state {
             if let Err(not) = &before.issues {
                 let (bound, version) = (self.bound, &before.version);
                 bound.say_no_issues(&self.integration, version, not);
             }
-            return Ok(());
+            return self.place(left);
         }
         let version = &self.deploy.version;
         if let (None, Some(Ok(proof))) = (&self.proof, version.proof()) {
@@ -234,14 +291,14 @@ impl Told for Program<'_> {
             })?);
         }
         if self.files.is_some() {
-            return Ok(());
+            return self.place(left);
         }
         const UNTOLD: &str =
             "it was told nothing of this state, since the version's files were not read";
         match self.written(left()) {
             Ok(files) => {
                 self.files = Some(files);
-                Ok(())
+                self.place(left)
             }
             Err(_) if left().is_zero() => Err(format!("{UNTOLD} in a minute")),
             Err(not) => Err(format!("{UNTOLD}: {}", said(&not))),
@@ -256,6 +313,8 @@ impl Told for Program<'_> {
                 Some(files.ok_or("the version's files are not written")?.path())
             }
         };
+        let folder = self.folder.as_ref();
+        let folder = folder.ok_or("the version's folder is not made")?;
         let set = self.variables(state, files.map(|files| files.as_os_str()));
         let set: Vec<(&str, &OsStr)> = set
             .iter()
@@ -265,7 +324,7 @@ impl Told for Program<'_> {
         drop.extend(self.named.as_deref());
         let ran = self
             .tool
-            .within(left(), &self.bound.checkout, &self.args, &drop, &set)?;
+            .within(left(), &folder.at, &self.args, &drop, &set)?;
         exited(ran).map(|_| ())
     }
 }

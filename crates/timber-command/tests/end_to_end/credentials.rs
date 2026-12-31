@@ -285,6 +285,13 @@ impl World {
         assert_eq!(code, Some(0), "{followed}");
     }
 
+    /// `file` changed to `text` by a later landing, of which no version is made.
+    pub fn moves_on(&self, file: &str, text: &str) {
+        self.scratch.repo.write(file, text);
+        self.scratch.repo.commit("chore: a later landing");
+        self.scratch.repo.push();
+    }
+
     /// The file of `installation`'s keys, holding `text`.
     pub fn holds(&self, installation: &str, text: &str) {
         self.write(&format!("repository-{installation}.env"), text);
