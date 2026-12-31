@@ -543,7 +543,7 @@ fn sees_the_persons_own_sign_in_where_the_items_are_read() {
     for (call, account) in calls[1..].iter().zip([None, Some(OsStr::new("A1"))]) {
         assert_eq!(call.var("COFFER_TOKEN"), Some(OsStr::new("theirs")));
         assert_eq!(call.var("COFFER_SESSION"), None);
-        // What a deploy alone never sees, a person's store may be opened by.
+        // What a bolt's deploy never sees, a person's store may be opened by.
         for own in ["AWS_PROFILE", "SSH_AUTH_SOCK"] {
             assert_eq!(call.var(own), Some(OsStr::new("theirs")), "{own}");
         }
