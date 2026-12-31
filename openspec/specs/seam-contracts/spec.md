@@ -2653,6 +2653,19 @@ of the one that it was bound in, and in the bound one again once none is given.
 - **WHEN** timber's `alchemy`, bound in a checkout, is given a worktree, applies, is given none, and applies
 - **THEN** the first deploy runs in the worktree and the second in the bound checkout
 
+### Requirement: A target is told that an apply starts and that it ended
+
+The core SHALL tell a target that an apply starts, with the version that it
+judged and the credentials it read, before it asks what runs, and SHALL end the
+apply with what the target answers where that stops it. It SHALL tell the target
+that the apply ended after every step that ends one, once the report is read
+where there is one. What a target made for the apply SHALL go away then.
+
+#### Scenario: An apply that stops
+
+- **WHEN** a target's apply answers unreadable
+- **THEN** the target is told that the apply ended, and the apply answers those words
+
 ### Requirement: A target says the place where it puts an installation
 
 A target SHALL say the place that an installation's version goes to for the

@@ -43,18 +43,18 @@ by value, each in the variable the installation names, such as
 
 ### Requirement: The cloudflare_workers adapter deploys the archive at the version's revision
 
-The definition SHALL name `packages = "bun"`, for the wrangler the
-lockfile fixes. Its apply SHALL then run, in order, at the index's
-revision: `mkdir <scratch>/site`; `tar -xzf <files>/<archive> -C
-<scratch>/site`; `bun x --bun wrangler deploy --assets <scratch>/site
---tag <version> --message <index>`; and the run that marks the deploy
-finished. The site's Wrangler configuration names the Worker and its
-domains. The apply SHALL stop at the first run that fails.
+The definition SHALL name `packages = "bun"`. Its apply SHALL then run, in order,
+at the index's revision: the check that the packages hold a wrangler; `mkdir
+<scratch>/site`; `tar -xzf <files>/<archive> -C <scratch>/site`; `bun x
+--no-install --bun wrangler deploy --assets <scratch>/site --tag <version>
+--message <index>`; and the run that marks the deploy finished. The site's Wrangler
+configuration names the Worker and its domains. The apply SHALL stop at the first
+run that fails.
 
 #### Scenario: A site deployed
 
-- **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied with the checkout at the index's revision
-- **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
+- **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied
+- **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--no-install`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
 
 #### Scenario: A lockfile that does not match
 
@@ -64,7 +64,44 @@ domains. The apply SHALL stop at the first run that fails.
 #### Scenario: A checkout at another revision
 
 - **WHEN** the checkout's head is not the revision the index names
-- **THEN** the apply is refused naming both revisions, and no version is deployed
+- **THEN** the site goes out by the lockfile and the Wrangler configuration of the index's revision, and the checkout stays as it is
+
+### Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+Each run of wrangler SHALL be `bun x --no-install --bun wrangler`, so none is
+fetched. The first run of the apply and of the read SHALL look for wrangler among
+the site's packages, from `folder` up to the repository's root. Where there is
+none, it SHALL exit other than zero, saying to add wrangler to the site and to
+publish a version of that commit, and no other run SHALL be made.
+
+#### Scenario: A lockfile with no wrangler
+
+- **WHEN** the site's lockfile names no wrangler, and the host's `PATH` holds one
+- **THEN** the apply is refused saying to run `bun add --dev wrangler`, and no wrangler is run
+
+### Requirement: The cloudflare_workers adapter builds nothing
+
+The version's files are built and signed before a deploy, so an apply through
+timber's own definition SHALL be refused where the Wrangler configuration that
+`folder` has names a `build.command`, at its top or in an environment. The
+refusal SHALL name the file and the key, before the first read and with no
+credential handed to a program. A configuration that cannot be read, or that is
+no file of the version's, SHALL be refused naming it.
+
+#### Scenario: A build command in the settings
+
+- **WHEN** `site/wrangler.jsonc` of the version's commit names `build = { command = "bun run build" }`
+- **THEN** the apply is refused naming `site/wrangler.jsonc` and `build.command`, and neither `bun`, `mkdir` nor `tar` is run
+
+#### Scenario: A configuration that a build tool made
+
+- **WHEN** `.wrangler/deploy/config.json` in `folder` points to a configuration that names a build command
+- **THEN** the apply is refused naming that configuration
+
+#### Scenario: A configuration above the checkout
+
+- **WHEN** neither `folder` nor a folder above it in the checkout holds a configuration, and one above the checkout does
+- **THEN** the apply is refused naming that file
 
 ### Requirement: No run of cloudflare_workers reads the host's own Cloudflare or Wrangler settings
 
@@ -265,7 +302,8 @@ to run without the setting. No gate task SHALL run it
 Each run of `session`, `accounts` and `create` SHALL see no variable of the
 shell's that begins `CLOUDFLARE_`, `CF_` or `WRANGLER_`, so `cf` uses timber's
 profile and no token of the person's; but for `CLOUDFLARE_AUTH_USE_KEYRING`,
-which holds no secret and says that `cf` keeps its sign-ins in the keychain. `try` SHALL see the key that it tries in
+which holds no secret and says that `cf` keeps its sign-ins in the keychain. The
+key's `pass_env` names it, and what `cf` needs to open the browser. `try` SHALL see the key that it tries in
 `CLOUDFLARE_API_TOKEN`, and no other token.
 
 #### Scenario: A token in the shell, and a session

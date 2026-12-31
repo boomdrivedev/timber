@@ -3,10 +3,11 @@
 //! token goes there; `dataset`, the dataset's identifier; `credential`,
 //! the SecretSpec name of the installation's credential that holds it;
 //! and `dashboards`, the component's outputs whose files are
-//! dashboard files. All four are required, and no other key is read, so
-//! no token, path or profile sits in the table
-//! (timber-keeps-no-credential). A key found wanting is named with the
-//! four the table reads, and its value is in no words, since a value of
+//! dashboard files. All four are required. `pass_env` names the host's variables
+//! that the CLI sees beside the few that every program of an adapter sees. No
+//! other key is read, so no token, path or profile sits in the table
+//! (timber-keeps-no-credential). A key found wanting is named with
+//! those the table reads, and its value is in no words, since a value of
 //! another form may be a credential.
 
 use std::collections::BTreeMap;
@@ -14,8 +15,10 @@ use std::fmt;
 
 use serde_json::Value;
 use timber_seams::{CredentialName, Installation, OutputName, SeamError, SeamResult, Source};
+use timber_verify::policy::PASS_ENV;
 
 use super::PROFILE;
+use crate::profiles::target::adapter::table::named_in;
 
 /// The key naming the address of Dash0's API.
 pub(super) const API: &str = "api";
@@ -39,6 +42,7 @@ pub(super) struct Table {
     pub dataset: String,
     pub credential: CredentialName,
     pub dashboards: Vec<OutputName>,
+    pub pass_env: Vec<String>,
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -58,12 +62,14 @@ impl fmt::Display for Named<'_> {
 
 /// The words every refusal of the table ends with.
 fn reads() -> String {
-    format!("the {PROFILE} target reads {API}, {DATASET}, {CREDENTIAL} and {DASHBOARDS}")
+    format!(
+        "the {PROFILE} target reads {API}, {DATASET}, {CREDENTIAL}, {DASHBOARDS} and {PASS_ENV}"
+    )
 }
 
 impl Table {
     /// `installation`'s settings read as the table, or unreadable naming
-    /// the installation, the first key found wanting and the four the table
+    /// the installation, the first key found wanting and those the table
     /// reads: one the target does not read, or a required one missing or
     /// of another form.
     pub fn read(installation: &Installation, source: &Source) -> SeamResult<Table> {
@@ -82,7 +88,7 @@ impl Table {
                 Some(format!("the settings are no table, and {}", reads())),
             ));
         };
-        let known = [API, DATASET, CREDENTIAL, DASHBOARDS];
+        let known = [API, DATASET, CREDENTIAL, DASHBOARDS, PASS_ENV];
         if let Some(key) = settings.keys().find(|k| !known.contains(&k.as_str())) {
             return Err(wanting(
                 key,
@@ -127,11 +133,13 @@ impl Table {
                 wanting(DASHBOARDS, format!("{DASHBOARDS} is no {what}: {problem}"))
             })?,
         };
+        let pass_env = settings.get(PASS_ENV).map_or(Ok(Vec::new()), named_in);
         Ok(Table {
             api,
             dataset,
             credential,
             dashboards,
+            pass_env: pass_env.map_err(|why| wanting(PASS_ENV, format!("the table {why}")))?,
         })
     }
 }
@@ -241,8 +249,9 @@ mod tests {
     // and the dashboards
 
     #[test]
-    fn the_four_keys_are_read() {
-        let settings = with("dashboards", json!(["overview", "sluice"]));
+    fn each_key_is_read() {
+        let mut settings = with("dashboards", json!(["overview", "sluice"]));
+        settings["pass_env"] = json!(["DASH0_REGION"]);
         assert_eq!(
             Table::read(&deneb(settings), &source()),
             Ok(Table {
@@ -250,6 +259,7 @@ mod tests {
                 dataset: "deneb".into(),
                 credential: CredentialName::of("DASH0_DASHBOARDS").unwrap(),
                 dashboards: vec![OutputName::new("overview"), OutputName::new("sluice")],
+                pass_env: vec!["DASH0_REGION".into()],
             })
         );
     }

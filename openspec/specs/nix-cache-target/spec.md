@@ -304,14 +304,12 @@ are never read as the script's.
 - **WHEN** the table names `build = "packages; touch owned"`
 - **THEN** apply answers unreadable carrying words that name the build `packages; touch owned`, and no file `owned` is made
 
-### Requirement: Apply makes the flake in the checkout at the version's revision
+### Requirement: Apply makes the flake in a worktree at the version's revision
 
-The definition SHALL name `at_revision = true`, so the apply runs in
-the checkout `timber apply` runs in, at the revision the verified index
-names with no change to a tracked file, and makes no worktree of its
-own; otherwise the apply SHALL be refused naming both revisions, the
-checkout, or the index that names no revision, with no program run
-(`an-installation-applied-in-ci-names-its-setup`).
+The definition SHALL name `at_revision = true`, so the apply runs in a
+worktree at the revision the verified index names, wherever the checkout
+is (`adapter-definitions`). An index that names no revision SHALL be
+refused naming it, with no program run.
 
 #### Scenario: An index naming no revision
 
@@ -321,12 +319,7 @@ checkout, or the index that names no revision, with no program run
 #### Scenario: The checkout at another commit
 
 - **WHEN** the checkout's head is another commit than the index's revision
-- **THEN** apply is refused naming both revisions, no worktree is made, and neither sh nor nix is run
-
-#### Scenario: The checkout at the revision
-
-- **WHEN** the checkout's head is the index's revision, and no tracked file holds a change
-- **THEN** nix is given the checkout's own flake, `.`, and the script runs in the checkout
+- **THEN** nix is given the flake of the index's revision, `.`, and the script runs in the worktree there
 
 ### Requirement: Apply makes every package of the attribute for the machine's system
 

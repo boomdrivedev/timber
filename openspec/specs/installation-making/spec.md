@@ -229,8 +229,8 @@ that hold it SHALL not be repeated.
 ### Requirement: A making program is handed no other provider's secret
 
 A run that makes a thing, and one that fetches its program, SHALL see no
-variable of the shell's that any definition of timber's drops, whichever
-definition's run it is.
+variable of the shell's beside the few that every run sees, those that its own
+definition names for it in `pass_env`, and those by which npm finds packages.
 
 #### Scenario: A token of 1Password's beside Cloudflare's program
 

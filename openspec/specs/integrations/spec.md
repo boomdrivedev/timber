@@ -409,3 +409,21 @@ a host alone. A repository's definition of a tell SHALL name no settings.
 
 - **WHEN** `[adapters.tracker.tells.deployment]` names `program` and `settings`
 - **THEN** the policy is unreadable naming that table and `settings`
+
+### Requirement: An integration names what its tell's program sees of the host
+
+`pass_env` in `[integrations.<name>]` SHALL name the host's variables that the
+program of the repository's own that tells its tool sees beside the few
+(`adapter-definitions`). Its releases SHALL take it too, as any other setting.
+Where the integration holds no release table, and no such program tells it of a
+deploy, it SHALL make the file unreadable naming the table and `pass_env`.
+
+#### Scenario: A program that needs a variable
+
+- **WHEN** `[integrations.tracker]` names `deployments = true` and `pass_env = ["TRACKER_SITE"]`, and a program of the repository's tells it
+- **THEN** the program sees `TRACKER_SITE`
+
+#### Scenario: No deploy to tell of
+
+- **WHEN** `[integrations.tracker]` names `pass_env` alone
+- **THEN** the policy is unreadable naming `[integrations.tracker]` and `pass_env`

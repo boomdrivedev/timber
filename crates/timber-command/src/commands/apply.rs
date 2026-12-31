@@ -39,7 +39,7 @@
 //! An installation that follows a channel pattern, applied by the default
 //! branch, is applied once for each open bolt that has a version, each answered
 //! on its own and put out from a checkout of its version's revision
-//! ([`worktree`](super::worktree)), and an apply that finds none says so and is
+//! ([`worktree`](crate::profiles::worktree)), and an apply that finds none says so and is
 //! no success ([`previews`]; each-bolt-moves-an-alpha-channel-of-its-own).
 //!
 //! `--params` gives the drive, the component, the installation and the start
@@ -61,8 +61,8 @@ use timber_seams::{
     printable, Asker, Branch, ComponentName, InstallationName, SeamError, SeamResult,
 };
 
-use crate::commands::worktree::Worktree;
 use crate::commands::{in_aws, now, params};
+use crate::profiles::worktree::Worktree;
 use crate::{render, unsigned, Binding};
 
 mod question;
@@ -243,7 +243,9 @@ fn each(
             ..args.clone()
         };
         let own = preview.revision.as_ref();
-        let own = own.map(|revision| Worktree::of(at, revision)).transpose();
+        // A bolt wrote the tree, whose attributes pick the filters that git runs.
+        let own = own.map(|revision| Worktree::of_a_bolt(at, revision));
+        let own = own.transpose();
         let (answer, as_of) = match &own {
             // The one binding goes on, since a job's command holds its drive's
             // store for its own length and a second would wait for it.
@@ -519,6 +521,7 @@ mod tests {
     use crate::commands::MOMENT;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
+    use crate::profiles::target::adapter::cloudflare_workers::checks;
     use crate::{profiles, Cli};
 
     /// The repository's one component.
@@ -1443,6 +1446,7 @@ mod tests {
                     *kept.borrow_mut() = Some(index.clone());
                     Ran::exited(0, "", "")
                 }
+                ("-e", None) if checks(&args[1]) => Ran::exited(0, "", ""),
                 ("-e", None) => match &*kept.borrow() {
                     Some(index) => {
                         let read = json!({ "index": index, "at": CONVERGED });
@@ -1515,7 +1519,7 @@ mod tests {
         let _bun = StandIn::new("bun", move |call: &Call| {
             let args = call.args_text();
             Ok(match (args[0].as_str(), args.get(2)) {
-                ("-e", None) => Ran::exited(1, "", words),
+                ("-e", None) if !checks(&args[1]) => Ran::exited(1, "", words),
                 _ => Ran::exited(0, "", ""),
             })
         });
@@ -1644,6 +1648,7 @@ mod tests {
                 credential: None,
                 definition: Some(json!({ "program": ["tracker"] })),
                 settings: Default::default(),
+                pass_env: Vec::new(),
                 installations: vec![timber_seams::InstallationId::of(
                     &of("beta"),
                     &InstallationName::new("cache"),
@@ -1692,6 +1697,7 @@ mod tests {
             credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1722,6 +1728,7 @@ mod tests {
             credential: None,
             definition: Some(json!({ "program": [name] })),
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1851,6 +1858,7 @@ mod tests {
             credential: CredentialName::of(deploys).ok(),
             definition: None,
             settings: [("site".to_string(), at)].into(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),

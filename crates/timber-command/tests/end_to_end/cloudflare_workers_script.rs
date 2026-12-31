@@ -38,7 +38,8 @@ const ARCHIVE: &str = "site.tar.gz";
 const CREDENTIAL: &str = "CLOUDFLARE_SITES";
 const TOKEN: &str = "cf-token-1a2b3c";
 
-/// The stand-in wrangler. The world's folder, `at`, holds `worker.json`,
+/// The stand-in wrangler. The world's folder, `at`, holds `worker.json`, or the
+/// file of the name that the site's `wrangler.json` gives where it has one,
 /// the Worker's versions and its deployments, the newest first, and no
 /// file where there is no Worker; `asked`, each run's arguments; and
 /// `domain-taken` and `behind`, where a test sets them: a deploy that
@@ -55,7 +56,8 @@ const fail = (words) => {
 };
 if (process.env.CLOUDFLARE_API_TOKEN !== token) fail("Authentication error [code: 10000]");
 
-const file = `${at}/worker.json`;
+const named = existsSync("wrangler.json") ? JSON.parse(readFileSync("wrangler.json", "utf8")).name : "worker";
+const file = `${at}/${named}.json`;
 const worker = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
 const option = (name) => args[args.indexOf(name) + 1];
 const deployed = (to, version_id, message) => {
@@ -362,8 +364,9 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
     fs::write(world.at.join("behind"), "").unwrap();
     let second = world.publish("two");
     let said = unread(world.apply(&second));
+    // timber's one line on `pass_env` can follow the script's.
     assert_eq!(
-        said,
+        said.lines().next().unwrap_or_default(),
         format!(
             "cloudflare_workers: version version-1 takes the traffic after the deploy, and its \
              message is {}, not {}",
@@ -372,6 +375,144 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
         )
     );
     assert_eq!(world.current(), Ok(first.index().clone()));
+}
+
+// Requirement: The cloudflare_workers adapter builds nothing
+
+/// The version's own settings count, and not those of the checkout, which a later
+/// merge mended.
+#[test]
+fn a_version_whose_settings_build_is_refused_before_wrangler_is_run() {
+    let mut world = World::new();
+    let settings = |text: &str| {
+        world.checkout.write("site/wrangler.jsonc", text);
+        world.checkout.commit("feat: the Worker's settings")
+    };
+    let revision = settings("{ // ours\n \"build\": { \"command\": \"touch built\" }, }");
+    settings("{}");
+    world.revision = revision;
+    let version = world.publish("one");
+    let started = world
+        .target
+        .starts(&world.live(), &version, &world.given())
+        .unwrap_err();
+    let words = "site/wrangler.jsonc names build.command, and a deploy builds nothing";
+    assert!(started.to_string().contains(words), "{started}");
+    world.target.ended();
+    let applied = world.apply(&version).unwrap_err();
+    assert!(applied.to_string().contains(words), "{applied}");
+    assert!(world.asked().is_empty(), "wrangler was run");
+}
+
+// Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+/// The host's `PATH` can hold another, which bun would run in its place.
+#[test]
+fn a_site_with_no_wrangler_in_its_packages_runs_no_other() {
+    let mut world = World::new();
+    let site = world.checkout.path.join("site");
+    let another = json!({ "name": "another", "version": "1.0.0" }).to_string();
+    world.checkout.write("site/another/package.json", &another);
+    let dependencies = json!({ "another": "file:./another" });
+    let list = json!({ "name": "a-site", "private": true, "dependencies": dependencies });
+    world.checkout.write("site/package.json", &list.to_string());
+    let ran = Command::new(on_path("bun"))
+        .args(["install", "--lockfile-only", "--ignore-scripts"])
+        .current_dir(&site)
+        .status();
+    assert!(ran.unwrap().success());
+    world.revision = world.checkout.commit("feat: no wrangler");
+    let said = unread(world.apply(&world.publish("one")));
+    assert!(said.contains("run bun add --dev wrangler"), "{said}");
+    assert!(world.asked().is_empty(), "wrangler was run");
+}
+
+// Requirement: The worktree of an apply stands outside the checkout
+
+/// Wrangler takes a `wrangler.json` of any folder above before a `wrangler.toml`,
+/// and a later merge put one at the root of the checkout.
+#[test]
+fn a_version_goes_out_by_its_own_settings_though_a_later_merge_put_others_at_the_root() {
+    let mut world = World::new();
+    world.checkout.write("wrangler.toml", "name = \"worker\"\n");
+    world.revision = world.checkout.commit("feat: the Worker's settings");
+    fs::remove_file(world.checkout.path.join("wrangler.toml")).unwrap();
+    world
+        .checkout
+        .write("wrangler.json", "{ \"name\": \"worker\" }");
+    world.checkout.commit("feat: the settings in another form");
+    let version = world.publish("one");
+    world.apply(&version).unwrap();
+    assert_eq!(world.asked()[0][0], "deploy");
+}
+
+/// A package that the checkout has installed, and that the version's lockfile does
+/// not name, is another commit's, or the person's own.
+#[test]
+fn a_program_finds_no_package_that_the_checkout_alone_has() {
+    let mut world = World::new();
+    world.checkout.write(
+        "node_modules/helper/package.json",
+        "{ \"name\": \"helper\" }",
+    );
+    world.checkout.write("node_modules/helper/index.js", "");
+    let program = "site/wrangler/wrangler.js";
+    let own = fs::read_to_string(world.checkout.path.join(program)).unwrap();
+    let asks = own.replacen('\n', "\nimport \"helper\";\n", 1);
+    world.checkout.write(program, &asks);
+    world.revision = world
+        .checkout
+        .commit("feat: a program that asks for a package");
+    let said = unread(world.apply(&world.publish("one")));
+    assert!(said.contains("helper"), "{said}");
+    assert!(world.asked().is_empty(), "the program ran");
+}
+
+// Requirement: An apply's reads are made at the version's revision
+
+/// A later merge renames the Worker, and the Worker of the new name says that it
+/// runs the version. The version's own Worker is the one asked, deployed and
+/// reported, and the other stays as it is.
+#[test]
+fn a_worker_that_a_later_merge_renamed_is_asked_and_deployed_by_its_own_name() {
+    let mut world = World::new();
+    let name = |name: &str| {
+        let config = json!({ "name": name }).to_string();
+        world.checkout.write("site/wrangler.json", &config);
+        world.checkout.commit(&format!("feat: the Worker {name}"))
+    };
+    let revision = name("shop");
+    name("store");
+    world.revision = revision;
+    let version = world.publish("one");
+    let converged = format!("converged {}", version.index());
+    let other = json!({
+        "versions": {},
+        "deployments": [{
+            "id": "deployment-00",
+            "created_on": "2026-12-22T21:00:00.123456Z",
+            "annotations": { "workers/message": converged },
+            "versions": [{ "version_id": "version-1", "percentage": 100 }],
+        }],
+    })
+    .to_string();
+    fs::write(world.at.join("store.json"), &other).unwrap();
+
+    let given = world.given();
+    world
+        .target
+        .starts(&world.live(), &version, &given)
+        .unwrap();
+    let current = world.current();
+    assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
+    world.apply(&version).unwrap();
+    let running = world.target.report(&world.live(), &given).unwrap();
+    assert_eq!(&running.digest, version.index());
+    world.target.ended();
+
+    assert!(world.at.join("shop.json").exists());
+    let left = fs::read_to_string(world.at.join("store.json")).unwrap();
+    assert_eq!(left, other);
 }
 
 // Requirement: The cloudflare_workers adapter reads the mark of the latest deployment
@@ -386,7 +527,8 @@ fn an_apply_and_a_read_install_from_the_lockfile_and_run_no_install_script() {
         "the apply ran an install script"
     );
     let modules = world.checkout.path.join("site/node_modules");
-    fs::remove_dir_all(&modules).unwrap();
+    assert!(!modules.exists(), "the apply wrote in the checkout");
+    world.target.ended();
     assert_eq!(world.current(), Ok(version.index().clone()));
     assert!(modules.exists(), "nothing was installed");
     assert!(

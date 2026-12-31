@@ -11,9 +11,9 @@
 //! git prints it. A remote never answers, as one that is not there, in
 //! git's words naming its address. A folder that is not there, or that
 //! holds no repository, is answered in git's words for each. Any other
-//! run of git, every write among them, panics naming it: a unit test
-//! here writes nothing through git, and real git's writes are the
-//! binary tier's (`tests/end_to_end`).
+//! run of git panics naming it. Of its writes it answers one alone, the
+//! worktree of a deploy, as a copy of the checkout's files; real git's
+//! writes are the binary tier's (`tests/end_to_end`).
 
 use std::path::Path;
 
@@ -84,6 +84,17 @@ fn answer(args: &[String]) -> Ran {
             );
             Ran::exited(0, listed, "")
         }
+        ["cat-file", "-e", spec] => match repo.revparse_single(spec) {
+            Ok(_) => Ran::exited(0, "", ""),
+            Err(_) => Ran::exited(128, "", format!("fatal: Not a valid object name {spec}\n")),
+        },
+        // No checkout of a unit test holds a submodule.
+        ["ls-tree", "-r", "-z", "--full-tree", _] => Ran::exited(0, "", ""),
+        ["worktree", "add", .., made, _] => {
+            copied(Path::new(dir), Path::new(made));
+            Ran::exited(0, "", "")
+        }
+        ["worktree", "remove", ..] => Ran::exited(0, "", ""),
         ["cat-file", "blob", id] => {
             let blob = git2::Oid::from_str(id).and_then(|id| repo.find_blob(id));
             Ran::exited(0, blob.expect("a blob listed").content(), "")
@@ -91,6 +102,10 @@ fn answer(args: &[String]) -> Ran {
         ["rev-parse", "HEAD"] => {
             let head = repo.revparse_single("HEAD").expect("the checkout's head");
             Ran::exited(0, format!("{}\n", head.id()), "")
+        }
+        ["rev-parse", "--is-inside-work-tree", "HEAD"] => {
+            let head = repo.revparse_single("HEAD").expect("the checkout's head");
+            Ran::exited(0, format!("{}\n{}\n", !repo.is_bare(), head.id()), "")
         }
         ["status", "--porcelain", "--untracked-files=no"] => {
             let mut tracked = git2::StatusOptions::new();
@@ -206,5 +221,23 @@ fn answer(args: &[String]) -> Ran {
             "git {} was run, which the stand-in for a checkout does not answer",
             args.join(" ")
         ),
+    }
+}
+
+/// Each file of `from` copied to `to`, but git's own.
+fn copied(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("a worktree's folder");
+    for entry in std::fs::read_dir(from).expect("the checkout's files") {
+        let from = entry.expect("a file of the checkout").path();
+        let name = from.file_name().expect("a file's name");
+        if name == ".git" {
+            continue;
+        }
+        let to = to.join(name);
+        if from.is_dir() {
+            copied(&from, &to);
+        } else {
+            std::fs::copy(&from, &to).expect("a file copied");
+        }
     }
 }

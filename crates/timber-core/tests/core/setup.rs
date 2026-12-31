@@ -311,6 +311,7 @@ fn told(integration: &str, credential: &str, definition: Option<serde_json::Valu
         credential: CredentialName::of(credential).ok(),
         definition,
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![installation("production"), installation("staging")],
     }
 }

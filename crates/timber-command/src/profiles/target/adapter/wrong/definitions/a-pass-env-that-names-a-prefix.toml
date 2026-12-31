@@ -1,0 +1,3 @@
+# A pass_env that names every variable of a prefix.
+pass_env = ["FLY_REGION", "AWS_*"]
+apply = [["flyctl", "deploy"]]

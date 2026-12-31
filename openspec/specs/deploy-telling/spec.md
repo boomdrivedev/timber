@@ -332,8 +332,8 @@ with no key read.
 
 ### Requirement: A tool's program gets the deploy in variables
 
-A tell's program SHALL be run as written, with no shell and no terminal, in
-the checkout. It SHALL see what an apply's run sees, and `TIMBER_DRIVE`,
+A tell's program SHALL be run as written, with no shell and no terminal. It SHALL see what an apply's run sees, of the host's the few and
+those that `pass_env` of its integration's table names, and `TIMBER_DRIVE`,
 `TIMBER_INSTALLATION` as `<component>/<installation>`, `TIMBER_CHANNEL`,
 `TIMBER_STATE` as `started`, `succeeded`, `failed` or `inactive`, `TIMBER_ADDRESS`,
 `TIMBER_RUN`, the address of the run, and `TIMBER_WHY`, why it failed. One
@@ -343,6 +343,11 @@ that has no value SHALL be unset.
 
 - **WHEN** a job of GitHub Actions deploys `1.2.0` of `site`, whose channel is `stable`, to `production` at `https://acme.example`
 - **THEN** the program sees `TIMBER_VERSION=1.2.0`, `TIMBER_INSTALLATION=site/production`, `TIMBER_CHANNEL=stable`, `TIMBER_STATE=succeeded`, `TIMBER_ADDRESS=https://acme.example`, the drive, and in `TIMBER_RUN` the address of that job's run
+
+#### Scenario: A variable that the integration names
+
+- **WHEN** `[integrations.tracker]` names `pass_env = ["TRACKER_SITE"]`, and timber runs with `TRACKER_SITE` and `TRACKER_REGION` set
+- **THEN** the program sees `TRACKER_SITE` and no `TRACKER_REGION`
 
 #### Scenario: A host with no address to give
 
@@ -358,6 +363,53 @@ that has no value SHALL be unset.
 
 - **WHEN** a tell names `program = ["tracker", "{{version}}"]`
 - **THEN** the program is given `{{version}}` as written
+
+### Requirement: A tool's program of a bolt's version sees no credential of the policy
+
+For a version that a bolt wrote, neither a tell's program nor the git that writes
+its folder SHALL see a variable of the name of a credential that the policy
+names, whoever names it in `pass_env` (`timber-keeps-no-credential`).
+
+#### Scenario: A preview that a tool is told of
+
+- **WHEN** `flake` names the credential `FLAKE_RELEASES`, `[integrations.tracker]` names `pass_env = ["TRACKER_SITE", "FLAKE_RELEASES"]`, both are set, and the preview of `bolt/x` is deployed
+- **THEN** the program sees `TRACKER_SITE` and no `FLAKE_RELEASES`
+
+### Requirement: A tool's program runs in the version's folder
+
+A tell's program SHALL run in a worktree at the revision that the index of the
+version deployed names, at each state, `inactive` among them, and never in the
+checkout. It SHALL be made before the program's first run and removed once the
+tool is told. Where the version names no revision, or no worktree can be made,
+the program SHALL NOT be run, and the run SHALL say why; the deploy goes on.
+
+#### Scenario: A checkout at a later commit
+
+- **WHEN** the version is of `r2`, the checkout is at `r3`, whose `tracker.sh` is another, and an apply deploys the version
+- **THEN** `tracker` is told by the `tracker.sh` of `r2`, and the checkout stays as it is
+
+#### Scenario: A version with no revision
+
+- **WHEN** the index of the version names no revision
+- **THEN** the program is not run, the run names `tracker` and the index, and the deploy succeeds
+
+### Requirement: A tell's program that finds no file is said with what its folder holds
+
+Where a tell's program failed and said that a file or a package is not there, or a
+script of the version's folder cannot start, what the run says SHALL hold after the
+last words that the folder holds what git tracks alone: no installed package, and no
+file that git ignores. It SHALL claim no cause. Any other failure SHALL be said
+without it.
+
+#### Scenario: A package that a tell imports
+
+- **WHEN** `tracker.ts` imports the package `left-pad`, which the checkout has installed, and fails since the version's folder has none
+- **THEN** the run says that `tracker` was not told, its last words, and that no installed package is in the folder
+
+#### Scenario: A service that is down
+
+- **WHEN** `tracker.sh` fails, and its last words are `503`, which the service answered
+- **THEN** the run says that `tracker` was not told, and `503`, and nothing of the folder
 
 ### Requirement: A tool's program gets the version's issues
 

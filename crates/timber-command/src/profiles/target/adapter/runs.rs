@@ -17,11 +17,14 @@
 //! stops an operation of a definition that names one before it begins
 //! where the repository is unread.
 //!
-//! Each run sees the host's variables less those `drop` names, less
-//! those named as a credential of the installation, which a job's own
-//! variables may hold, less every `TIMBER_*` of the host's, and, for a
-//! version that a bolt wrote, less what proves who runs it and each credential
-//! that the policy names ([`withheld`]); then `env`, then the credentials, then,
+//! Each run sees, of the host's variables, the few that every program of an
+//! adapter sees ([`SEEN`](crate::profiles::run::SEEN)) and those that the
+//! installation's own table names in `pass_env`, less those named as a
+//! credential of the installation, which a job's own variables may hold, and, for a
+//! version that a bolt wrote, less each credential that the policy names
+//! ([`held_back::passed`]). What the definition names, timber says that it held back
+//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e);
+//! then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
 //! (a-reconciler-verifies-before-every-apply), and `TIMBER_PROOF`, the file
@@ -52,15 +55,21 @@ use timber_seams::{
 use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
+use super::held_back::{self, HeldBack};
+use super::packages::normal;
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
-use super::withheld;
+use super::REPOSITORY;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
+use crate::profiles::worktree;
 
-/// The variables of the host's an adapter's run never sees, beside those
-/// its definition drops: timber's own, which only an apply sets.
+/// The part of the reference that says where a run runs.
+const RUNS_IN: &str = "https://timber.dev/guides/integrations/targets/#where-a-run-runs";
+
+/// The variables of the host's an adapter's run never sees, whoever names
+/// them: timber's own, which only an apply sets.
 pub(crate) const DROPPED: &str = "TIMBER_*";
 
 /// The moment now, by the host's clock, in seconds since the Unix epoch.
@@ -82,6 +91,16 @@ pub struct Runs<'a> {
     pub repository: &'a SeamResult<RepositoryName>,
     pub given: &'a Given,
     pub source: &'a Source,
+}
+
+/// Where a definition's program keeps its state on a disk, each a folder by its
+/// path in the checkout.
+pub(super) struct StateAt {
+    /// That of what the installation deploys.
+    pub own: PathBuf,
+    /// The one that holds it, up to what a placeholder first names, and so also
+    /// the state that a program keeps under another name than the settings say.
+    pub any: PathBuf,
 }
 
 /// What an apply hands its runs beside the operation's own: the verified
@@ -156,13 +175,16 @@ pub(crate) struct Answer {
     pub ran: Ran,
     tool: Tool,
     args: Vec<String>,
+    /// What its folder holds, where a failure is answered with that.
+    folder: Option<String>,
 }
 
 impl Answer {
     /// Unreadable naming the command run, carrying its standard error,
-    /// trimmed, or its exit where it printed nothing.
+    /// trimmed, or its exit where it printed nothing, and what its folder holds
+    /// where that is said.
     pub fn failed(&self) -> SeamError {
-        self.tool.failed(&self.args, &self.ran)
+        beside(self.folder.clone(), self.tool.failed(&self.args, &self.ran))
     }
 
     /// Unreadable naming `what` of the run, for `said`, as the operation's
@@ -172,19 +194,78 @@ impl Answer {
     }
 }
 
+/// `not`, of a program that failed, with `folder`, what its folder holds, on a line
+/// after the program's own words.
+fn beside(folder: Option<String>, mut not: SeamError) -> SeamError {
+    if let (Some(folder), SeamError::Unreadable(u)) = (folder, &mut not) {
+        let words = u.said.take().map_or_else(String::new, |said| said + "\n");
+        u.said = Some(words + &folder);
+    }
+    not
+}
+
 impl<'a> Runs<'a> {
+    /// What the runs do not see though the definition names it, and where to name
+    /// it. What `env` or a credential sets is timber's to give.
+    pub(super) fn held_back(&self) -> HeldBack<'a> {
+        let (definition, table) = (self.definition, self.table);
+        let is_set =
+            |name: &str| definition.env.contains_key(name) || table.credentials.contains_key(name);
+        HeldBack::none(self.installation, &definition.name).of(
+            definition.named(),
+            &table.pass_env,
+            self.given,
+            is_set,
+        )
+    }
+
     /// The operation begun: its `{{scratch}}` made, empty, and each
     /// credential the installation names held as the definition hands it;
     /// unreadable naming the credential, with no program run, where the
     /// host cannot hold its file in memory.
     pub fn begin(&'a self) -> SeamResult<Operation<'a>> {
-        let mut credentials = Vec::new();
-        for (variable, name) in &self.table.credentials {
-            let named = Named(self.installation);
-            let how = self.definition.credentials.unwrap_or(Handed::Path);
-            let held = Held::of(how, self.given, name, &named, self.source)?;
-            credentials.push((variable.clone(), held));
-        }
+        self.with_none_held()?.holding()
+    }
+
+    /// The operation begun as [`Runs::begin`] begins it, the program's packages
+    /// installed before any credential is held for its runs.
+    pub fn begin_installed(&'a self) -> SeamResult<Operation<'a>> {
+        let operation = self.with_none_held()?;
+        operation.install()?;
+        operation.holding()
+    }
+
+    /// The folder that the runs run in; unreadable where it leaves the checkout.
+    pub(super) fn folder(&self) -> SeamResult<PathBuf> {
+        let operation = self.with_none_held()?;
+        operation.folder(&operation.values(None))
+    }
+
+    /// Where the program keeps its state on a disk, as the definition says;
+    /// unreadable naming `folder` or `state` where either leaves the checkout.
+    pub(super) fn state(&self) -> SeamResult<Option<StateAt>> {
+        let Some(state) = &self.definition.state else {
+            return Ok(None);
+        };
+        let operation = self.with_none_held()?;
+        let values = operation.values(None);
+        let folder = operation.folder(&values)?;
+        let folder = folder.strip_prefix(&self.checkout).unwrap_or(&folder);
+        let own = filled(state, &values).expect("a state names nothing of the version");
+        operation.inside("state", &own)?;
+        let fixed = state.split("{{").next().unwrap_or_default();
+        let any = match fixed.rsplit_once('/') {
+            Some((any, _)) if fixed.len() < state.len() => any,
+            _ => own.as_str(),
+        };
+        Ok(Some(StateAt {
+            any: normal(&folder.join(any)),
+            own: normal(&folder.join(own)),
+        }))
+    }
+
+    /// The operation with its `{{scratch}}` alone.
+    fn with_none_held(&'a self) -> SeamResult<Operation<'a>> {
         let scratch = tempfile::Builder::new()
             .prefix("timber-scratch-")
             .tempdir()
@@ -198,13 +279,25 @@ impl<'a> Runs<'a> {
         Ok(Operation {
             runs: self,
             scratch,
-            credentials,
+            credentials: Vec::new(),
             at: OnceCell::new(),
         })
     }
 }
 
 impl Operation<'_> {
+    /// It with each credential that the installation names held for its runs.
+    fn holding(mut self) -> SeamResult<Self> {
+        let runs = self.runs;
+        for (variable, name) in &runs.table.credentials {
+            let named = Named(runs.installation);
+            let how = runs.definition.credentials.unwrap_or(Handed::Path);
+            let held = Held::of(how, runs.given, name, &named, runs.source)?;
+            self.credentials.push((variable.clone(), held));
+        }
+        Ok(self)
+    }
+
     /// The operation's own empty folder, `{{scratch}}`.
     pub fn scratch(&self) -> &Path {
         self.scratch.path()
@@ -287,18 +380,26 @@ impl Operation<'_> {
             return Ok(runs.checkout.clone());
         };
         let folder = filled(folder, values).expect("a folder names nothing of the version");
+        self.inside("folder", &folder)?;
+        Ok(runs.checkout.join(folder))
+    }
+
+    /// That `text`, which the definition's `key` fills to, is a path inside the
+    /// checkout; unreadable naming `key` where it is absolute or leaves it.
+    fn inside(&self, key: &str, text: &str) -> SeamResult<()> {
+        let runs = self.runs;
         let refused = |said: String| {
             SeamError::unreadable(
                 runs.source,
-                format!("the folder of {}", Named(runs.installation)),
+                format!("the {key} of {}", Named(runs.installation)),
                 Some(format!(
-                    "folder is {folder}, which {said}; folder is a path inside the checkout {}",
+                    "{key} is {text}, which {said}; {key} is a path inside the checkout {}",
                     runs.checkout.display()
                 )),
             )
         };
         let mut depth = 0usize;
-        for part in Path::new(&folder).components() {
+        for part in Path::new(text).components() {
             match part {
                 Component::Normal(_) => depth += 1,
                 Component::CurDir => {}
@@ -312,11 +413,49 @@ impl Operation<'_> {
                 }
             }
         }
-        Ok(runs.checkout.join(folder))
+        Ok(())
     }
 
-    /// The variables of the host's a run does not see, each credential's
-    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
+    /// What the folder of the runs holds, where they are a definition's of the
+    /// repository's own in the version's folder; none elsewhere. A file that git
+    /// ignores, or a package installed beside the program, is not there, and a program
+    /// that reads one seldom says so.
+    fn holds(&self) -> Option<String> {
+        let runs = self.runs;
+        if runs.definition.origin != REPOSITORY || !worktree::is_one(&runs.checkout) {
+            return None;
+        }
+        let packages = match runs.definition.packages {
+            Some(_) => "",
+            None => ", and name packages = \"bun\" in the definition where it needs packages",
+        };
+        Some(format!(
+            "the program ran in a folder of the version's commit, which holds what git tracks \
+             alone, and so no file that git ignores: have it read none, hand it a secret as a \
+             credential{packages}: {RUNS_IN}"
+        ))
+    }
+
+    /// `not`, why a run of `program` did not end well, with what its folder holds
+    /// where it ran and failed, or is a script there that cannot start.
+    fn beside_its_folder(&self, program: &str, not: SeamError) -> SeamError {
+        let ran = matches!(&not, SeamError::Unreadable(u) if u.ended.is_some());
+        match ran || program.contains('/') {
+            true => beside(self.holds(), not),
+            false => not,
+        }
+    }
+
+    /// `program`, whose runs see of the host's variables the few that every
+    /// program sees and those named for it.
+    pub(super) fn tool(&self, program: impl Into<PathBuf>) -> Tool {
+        let runs = self.runs;
+        let named = held_back::passed(&runs.table.pass_env, runs.given);
+        Tool::new(program, runs.source.clone()).seeing(named)
+    }
+
+    /// The variables of the host's a run does not see though they are named
+    /// for it, each credential's own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
     /// installation's channel in `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`, and, for an
     /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
@@ -325,9 +464,9 @@ impl Operation<'_> {
         applying: Option<&Applying<'_>>,
     ) -> (Vec<&str>, Vec<(String, OsString)>) {
         let definition = self.runs.definition;
-        let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
-        drop.push(DROPPED);
-        drop.extend(withheld(definition, self.runs.given));
+        let mut drop: Vec<&str> = vec![DROPPED];
+        let of_the_policy = self.runs.given.withheld().into_iter().flatten();
+        drop.extend(of_the_policy.map(CredentialName::as_str));
         drop.extend(
             self.runs
                 .table
@@ -409,11 +548,12 @@ impl Operation<'_> {
                 .next()
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
-            let tool = Tool::new(program, self.runs.source.clone());
+            let tool = self.tool(&program);
             let ran = match terminal {
-                true => tool.attended(Some(&dir), &args, &drop, &set, &[0])?,
-                false => tool.output(Some(&dir), &args, &drop, &set, &[0])?,
+                true => tool.attended(Some(&dir), &args, &drop, &set, &[0]),
+                false => tool.output(Some(&dir), &args, &drop, &set, &[0]),
             };
+            let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
             last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
@@ -491,9 +631,15 @@ impl Operation<'_> {
             .next()
             .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
         let args: Vec<String> = filled_run.collect();
-        let tool = Tool::new(program, source.clone());
-        let ran = tool.ran(Some(&dir), &args, &drop, &set)?;
-        Ok(Answer { ran, tool, args })
+        let tool = self.tool(&program);
+        let ran = tool.ran(Some(&dir), &args, &drop, &set);
+        let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+        Ok(Answer {
+            ran,
+            tool,
+            args,
+            folder: self.holds(),
+        })
     }
 }
 
@@ -654,11 +800,13 @@ mod tests {
         assert!(tool.calls().iter().all(|call| call.input.is_none()));
     }
 
+    // Requirement: A run sees the few, and what is named for it
+
     #[test]
-    fn the_hosts_variables_are_seen_less_those_dropped_and_env_is_set_after() {
+    fn a_variable_is_seen_by_the_word_of_the_installations_table_alone() {
         let tool = StandIn::quiet("tool");
         let definition = read(
-            "drop = [\"ALCHEMY_*\", \"CLOUDFLARE_API_TOKEN\"]\n\
+            "pass_env = [\"CLOUDFLARE_API_TOKEN\"]\n\
              env = { ALCHEMY_HOME = \"{{scratch}}\" }\n\
              apply = [[\"tool\"]]\n",
         );
@@ -667,10 +815,15 @@ mod tests {
             ("ALCHEMY_HOME", "/home/a/.alchemy"),
             ("CLOUDFLARE_API_TOKEN", "the host's token"),
             ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
+            ("SITE_REGION", "west"),
+            ("SSL_CERT_FILE", "/etc/ssl/cert.pem"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("LC_ALL", "C"),
             ("TIMBER_INDEX", "a host's own"),
         ];
+        let named = json!({ "pass_env": ["SITE_REGION", "CLOUDFLARE_ACCOUNT_ID", "ALCHEMY_HOME"] });
         let scratch = under_env(&host, || {
-            operating(&definition, json!({}), &Given::none(), |runs| {
+            operating(&definition, named, &Given::none(), |runs| {
                 let operation = runs.begin().unwrap();
                 operation.run(&definition.apply, None).unwrap();
                 operation.scratch().to_path_buf()
@@ -681,10 +834,23 @@ mod tests {
         assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
         assert_eq!(call.var("TIMBER_INDEX"), None);
         assert_eq!(call.var("ALCHEMY_HOME"), Some(scratch.as_os_str()));
-        assert_eq!(
-            call.var("CLOUDFLARE_ACCOUNT_ID"),
-            Some(OsStr::new("the host's account"))
-        );
+        for seen in [
+            "PATH",
+            "CLOUDFLARE_ACCOUNT_ID",
+            "SITE_REGION",
+            "SSL_CERT_FILE",
+            "https_proxy",
+            "LC_ALL",
+        ] {
+            assert!(call.var(seen).is_some(), "{seen}");
+        }
+        let unnamed = under_env(&host, || {
+            operating(&definition, json!({}), &Given::none(), |runs| {
+                runs.begin().unwrap().run(&definition.apply, None).unwrap()
+            });
+            tool.calls().pop().unwrap()
+        });
+        assert_eq!(unnamed.var("SITE_REGION"), None);
     }
 
     // Requirement: Placeholders name the settings and what timber gives
@@ -789,7 +955,7 @@ mod tests {
         assert_eq!(call.args_text(), ["deploy"]);
     }
 
-    // Requirement: A run sees the host's variables less those the definition drops
+    // Requirement: A run sees the few, and what is named for it
 
     #[test]
     fn a_credential_of_the_jobs_own_variables_is_seen_in_the_tools_variable_alone() {

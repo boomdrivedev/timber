@@ -25,3 +25,4 @@ pub mod target;
 pub mod tools;
 pub(crate) mod tree;
 pub mod workflow;
+pub(crate) mod worktree;

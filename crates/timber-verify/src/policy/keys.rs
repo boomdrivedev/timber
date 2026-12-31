@@ -23,6 +23,7 @@ use toml::{Table, Value};
 use super::making::{
     key_table, DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS, DEFINITION_MAKING_KEYS,
 };
+use super::pass_env::{PASS_ENV, PASS_ENV_IN_PLACE_OF_DROP};
 use super::{
     table_name, APPLIES, CODEBUILD, CODEBUILD_KEYS, DOMAIN, ENDS, MACHINES, PREVIEW, PUBLIC_KEY,
     STARTS, TRUSTED_ROOT, VOUCHES,
@@ -323,14 +324,15 @@ const WORKFLOW: Keys = Keys::of(&["action"]);
 const SECRETS: Keys = Keys::of(&["store", "sign_in"]);
 
 /// The keys that a target's definition holds, wherever it is written.
-pub const DEFINITION_KEYS: [&str; 14] = [
+pub const DEFINITION_KEYS: [&str; 15] = [
     "settings",
     "credentials",
     "credential",
-    "drop",
+    PASS_ENV,
     "env",
     "at_revision",
     "folder",
+    "state",
     "packages",
     "apply",
     "asking",
@@ -361,8 +363,8 @@ pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"]
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
-const ADAPTER_KEYS: [&str; 16] = {
-    let mut all = [RELEASE; 16];
+const ADAPTER_KEYS: [&str; 17] = {
+    let mut all = [RELEASE; 17];
     all[DEFINITION_KEYS.len()] = TELLS;
     let mut at = 0;
     while at < DEFINITION_KEYS.len() {
@@ -375,7 +377,12 @@ const ADAPTER_KEYS: [&str; 16] = {
 const DEFINITION: Keys = Keys {
     read: &ADAPTER_KEYS,
     refused: &DEFINITION_MAKING_KEYS,
-    renamed: &[],
+    renamed: &[Renamed {
+        was: "drop",
+        now: PASS_ENV,
+        anew: |_| None,
+        takes: PASS_ENV_IN_PLACE_OF_DROP,
+    }],
     not_yet: &[],
     also: "",
 };
@@ -389,7 +396,14 @@ const DEFINITION_KEY: Keys = Keys {
     also: "",
 };
 const DEFINITION_TELLS: Keys = Keys::of(&["deployment"]);
-const DEFINITION_TELL: Keys = Keys::of(&TELL_KEYS);
+/// The tell's reader refuses `pass_env`, saying which integration's table holds it.
+const DEFINITION_TELL: Keys = Keys {
+    read: &TELL_KEYS,
+    refused: &[PASS_ENV],
+    renamed: &[],
+    not_yet: &[],
+    also: "",
+};
 const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
 const DEFINITION_ASKING: Keys = Keys::of(&DEFINITION_ASKING_KEYS);
 const DEFINITION_SETTING: Keys = Keys::of(&DEFINITION_SETTING_KEYS);

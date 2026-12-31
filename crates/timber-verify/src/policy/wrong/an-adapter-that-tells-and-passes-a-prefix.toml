@@ -1,0 +1,4 @@
+# A tell that names every variable of a prefix.
+[adapters.tracker.tells.deployment]
+program = ["tracker"]
+pass_env = ["TRACKER_*"]

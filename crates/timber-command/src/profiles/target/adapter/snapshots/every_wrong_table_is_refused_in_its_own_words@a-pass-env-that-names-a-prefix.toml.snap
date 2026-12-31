@@ -1,0 +1,8 @@
+---
+source: crates/timber/src/profiles/target/adapter/table.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(),\nTable::read(&alchemy(MAPPED), &installation, &source()),),\n(\"read where the adapter takes no credentials\".to_string(),\nTable::read(&alchemy(\"\"), &installation, &source()),),\n(\"read where the adapter takes one credential\".to_string(),\nTable::read(&alchemy(ONE), &installation, &source()),),])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/tables/a-pass-env-that-names-a-prefix.toml
+---
+read: the target (alchemy) could not read pass_env of installation production of control-plane; it said: the table names "AWS_*" in pass_env, and pass_env names variables, each by its whole name; the alchemy adapter reads draft, files, stack, stage, credentials and pass_env
+read where the adapter takes no credentials: the target (alchemy) could not read pass_env of installation production of control-plane; it said: the table names "AWS_*" in pass_env, and pass_env names variables, each by its whole name; the alchemy adapter reads draft, files, stack, stage and pass_env
+read where the adapter takes one credential: the target (alchemy) could not read pass_env of installation production of control-plane; it said: the table names "AWS_*" in pass_env, and pass_env names variables, each by its whole name; the alchemy adapter reads draft, files, stack, stage, credential and pass_env

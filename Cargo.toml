@@ -127,6 +127,8 @@ shlex = "1.3"
 # to Cargo.lock.
 sluice-core = { git = "https://github.com/boomdrivedev/sluice", rev = "a2963842066b943185b9f2c4e37ddee5969156a8" }
 sluice-seams = { git = "https://github.com/boomdrivedev/sluice", rev = "a2963842066b943185b9f2c4e37ddee5969156a8" }
+# The setups that timber's action installs, which the binary tier deploys by, each.
+sluice-setup = { git = "https://github.com/boomdrivedev/sluice", rev = "a2963842066b943185b9f2c4e37ddee5969156a8" }
 # RFC 8785's JSON, of which a store's tree leaf is the hash: timber-verify's
 # tests hold weir-tree's leaf to it
 # (a-stores-tree-leaf-is-the-hash-of-its-events-number-parent-name-writer-and-arguments).

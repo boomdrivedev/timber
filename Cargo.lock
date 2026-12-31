@@ -8536,6 +8536,7 @@ dependencies = [
  "sigstore-verify",
  "sluice-core",
  "sluice-seams",
+ "sluice-setup",
  "ssh-key",
  "tar",
  "tempfile",

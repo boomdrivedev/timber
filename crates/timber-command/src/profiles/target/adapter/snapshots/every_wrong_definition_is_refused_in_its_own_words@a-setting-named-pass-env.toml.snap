@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-setting-named-pass-env.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names settings.pass_env, and pass_env is the installation's list of the host's variables that its runs see, never a setting

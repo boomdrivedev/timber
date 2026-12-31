@@ -1090,6 +1090,7 @@ fn applying_told(world: &FakeWorld) -> Digest {
         credential: None,
         definition: Some(json!({ "program": ["tracker"] })),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![InstallationId {
             component: None,
             name: cache(),

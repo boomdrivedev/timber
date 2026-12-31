@@ -487,6 +487,24 @@ describe("the built site", () => {
     expect(builtFaults("names")).toEqual([]);
   });
 
+  // The program is the deploy, so no check of timber's can say this for the reader.
+  test("says who can use an Alchemy stage's key, and advises one for each installation", () => {
+    const html = readFileSync(join(dist, "guides/integrations/targets/index.html"), "utf8");
+    const from = html.indexOf('id="who-can-use-a-stages-key"');
+    expect(from).toBeGreaterThan(-1);
+    const section = html.slice(from, html.indexOf("<h3", from)).replace(/<[^>]+>/g, "");
+    const words = section.replace(/\s+/g, " ");
+    for (const said of [
+      "The program is the deploy",
+      "merged code can use the installation’s key while it deploys",
+      "what the key opens",
+      "who may merge",
+      "an account or a key of its own",
+    ]) {
+      expect(words).toContain(said);
+    }
+  });
+
   test("links the overview from the start page", () => {
     expect(hrefs("index.html", "a[href]")).toContain("/overview/");
   });

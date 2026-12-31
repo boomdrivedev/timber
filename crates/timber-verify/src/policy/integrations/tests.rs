@@ -675,6 +675,50 @@ fn deployments_credential_that_is_no_name_is_in_no_words() {
     assert!(!said(repo.policy().tools_told(&at)).contains("4f2a9c1"));
 }
 
+// Requirement: An integration names what its tell's program sees of the host
+
+const TELL: &str = "\n[adapters.tracker.tells.deployment]\nprogram = [\"tracker\"]\n";
+
+#[test]
+fn deployments_told_by_a_program_pass_what_the_integrations_table_names() {
+    let tracker = |keys: &str| {
+        let site = "[installations.site.production]\nchannel = \"stable\"\n";
+        format!(
+            "{}{site}{TELL}\n[integrations.tracker]\n{keys}",
+            component("site")
+        )
+    };
+    let named = "pass_env = [\"TRACKER_SITE\"]\n";
+    let told_with = |keys: &str| told(&tracker(keys)).remove(0).pass_env;
+    assert_eq!(told_with("deployments = true\n"), [""; 0]);
+    assert_eq!(
+        told_with(&format!("deployments = true\n{named}")),
+        ["TRACKER_SITE"]
+    );
+    refused(&tracker(named), &["[integrations.tracker]", "pass_env"]);
+    refused(
+        &tracker("deployments = true\npass_env = [\"TRACKER_*\"]\n"),
+        &["[integrations.tracker]", "whole name"],
+    );
+}
+
+/// The words say the line to write, and in the table of each integration that
+/// tells by it.
+#[test]
+fn definition_of_a_tell_that_names_pass_env_is_refused_with_the_line_to_write() {
+    let tell = format!("{TELL}pass_env = [\"TRACKER_SITE\"]\n");
+    let line = "write pass_env = [\"TRACKER_SITE\"] in [integrations.";
+    refused(
+        &tell,
+        &[
+            "[adapters.tracker.tells.deployment]",
+            &format!("{line}tracker]"),
+        ],
+    );
+    let alerts = format!("{tell}\n[integrations.alerts]\nadapter = \"tracker\"\n");
+    refused(&alerts, &[&format!("{line}alerts]")]);
+}
+
 // Requirement: timber gives the adapter jira
 
 const SITE: &str = "https://acme.atlassian.net";
@@ -722,6 +766,7 @@ fn jira_keeps_versions_and_is_told_of_deploys() {
             credential: CredentialName::of("JIRA_DEPLOYS").ok(),
             definition: None,
             settings: BTreeMap::from([("site".into(), SITE.into())]),
+            pass_env: Vec::new(),
             installations: vec![InstallationId {
                 component: Some(ComponentName::new("site")),
                 name: InstallationName::new("production"),

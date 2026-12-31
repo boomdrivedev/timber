@@ -32,17 +32,15 @@ const OFF: &str = "TIMBER_HOOK_ENABLED";
 /// `git` run in the checkout at `at` with `args`, with no hook and no monitor of the
 /// files; unreadable in git's words where it exits other than zero. A filter still
 /// runs, which the tree's own attributes pick among those that the person's
-/// configuration names, so git and each sees none of the variables that `withheld`
-/// names, as a tool's run drops them.
+/// configuration names, so git and each sees of the host's variables what `git` does
+/// and none of timber's.
 pub(crate) fn git_with_no_hook<S: AsRef<OsStr>>(
     git: &Tool,
     at: &Path,
     args: &[S],
-    withheld: &[&str],
 ) -> SeamResult<Ran> {
     let mut drop = GIT_REPOSITORY_ENV.to_vec();
     drop.push(DROPPED);
-    drop.extend(withheld);
 
     let listing = ["config", "--null", "--name-only", "--get-regexp", NAMED];
     let mut all = vec![OsStr::new("-C"), at.as_os_str()];
@@ -71,8 +69,10 @@ fn hooks(listed: &[u8]) -> BTreeSet<&[u8]> {
 #[cfg(test)]
 pub(crate) mod stand_in {
     use crate::profiles::run::Call;
+    use crate::profiles::worktree::WHOLE;
 
-    /// What a stand-in for git is asked by `call`, less what turns hooks and the monitor off;
+    /// What a stand-in for git is asked by `call`, less what turns hooks, the monitor, a sparse checkout
+    /// and the index's lock off;
     /// none where it is asked which hooks the settings name.
     pub(crate) fn asked(call: &Call) -> Option<Vec<String>> {
         let mut args = call.args_text();
@@ -82,7 +82,10 @@ pub(crate) mod stand_in {
         if args.get(3).is_some_and(|arg| arg == super::NO_FOLDER) {
             args.drain(2..6);
         }
-        args.retain(|arg| !arg.starts_with("--config-env=hook."));
+        args.retain(|arg| !arg.starts_with("--config-env=hook.") && arg != "--no-optional-locks");
+        if args.get(3).is_some_and(|arg| arg == WHOLE) {
+            args.drain(2..4);
+        }
         Some(args)
     }
 }
@@ -103,13 +106,14 @@ mod tests {
             })
         });
         let tool = Tool::new("git", Source::new(Seam::Host, "git"));
+        let tool = tool.seeing(["TIMBER_SIGN_IN_TOKEN"]);
         let host = [
             ("TIMBER_SIGN_IN_TOKEN", "the job's"),
             ("AWS_PROFILE", "the person's"),
             ("LANG", "C"),
         ];
         under_env(&host, || {
-            git_with_no_hook(&tool, Path::new("/work"), &["status"], &["AWS_*"]).unwrap();
+            git_with_no_hook(&tool, Path::new("/work"), &["status"]).unwrap();
         });
         let calls = git.calls();
         for call in &calls {

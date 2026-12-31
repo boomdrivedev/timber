@@ -240,6 +240,47 @@ change no exit. With no remote or no such answer it SHALL say nothing.
 - **WHEN** `refs/remotes/origin/HEAD` names `trunk`, and the repository holds no `main`
 - **THEN** no line warns
 
+### Requirement: timber check names each variable that a definition mentions and no run sees
+
+Where a command line of a definition of the repository's mentions a variable, as
+`$NAME`, `${NAME}` or `env.NAME`, that a run of it does not see, since not each
+installation that deploys by it names it, `timber check` SHALL warn, naming the
+definition, the variable and the `pass_env` line to write in the installation's
+table, or, for the program of its tell, in the integration's. The warning SHALL refuse nothing and change no exit.
+
+#### Scenario: A variable that nobody names
+
+- **WHEN** `[adapters.fly]` runs `sh -c 'flyctl deploy --region $FLY_REGION'` and names no `pass_env`
+- **THEN** it exits 0, and a line begins `warning: ` and holds `[adapters.fly]` and `pass_env = ["FLY_REGION"]`
+
+#### Scenario: A variable of a tell
+
+- **WHEN** the program of `[adapters.tracker.tells.deployment]` mentions `$TRACKER_SITE`, and `[integrations.tracker]` names no `pass_env`
+- **THEN** a line holds `pass_env = ["TRACKER_SITE"]` and `[integrations.tracker]`
+
+#### Scenario: A variable that a run sees
+
+- **WHEN** a command line mentions `$HOME`, `$TIMBER_INDEX` and a variable that the definition's `env` sets
+- **THEN** no line warns of them
+
+### Requirement: timber check warns of an own adapter that names no state
+
+A definition of the repository's own that deploys SHALL be warned of where it
+names neither `state` nor `at_revision = true`, since what its program writes
+beside itself goes away with the worktree of the deploy. The warning SHALL say to
+name that folder in `state` where the program keeps its state there, and
+`packages` where it needs installed ones. It SHALL refuse nothing.
+
+#### Scenario: A definition that says nothing of its state
+
+- **WHEN** `[adapters.fly]` names `apply` and neither `state` nor `at_revision`
+- **THEN** timber check warns of `[adapters.fly]` naming `state`, and exits 0
+
+#### Scenario: A definition that says where it runs
+
+- **WHEN** `[adapters.fly]` names `at_revision = true`, or names `state`
+- **THEN** timber check warns of neither
+
 ### Requirement: The task that runs timber check is the repository's own
 
 A repository SHALL run `timber check` from a task that it writes itself.
