@@ -272,6 +272,17 @@ impl Host {
         (version, index, followed)
     }
 
+    /// The worktrees that git lists of an apply's previews, by their folder. A
+    /// build's own checkout, under `timber/builds`, stays for the next asking.
+    fn previews_trees(&self) -> Vec<String> {
+        let listed = self.scratch.repo.git(&["worktree", "list", "--porcelain"]);
+        let trees = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+        trees
+            .filter(|at| at.contains("/.git/timber/previews/"))
+            .map(str::to_string)
+            .collect()
+    }
+
     /// The index that the preview of `channel` runs, none where none is there.
     fn previewed(&self, channel: &str) -> Option<String> {
         let state = self
@@ -410,8 +421,7 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
     let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
     assert_eq!(left, writing);
-    let checkouts = repo.git(&["worktree", "list", "--porcelain"]);
-    assert_eq!(checkouts.matches("worktree ").count(), 1, "{checkouts}");
+    assert_eq!(host.previews_trees(), [""; 0]);
 }
 
 /// The repository's hooks are the person's: one can hand the tree that git just
@@ -470,7 +480,7 @@ fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
 }
 
 /// timber is killed while a bolt's deploy runs, so nothing of it removes the
-/// bolt's tree. The next apply does, and git lists the person's checkout alone.
+/// bolt's tree. The next apply does, and git lists no tree of a preview.
 #[test]
 fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     let host = Host::new();
@@ -484,19 +494,15 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     host.land("feat: the site");
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
 
-    let checkouts = || {
-        let listed = repo.git(&["worktree", "list", "--porcelain"]);
-        listed.matches("worktree ").count()
-    };
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
-    assert_eq!(checkouts(), 2);
+    assert_eq!(host.previews_trees().len(), 1);
 
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
-    assert_eq!(checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
     let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
     let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
     let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();

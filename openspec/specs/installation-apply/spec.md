@@ -147,7 +147,7 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 #### Scenario: The person's checkout
 
 - **WHEN** that checkout holds a change to a tracked file
-- **THEN** its head and that file are as they were, and `git worktree list` names it alone
+- **THEN** its head and that file are as they were, and `git worktree list` names no worktree that the apply made
 
 ### Requirement: A worktree that a killed apply left is removed by the next
 
@@ -159,7 +159,7 @@ lock it cannot read, and any other of the repository's.
 #### Scenario: A kill
 
 - **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
-- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+- **THEN** the version goes out, `git worktree list` names no worktree that an apply made, and the checkouts of the builds stay
 
 #### Scenario: Two at once
 
