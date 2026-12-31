@@ -1342,6 +1342,7 @@ mod tests {
 
         fn binding(&self) -> Binding {
             Binding {
+                state: None,
                 drive: crate::profiles::drive_store::drive::open::local(),
                 seams: self.fakes.seams(),
                 store: Source::new(Seam::Store, "layout /srv/timber/layout"),

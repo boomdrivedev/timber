@@ -1836,6 +1836,7 @@ pub fn bind_in(
     let git = timber_core::GitCommand::run_by(profiles::run::git);
     Ok(Binding {
         drive: drive.clone(),
+        state: Some(place.state.clone()),
         seams: Seams {
             store: bound,
             build: profiles::build::bind(repository),

@@ -24,6 +24,59 @@ no repository, so an asker tells it from anything else on the port.
 - **WHEN** `timber serve` runs on a host
 - **THEN** it answers `GET http://127.0.0.1:7420/serving.json` with a document naming timber, its tree, its build and its process id, and no flag or setting is read that would move the address
 
+### Requirement: A taken address stops no command
+
+A process that finds another listening at the address SHALL stay up, SHALL
+lead its stores and SHALL answer its socket as one that has the address
+does. Its `hello` SHALL say in `address_taken` who holds the address,
+`timber` or `program`, and SHALL leave the member out where the process has
+the address.
+
+#### Scenario: A second home
+
+- **WHEN** the process of one home answers at the address, and `timber serve --managed` runs in another home on the computer
+- **THEN** the second process stays up, a publish and a status of its home are answered, and its `hello` gives `address_taken` as `timber`
+
+#### Scenario: A program that is no timber
+
+- **WHEN** a program that is no timber listens at the port, on `127.0.0.1` or on every address
+- **THEN** the process stays up, and its `hello` gives `address_taken` as `program`
+
+### Requirement: The process takes the address once it is free
+
+A process without the address SHALL try for it each second and SHALL take it
+once nothing listens there, with no restart. It SHALL NOT take the address
+from a process that listens there, on that address or on every address, and
+its tries SHALL NOT keep another timber from ending idle.
+
+#### Scenario: The first home's process ends
+
+- **WHEN** the process that holds the address ends while a second home's process runs
+- **THEN** the second answers at the address within seconds, by the same process id, and its `hello` leaves out `address_taken`
+
+#### Scenario: A program that goes on listening
+
+- **WHEN** another program listens at the port on every address, and the process has tried for the address three times
+- **THEN** that program is still given each connection
+
+### Requirement: A command that needs the address says who holds it
+
+A command that needs the address SHALL use only the process on its own
+home's socket. Where another holds the address, it SHALL be unreadable
+naming the address, who holds it and what to do. Where no process of its
+home runs, it SHALL then start none. No command that needs no address SHALL
+say anything of it, but `timber status`.
+
+#### Scenario: The page of a second home
+
+- **WHEN** another home's process answers at the address, and `timber status --page` runs
+- **THEN** it exits 3 saying that the timber of another user or home answers there, and prints no page
+
+#### Scenario: A publish of a second home
+
+- **WHEN** another home's process answers at the address, and `timber publish` runs
+- **THEN** it publishes, and says nothing of the address
+
 ### Requirement: An older and a newer timber read one serving document
 
 `/serving.json` SHALL give the tree under `revision` too, which an asker
@@ -315,7 +368,7 @@ be bound SHALL be its binding's answer (58).
 #### Scenario: A layout of a repository none named
 
 - **WHEN** `GET /agentplot/none/npm/x` is asked, and the host's file names no `agentplot/none`
-- **THEN** the answer is absent as its status would be, and nothing is rendered
+- **THEN** the answer is absent as its status would be, says that the timber there can be another home's and that `timber status` tells, and nothing is rendered
 
 ### Requirement: A repository's page and its JSON are its whole status answer
 
@@ -645,7 +698,7 @@ that the last run ended with no line (`a-resident-writes-why-it-ends`).
 
 #### Scenario: An error
 
-- **WHEN** the process holds the lock and its address cannot be bound
+- **WHEN** the process holds the lock and its address cannot be bound, for another reason than that it is taken
 - **THEN** the last line names the error and the address, and the exit is 3
 
 #### Scenario: A killed process
