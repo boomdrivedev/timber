@@ -469,6 +469,62 @@ fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
     }
 }
 
+/// timber is killed while a bolt's deploy runs, so nothing of it removes the
+/// bolt's tree. The next apply does, and git lists the person's checkout alone.
+#[test]
+fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let once = host.scratch.path().join("killed");
+    let once = once.display();
+    let kills = format!("[ -e '{once}' ] || {{ : > '{once}'; kill -9 $PPID; exit 1; }}\n{DEPLOY}");
+    repo.write("deploy.sh", &kills);
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+
+    let checkouts = || {
+        let listed = repo.git(&["worktree", "list", "--porcelain"]);
+        listed.matches("worktree ").count()
+    };
+    let args = ["apply", "preview", "--json"];
+    let killed = command(&host.scratch.path(), &repo.path, &args).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    assert_eq!(checkouts(), 2);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(checkouts(), 1);
+    let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
+    let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
+    let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// `bolt/fix#12` gives no channel, since a shell could read its name. The apply
+/// says so beside the good bolt's answer, puts that one out, and is no success.
+#[test]
+fn a_bolt_whose_name_gives_no_channel_is_told_beside_one_that_goes_out() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    repo.git(&["push", "-q", "origin", "main:refs/heads/bolt/fix#12"]);
+
+    let (code, json) = host.timber(&["apply", "preview"]);
+    assert_ne!(code, Some(0), "{json}");
+    let answered = json["value"]["channels"].as_array().unwrap();
+    assert_eq!(answered.len(), 2, "{json}");
+    assert_eq!(answered[0]["value"]["applied"], true, "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(answered[1]["branch"], "bolt/fix#12", "{json}");
+    assert_eq!(answered[1]["error"]["kind"], "refused", "{json}");
+}
+
 /// A bolt is deleted and another made under its name. The channel still holds the
 /// first one's version, which is none of the second's, so there is nothing to put
 /// out for it until it publishes, and that is no failure of the other bolt's.

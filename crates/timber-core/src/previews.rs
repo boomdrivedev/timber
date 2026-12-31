@@ -19,6 +19,9 @@ pub struct Previews {
     pub pattern: ChannelPattern,
     /// Never empty.
     pub of: Vec<PreviewOf>,
+    /// Each open branch that the pattern names and whose name gives no channel,
+    /// with why: it has no preview, and stops no other's.
+    pub unnamed: Vec<(Branch, SeamError)>,
 }
 
 /// One branch's preview.
@@ -72,8 +75,8 @@ pub fn previews(
         return Some(Err(not));
     }
     // A branch whose name gives no channel has no version on one, so it stops no
-    // other's preview; it is told where no other has one.
-    let mut unnamed = None;
+    // other's preview; it is told beside them.
+    let mut unnamed = Vec::new();
     let of: Vec<PreviewOf> = newest
         .landings
         .iter()
@@ -81,7 +84,7 @@ pub fn previews(
             let channel = match pattern.own_of(&landing.branch) {
                 Ok(own) => own?,
                 Err(not) => {
-                    unnamed.get_or_insert(not);
+                    unnamed.push((landing.branch.clone(), not));
                     return None;
                 }
             };
@@ -104,10 +107,10 @@ pub fn previews(
             })
         })
         .collect();
-    if let (true, Some(not)) = (of.is_empty(), unnamed) {
-        return Some(Err(not));
-    }
     if of.is_empty() {
+        if let Some((_, not)) = unnamed.into_iter().next() {
+            return Some(Err(not));
+        }
         let what = format!(
             "a channel of {}, which installation {installation} follows: no branch of {} that \
              the repository holds has a version, so nothing was put out",
@@ -117,5 +120,9 @@ pub fn previews(
         let policy = Source::new(Seam::Policy, BOUND);
         return Some(Err(SeamError::absent(&policy, what)));
     }
-    Some(Ok(Previews { pattern, of }))
+    Some(Ok(Previews {
+        pattern,
+        of,
+        unnamed,
+    }))
 }

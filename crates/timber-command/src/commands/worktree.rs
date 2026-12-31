@@ -1,5 +1,6 @@
 //! A checkout of one revision for one act: a detached worktree under the
-//! repository's common git directory, removed when it is dropped. An apply of
+//! repository's common git directory, removed when it is dropped, or by the next act
+//! where timber was killed first. An apply of
 //! every open bolt puts each version out from one, since an adapter can ask for
 //! a checkout at the version's revision and the person's is at one alone
 //! (each-bolt-moves-an-alpha-channel-of-its-own). It holds what the revision
@@ -7,6 +8,8 @@
 //! stays as it is.
 
 use std::ffi::OsStr;
+use std::fs::File;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
@@ -19,7 +22,21 @@ pub struct Worktree {
     of: PathBuf,
     /// The folder that holds the worktree, no other act's.
     folder: TempDir,
+    /// The lock of the folder, held as long as this act goes on. The system lets
+    /// it go where timber is killed, and the next act then sweeps the folder.
+    _held: File,
 }
+
+/// The lock, in the folder of every act's, under which one act makes its own
+/// folder and sweeps those that a killed one left.
+const MAKING: &str = "lock";
+
+/// The start of the name of each act's folder, and the lock in it.
+const EACH: &str = "at-";
+const HELD: &str = "held";
+
+/// The worktree in it.
+const CHECKOUT: &str = "checkout";
 
 impl Worktree {
     /// The worktree of `revision`, of the repository whose checkout is at `of`;
@@ -28,8 +45,14 @@ impl Worktree {
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let common = git(of, &asked.map(OsStr::new))?;
         let kept = Path::new(&common).join("timber").join("previews");
-        let folder = std::fs::create_dir_all(&kept)
-            .and_then(|()| tempfile::Builder::new().prefix("at-").tempdir_in(&kept))
+        let (folder, held) = std::fs::create_dir_all(&kept)
+            .and_then(|()| {
+                let _making = locked(&kept.join(MAKING))?;
+                sweep(of, &kept);
+                let folder = tempfile::Builder::new().prefix(EACH).tempdir_in(&kept)?;
+                let held = locked(&folder.path().join(HELD))?;
+                Ok((folder, held))
+            })
             .map_err(|e| {
                 let what = format!("a folder in {} for {revision}", kept.display());
                 SeamError::unreadable(&source(), what, Some(e.to_string()))
@@ -37,6 +60,7 @@ impl Worktree {
         let made = Worktree {
             of: of.to_path_buf(),
             folder,
+            _held: held,
         };
         git_with_no_hook(
             &tool(),
@@ -62,7 +86,7 @@ impl Worktree {
 
     /// Where the revision's files are.
     fn path(&self) -> PathBuf {
-        self.folder.path().join("checkout")
+        self.folder.path().join(CHECKOUT)
     }
 }
 
@@ -87,9 +111,46 @@ impl Drop for Worktree {
     /// not remove changes no answer of the act that is over: git forgets it at
     /// its next prune, once its folder is gone.
     fn drop(&mut self) {
-        let path = self.path();
-        let remove = ["worktree", "remove", "--force"].map(OsStr::new);
-        let _ = git(&self.of, &[&remove[..], &[path.as_os_str()]].concat());
+        forget(&self.of, &self.path());
+    }
+}
+
+/// Has git forget the worktree at `path`, one that it was still making too.
+fn forget(of: &Path, path: &Path) {
+    let remove = ["worktree", "remove", "--force", "--force"].map(OsStr::new);
+    let _ = git(of, &[&remove[..], &[path.as_os_str()]].concat());
+}
+
+/// The file at `path`, made where it is not there, locked once no other act
+/// holds it.
+fn locked(path: &Path) -> io::Result<File> {
+    let mut options = File::options();
+    let file = options
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    file.lock()?;
+    Ok(file)
+}
+
+/// Each folder in `kept` that no act holds removed, and its worktree forgotten,
+/// as an act that was killed leaves one. Only under [`MAKING`], since a folder has
+/// no lock for a moment as it is made. One that stays changes no answer.
+fn sweep(of: &Path, kept: &Path) {
+    let Ok(entries) = std::fs::read_dir(kept) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().starts_with(EACH) {
+            continue;
+        }
+        let folder = entry.path();
+        let is_held = File::open(folder.join(HELD)).is_ok_and(|held| held.try_lock().is_err());
+        if !is_held {
+            forget(of, &folder.join(CHECKOUT));
+            let _ = std::fs::remove_dir_all(&folder);
+        }
     }
 }
 
@@ -106,4 +167,35 @@ fn tool() -> Tool {
 
 fn source() -> Source {
     Source::new(Seam::Host, "git")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::run::stand_in::StandIn;
+
+    /// The folder of an act that goes on stays, and so does what is none of
+    /// timber's; one that a killed act left is removed, though the act was
+    /// killed before its folder had a lock.
+    #[test]
+    fn a_folder_that_no_act_holds_is_swept_and_one_that_an_act_holds_stays() {
+        let _git = StandIn::quiet("git");
+        let kept = tempfile::tempdir().unwrap();
+        for name in ["at-held", "at-left", "at-unlocked", "other"] {
+            std::fs::create_dir_all(kept.path().join(name).join(CHECKOUT)).unwrap();
+        }
+        let held = locked(&kept.path().join("at-held").join(HELD)).unwrap();
+        drop(locked(&kept.path().join("at-left").join(HELD)).unwrap());
+        let left = || {
+            sweep(Path::new("."), kept.path());
+            let entries = std::fs::read_dir(kept.path()).unwrap();
+            let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
+            let mut names: Vec<String> = names.collect();
+            names.sort();
+            names
+        };
+        assert_eq!(left(), ["at-held", "other"]);
+        drop(held);
+        assert_eq!(left(), ["other"]);
+    }
 }

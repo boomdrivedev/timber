@@ -224,7 +224,8 @@ fn previews_of(
 
 /// The apply of each of `previews`, by its own branch and in a checkout at its
 /// version's revision, each answered on its own: one that is refused, that fails
-/// or that the person declines stops no other. The exit is the worst of them.
+/// or that the person declines stops no other, and a branch whose name gives no
+/// channel is answered as refused after them. The exit is the worst of them.
 fn each(
     args: &ApplyArgs,
     binding: &SeamResult<Binding>,
@@ -276,6 +277,18 @@ fn each(
         }
         .and_then(|()| text(out, &answer))
         .and_then(|()| render::warning_lines(out, &as_of));
+    }
+    for (branch, not) in &previews.unnamed {
+        let answer = Err(not.clone());
+        codes.push(code(&answer));
+        if args.json {
+            let mut value = answer_json(&answer);
+            value["branch"] = branch.as_str().into();
+            channels.push(value);
+            continue;
+        }
+        let _ =
+            writeln!(out, "{} of {branch}:", args.installation()).and_then(|()| text(out, &answer));
     }
     let (start, warnings) = (args.start.as_deref(), render::warnings_of(binding));
     let _ = if args.json {

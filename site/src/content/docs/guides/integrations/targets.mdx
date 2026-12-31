@@ -1722,9 +1722,11 @@ each bolt that has a version and whose branch is there, with an answer for
 each. One that fails stops no other, and the exit is the worst of them. Each goes
 out from a worktree of its own at its version's revision, which timber makes
 under the repository's git folder and removes after, so your checkout stays as it
-is. The worktree holds what git tracks alone, and no hook of the repository runs
+is; where timber is killed first, the next apply removes it. The worktree holds
+what git tracks alone, and no hook of the repository runs
 as git writes it. Where no bolt has a version, the
-apply says so and exits 4.
+apply says so and exits 4. An open bolt whose name gives no channel, such as
+`bolt/fix#12`, is answered as refused beside the others.
 
 One installation has a preview for each bolt, so its address has to hold the
 channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
@@ -1763,7 +1765,9 @@ name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
 
 `timber check` prints what each setting fills to for one bolt that stands, such as
 `stage is preview-alpha-x for bolt/x`. It refuses two channels of one slug, such as
-`alpha-x` declared beside `alpha/*`, where `bolt/x` would have the same.
+`alpha-x` declared beside `alpha/*`, where `bolt/x` would have the same. Two open
+bolts of one slug, which only two names made for it have, are refused at the apply
+until one is renamed.
 
 A preview never goes out over another bolt's, nor over another installation of
 the policy. timber works out the place that the settings of each installation fill
@@ -1779,7 +1783,7 @@ site/preview follows alpha/x, and alchemy puts it at the stage next of the stack
 
 | adapter | do two channels meet? |
 |---|---|
-| `alchemy` | yes, at the one stage, unless `stage` holds `{{channel_slug}}`; Alchemy takes no `/` in a stage, so `{{channel}}` there is refused |
+| `alchemy` | yes, at the one stage of a program or of a `stack`, unless `stage` holds `{{channel_slug}}`; Alchemy takes no `/` in a stage, so `{{channel}}` there is refused |
 | `cloudflare_workers` | yes, at the Worker that the Wrangler configuration names |
 | `github_release` | yes, at the release marked latest, or at `v<major>` with `draft = true` |
 | `clan` | yes, at the machine |

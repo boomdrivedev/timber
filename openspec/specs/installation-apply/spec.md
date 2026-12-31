@@ -96,6 +96,18 @@ SHALL be absent, naming the pattern
 - **WHEN** no open bolt has a version, and `timber apply preview` runs
 - **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
 
+### Requirement: An open branch whose name gives no channel is told
+
+Where one apply is of each open branch's preview, it SHALL answer each open branch
+that the pattern names and whose name gives no channel as refused, naming the
+branch, beside the others, which go out. Its exit SHALL not be 0
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A sign that a shell reads
+
+- **WHEN** `bolt/x` published, `bolt/fix#12` is open, and `timber apply preview` runs
+- **THEN** `alpha/x` is applied, `bolt/fix#12` is answered as refused with the signs allowed, and the exit is not 0
+
 ### Requirement: Each open branch's preview goes out from its own revision
 
 Where one apply is of each open branch's preview, each SHALL be made in a
@@ -113,6 +125,22 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 
 - **WHEN** that checkout holds a change to a tracked file
 - **THEN** its head and that file are as they were, and `git worktree list` names it alone
+
+### Requirement: A worktree that a killed apply left is removed by the next
+
+An apply that makes a worktree SHALL first remove each one that an apply left
+which was killed, and have git forget it. It SHALL leave the worktree of an apply
+that goes on, and any other of the repository's.
+
+#### Scenario: A kill
+
+- **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
+- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+
+#### Scenario: Two at once
+
+- **WHEN** one apply's deploy runs, and another starts
+- **THEN** the first one's worktree stays until that apply is over
 
 ### Requirement: No hook runs where timber has git write a tree
 
@@ -150,6 +178,18 @@ gives each channel its own (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb
 - **WHEN** the policy also declares `live` on `beta`, and `live` is applied
 - **THEN** the preview's place stops nothing
 
+### Requirement: Apply sends no preview out over another open bolt's
+
+Where the channels that a pattern gives two open branches have one
+`{{channel_slug}}`, the preview of each SHALL be refused, before a key is read or
+the target is asked what runs, naming both channels, the other's branch and the
+slug (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two names of one hash
+
+- **WHEN** `bolt/reaDS-ITs-StoRe-Of-Every` published, `bolt/REAds-itS-StOrE-OF-Every` is open, and the first one's preview is applied
+- **THEN** it is refused naming both and `alpha-reads-its-store-of-every-d238c876`, and once the other is deleted it goes out
+
 ### Requirement: Apply sends no preview out over another installation
 
 A preview, an installation that follows a pattern or a channel that a pattern
@@ -168,6 +208,11 @@ and the place (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 
 - **WHEN** `live` names `stage = "alpha-x"`, `preview` names `stage = "{{channel_slug}}"`, and it is applied for `bolt/x`
 - **THEN** it is refused naming `live` and the stage `alpha-x`, and for `bolt/y` it goes out
+
+#### Scenario: Another stack of one program
+
+- **WHEN** `live` and `preview` name one `stage`, `folder` and `program` through `alchemy`, and `preview` another `stack`, which no deploy reads
+- **THEN** it is refused naming `live`, the stage and the program
 
 #### Scenario: A place that the target cannot tell
 
