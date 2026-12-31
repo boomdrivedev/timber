@@ -1492,6 +1492,93 @@ fn proof_not_read_or_not_there_runs_no_program() {
     assert!(tool.calls().is_empty() && git.calls().is_empty());
 }
 
+// Requirement: No run of timber's own adapters sees what proves the job
+
+/// The variables by which a job, or the computer, proves who it is or opens the
+/// place of its keys.
+const PROOFS: [&str; 22] = [
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ACTIONS_RUNTIME_TOKEN",
+    "INPUT_CREDENTIALS",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "SIGSTORE_ID_TOKEN",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "VAULT_TOKEN",
+    "BAO_TOKEN",
+    "TIMBER_SIGN_IN_TOKEN",
+    AGENT,
+];
+
+/// The host's SSH agent, which Nix asks for a private input of a flake.
+const AGENT: &str = "SSH_AUTH_SOCK";
+
+/// A deploy runs what a bolt wrote, so no run of timber's own definitions, their
+/// installer among them, finds a proof of the job's in its variables, and each
+/// still finds its tools.
+#[test]
+fn no_run_of_timbers_own_adapters_sees_what_proves_the_job() {
+    const HOSTS: &str = "the host's";
+    let host: Vec<(&str, &str)> = PROOFS.iter().map(|name| (*name, HOSTS)).collect();
+    let mut seen = Vec::new();
+    for definition in crate::profiles::target::shipped().unwrap() {
+        let settings = match definition.name.as_str() {
+            "alchemy" => json!({ "stage": "preview" }),
+            "cloudflare_workers" => json!({}),
+            "github_release" => json!({ "credential": "RELEASES" }),
+            "nix_cache" => json!({ "build": "packages", "list": "list" }),
+            // It deploys nothing: `timber init` runs it, on a person's computer.
+            "onepassword" => continue,
+            other => panic!("{other} is not held to it"),
+        };
+        let (tool, bun) = (StandIn::quiet("tool"), StandIn::quiet("bun"));
+        let source = Source::new(Seam::Target, definition.name.as_str());
+        let installation = installation(settings);
+        let table = Table::read(&definition, &installation, &source).unwrap();
+        let checkout = locked(".");
+        let runs = Runs {
+            definition: &definition,
+            table: &table,
+            installation: &installation,
+            checkout: checkout.path().to_path_buf(),
+            repository: &Err(SeamError::absent(&source, "a remote")),
+            given: &handing(&[("RELEASES", "the installation's")]),
+            source: &source,
+        };
+        crate::profiles::run::under_env(&host, || {
+            let operation = runs.begin().unwrap();
+            operation.install().unwrap();
+            operation.run(&[vec!["tool".to_string()]], None).unwrap();
+        });
+        let calls = [bun.calls(), tool.calls()].concat();
+        assert_eq!(
+            calls.len(),
+            1 + usize::from(definition.packages.is_some()),
+            "{}",
+            definition.name
+        );
+        for call in calls {
+            assert!(call.var("PATH").is_some(), "{}", definition.name);
+            let shown = PROOFS
+                .iter()
+                .filter(|name| call.var(name) == Some(OsStr::new(HOSTS)));
+            seen.extend(shown.map(|name| (definition.name.clone(), *name)));
+        }
+    }
+    assert_eq!(seen, [("nix_cache".to_string(), AGENT)]);
+}
+
 // Requirement: timber's own definitions make a place, a key and a sign-in
 
 #[test]
