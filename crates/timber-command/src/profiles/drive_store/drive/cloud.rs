@@ -12,7 +12,9 @@
 //! head it answers that it is ahead. It answers each ping. The test can
 //! have it hold each pull of a job with no answer until the test lets them
 //! go, as an object that answers a new runner's first pull only after its
-//! socket opened, so the runner's copy is behind its object meanwhile.
+//! socket opened, so the runner's copy is behind its object meanwhile. It
+//! holds each push of a job in the same way, as an object that is slow to
+//! take one.
 
 use std::collections::HashSet;
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
@@ -55,6 +57,10 @@ struct State {
     /// Each pull that the object holds: its token, its socket, its id and
     /// the pull.
     holding: Vec<(String, Sender<String>, Value, Value)>,
+    /// The jobs whose pushes the object holds with no answer.
+    held_pushes: HashSet<String>,
+    /// Each push that the object holds, as `holding` has each pull.
+    holding_pushes: Vec<(String, Sender<String>, Value, Value)>,
 }
 
 impl State {
@@ -126,6 +132,26 @@ impl Cloud {
         state.holding = others;
         for (_, out, id, pull) in theirs {
             answer(&mut state, &out, &id, &pull);
+        }
+    }
+
+    /// Holds each push of `job` with no answer, until
+    /// [`Cloud::let_pushes_go`].
+    pub(crate) fn hold_pushes_of(&self, job: &str) {
+        self.state().held_pushes.insert(job.to_string());
+    }
+
+    /// Takes each push of `job` that the object holds, and each later one,
+    /// as it takes any push.
+    pub(crate) fn let_pushes_go(&self, job: &str) {
+        let mut state = self.state();
+        state.held_pushes.remove(job);
+        let (theirs, others) = std::mem::take(&mut state.holding_pushes)
+            .into_iter()
+            .partition(|(token, ..)| job_of(token) == job);
+        state.holding_pushes = others;
+        for (_, out, id, push) in theirs {
+            pushed(&mut state, &out, &id, &push);
         }
     }
 
@@ -288,7 +314,14 @@ fn took(state: &mut State, token: &str, out: &Sender<String>, text: &str) {
                 answer(state, out, id, payload);
             }
         }
-        Some("SyncWsRpc.Push") => pushed(state, out, id, payload),
+        Some("SyncWsRpc.Push") => {
+            if state.held_pushes.contains(job_of(token)) {
+                let held = (token.to_string(), out.clone(), id.clone(), payload.clone());
+                state.holding_pushes.push(held);
+            } else {
+                pushed(state, out, id, payload);
+            }
+        }
         _ => {}
     }
 }

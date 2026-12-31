@@ -516,6 +516,10 @@ impl Client {
                         open::store_id(&self.drive)
                     );
                     self.waited(alone, job::reached, &what)?;
+                    // A later read, while an event of the job's own is on its
+                    // way, is as of this one
+                    // (timbers-store-is-read-from-its-source-only-while-its-sync-is-connected-with-nothing-waiting).
+                    alone.was_read();
                 }
                 self.reached.store(true, Ordering::SeqCst);
             }
