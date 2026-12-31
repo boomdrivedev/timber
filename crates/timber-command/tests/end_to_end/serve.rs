@@ -29,12 +29,15 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::keyless::StandIn;
+use crate::own_computer::{self, STUDIO};
 use crate::scratch::{free, git_command, Scratch, POLICY_FILE};
+use crate::starts;
 use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -1053,6 +1056,93 @@ fn a_second_home_publishes_and_takes_the_address_once_the_first_ends() {
     assert_eq!(status.get("warnings"), None, "{status}");
     assert_eq!(asked_to_end(&second.host, "9.0.0"), json!([]));
     assert!(matches!(ended(server), Ok(Served::Ended(_))));
+}
+
+/// An address in front of the process at `server`, which answers there as that
+/// process does; and how many connections came to it.
+fn counted(server: SocketAddr) -> (SocketAddr, Arc<AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let came = Arc::clone(&count);
+    thread::spawn(move || {
+        for asker in listener.incoming() {
+            came.fetch_add(1, Ordering::SeqCst);
+            let asker = asker.unwrap();
+            let process = TcpStream::connect(server).unwrap();
+            for (from, to) in [(&asker, &process), (&process, &asker)] {
+                let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                // Either end may close first, which ends its direction alone.
+                thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        }
+    });
+    (address, count)
+}
+
+/// A launch hands on a start in a home whose process has not the address. The
+/// deploy reads its version and records its begin and its end over its own
+/// home's socket, and the process of the other home hears nothing of it.
+#[test]
+fn a_deploy_of_a_second_home_records_its_run_and_asks_the_first_nothing() {
+    let first = Bare::new();
+    let (its, holder) = starting(&first.host, of("0.51.0", true), LONG, fresh());
+    let (address, came) = counted(its);
+
+    let second = own_computer::Host::new();
+    second.signs_as(STUDIO);
+    second.deploys_at_the_revision();
+    let root = second.scratch.path();
+    let host = host_in(&root);
+    let server = beside(address, &host);
+    assert_eq!(taken_by(&host), Some(json!("timber")));
+    let looked = came.load(Ordering::SeqCst);
+    assert!(looked > 0, "the second never looked who has the address");
+
+    let (version, index) = second.published(&second.land("feat: the site"));
+    let (code, followed) = second.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{followed}");
+    let store = starts::store(&host.state, None, &second.scratch.repo.path);
+    let start = starts::started(&store, "repository", "production");
+    let file = root.join("launch.json");
+    let params = json!({
+        "drive": "local",
+        "component": "repository",
+        "installation": "production",
+        "start": start,
+    });
+    fs::write(&file, params.to_string()).unwrap();
+    let (code, applied) = second.timber(&["apply", "--yes", "--params", file.to_str().unwrap()]);
+
+    assert_eq!(code, Some(0), "{applied}");
+    assert_eq!(applied["start"], start.as_str(), "{applied}");
+    assert_eq!(applied["value"]["applied"], true, "{applied}");
+    assert_eq!(second.runs(), index);
+    let events = store.apply_events(None).unwrap().events;
+    let begins: Vec<_> = events
+        .iter()
+        .filter(|event| event.name == "v1.ApplyJobStarted")
+        .collect();
+    assert_eq!(begins.len(), 1, "{events:?}");
+    assert_eq!(begins[0].args["start"], start.as_str(), "{begins:?}");
+    let ends = starts::ends(&store, "repository", "production");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["start"], start.as_str(), "{ends:?}");
+    assert_eq!(ends[0]["run"], begins[0].args["run"], "{ends:?}");
+    assert_eq!(ends[0]["answer"]["type"], "converged", "{ends:?}");
+
+    // The second's process led the store throughout, still without the address.
+    assert_eq!(taken_by(&host), Some(json!("timber")));
+    assert_eq!(came.load(Ordering::SeqCst), looked);
+    assert!(!first.host.state.join("stores/timber_local").exists());
+    drop(store);
+    assert_eq!(asked_to_end(&host, "9.0.0"), json!([]));
+    assert!(matches!(ended(server), Ok(Served::Ended(_))));
+    assert_eq!(asked_to_end(&first.host, "9.0.0"), json!([]));
+    assert!(matches!(ended(holder), Ok(Served::Ended(_))));
 }
 
 #[test]

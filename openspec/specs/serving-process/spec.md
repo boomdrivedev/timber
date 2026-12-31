@@ -77,6 +77,11 @@ say anything of it, but `timber status`.
 - **WHEN** another home's process answers at the address, and `timber publish` runs
 - **THEN** it publishes, and says nothing of the address
 
+#### Scenario: A deploy of a second home
+
+- **WHEN** another home's process answers at the address, and a launch hands `timber apply` a start in a home whose own process runs without the address
+- **THEN** the version is applied, its begin and its end are recorded under the start in the home's own store, and the other home's process is sent nothing
+
 ### Requirement: An older and a newer timber read one serving document
 
 `/serving.json` SHALL give the tree under `revision` too, which an asker
