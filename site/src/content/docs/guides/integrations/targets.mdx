@@ -518,8 +518,11 @@ revision that the version's index names. So its runs read the
 repository's own files as they were for that version, as a program such
 as an Alchemy stack's must, and a version goes live whatever merged
 since. timber makes the worktree under the repository's git folder once
-the version is judged, reads the report after the deploy there, and then
-removes it; where timber is killed first, the next such apply does.
+the version is judged and removes it when the apply ends; where timber is
+killed first, the next such apply does. What runs before the deploy and after
+it is read there too, so a merge that renames a Worker or a stack does not have
+timber ask about the wrong one. Where your checkout is at the version's
+revision with no change to a tracked file, the first read runs in the checkout.
 
 Your checkout stays as it is: a change that you have not committed neither
 stops the deploy nor goes into it. The worktree holds what git tracks alone,
@@ -538,8 +541,7 @@ own commit gives the program:
 | its address, and where its keys are | |
 
 A setting that names an output is read at [the revision that judged the
-version](#the-revision-each-setting-is-read-at). What runs before the deploy is
-read by the program in your checkout.
+version](#the-revision-each-setting-is-read-at).
 
 ### A program's packages
 
