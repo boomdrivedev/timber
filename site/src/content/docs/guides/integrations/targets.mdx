@@ -557,6 +557,22 @@ for an apply, the verified version:
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
 
+timber's own adapters drop what proves who runs them too: the identity token and
+the inputs of a GitHub Actions job (`ACTIONS_*`, `INPUT_*`), its `GITHUB_TOKEN`,
+the credentials of an AWS role or profile, a key store's token and
+`SSH_AUTH_SOCK`. `nix_cache` keeps `SSH_AUTH_SOCK` and `NIX_CONFIG`, by which Nix
+fetches a private input of a flake. A deploy that needs such a credential names it
+in the installation's `credentials`. An adapter of your own drops only what its
+`drop` names, so name there what your job sets:
+
+```toml
+[adapters.fly]
+drop = ["ACTIONS_*", "INPUT_*", "GITHUB_TOKEN", "GH_TOKEN", "AWS_*", "OP_*", "SSH_AUTH_SOCK"]
+```
+
+This bounds the variables of a run and no more: a program can still read what the
+user that runs it can.
+
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
 read. Where a definition names `{{notes}}`, the apply writes the

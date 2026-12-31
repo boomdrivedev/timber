@@ -18,6 +18,30 @@ drop = [
   "GIT_OBJECT_DIRECTORY",
   "GIT_ALTERNATE_OBJECT_DIRECTORIES",
   "GIT_PREFIX",
+  # What proves who the job or the computer is. Nix needs two that stay:
+  # SSH_AUTH_SOCK and the access tokens of NIX_CONFIG, by which it fetches a
+  # private input of the flake.
+  "ACTIONS_*",
+  "INPUT_*",
+  "GITHUB_TOKEN",
+  "GH_TOKEN",
+  "GITHUB_ENTERPRISE_TOKEN",
+  "GH_ENTERPRISE_TOKEN",
+  "SIGSTORE_ID_TOKEN",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_PROFILE",
+  "AWS_DEFAULT_PROFILE",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_CONTAINER_*",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_ROLE_ARN",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "OP_*",
+  "VAULT_TOKEN",
+  "BAO_TOKEN",
 ]
 apply = [
   [

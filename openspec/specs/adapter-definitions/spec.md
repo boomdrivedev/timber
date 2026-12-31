@@ -274,6 +274,24 @@ the values of their placeholders, and `TIMBER_PROOF` (118,
 - **WHEN** a job's own variables hold `CF_PRODUCTION`, and the installation names `credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }`
 - **THEN** each run sees `CLOUDFLARE_API_TOKEN` and no `CF_PRODUCTION`
 
+### Requirement: No run of timber's own adapters sees what proves the job
+
+A deploy runs what the version's branch wrote. So timber's own `alchemy`,
+`cloudflare_workers`, `github_release` and `nix_cache` SHALL each `drop` the
+variables by which a CI job, an AWS role, a key store or an SSH agent proves who
+runs it. One that an adapter's tool needs SHALL be named in its definition
+(`timber-keeps-no-credential`).
+
+#### Scenario: A job's identity
+
+- **WHEN** a job sets `ACTIONS_ID_TOKEN_REQUEST_URL`, `ACTIONS_ID_TOKEN_REQUEST_TOKEN` and `GITHUB_TOKEN`, and applies a stage through `alchemy`
+- **THEN** a program that prints the names of its variables shows none of the three, in the install, the deploy and the read
+
+#### Scenario: What Nix needs
+
+- **WHEN** `nix_cache` applies a version where `SSH_AUTH_SOCK` and `AWS_SESSION_TOKEN` are set
+- **THEN** its run sees `SSH_AUTH_SOCK`, by which Nix fetches a private input, and no `AWS_SESSION_TOKEN`
+
 ### Requirement: A run's folder is the checkout's
 
 Each run SHALL run in the checkout `timber apply` runs in, or in the

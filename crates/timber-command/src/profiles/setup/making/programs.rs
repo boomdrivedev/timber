@@ -230,13 +230,25 @@ impl Programs {
 
     /// The variables of the shell's that the runs of `of` do not see: those of
     /// [`Programs::dropped`], but where a place's items are read by the person's
-    /// own session, which its own definition drops for every other run.
+    /// own session, which its own definition drops for every other run, and so may
+    /// another's.
     fn dropped_for<'d>(&'d self, of: Of<'d>) -> Vec<&'d str> {
         let Of::Held(definition, place) = of else {
             return self.dropped();
         };
         let others = self.shipped.iter().filter(|it| it.name != definition.name);
-        let drops = others.flat_map(|it| &it.drop).chain(&place.held.drop);
+        let is_its_own = |name: &&String| {
+            definition
+                .drop
+                .iter()
+                .any(|own| match own.strip_suffix('*') {
+                    Some(start) => name.starts_with(start),
+                    None => own == *name,
+                })
+        };
+        let drops = others.flat_map(|it| &it.drop);
+        let drops = drops.filter(|name| !is_its_own(name));
+        let drops = drops.chain(&place.held.drop);
         drops.map(String::as_str).collect()
     }
 

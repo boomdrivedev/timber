@@ -10,7 +10,29 @@
 code = "github_release"
 credentials = "value"
 credential = "GH_TOKEN"
-drop = ["GH_*", "GITHUB_*"]
+drop = [
+  "GH_*",
+  "GITHUB_*",
+  # What else proves who the job or the computer is: `gh` needs its token alone.
+  "ACTIONS_*",
+  "INPUT_*",
+  "SIGSTORE_ID_TOKEN",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_SESSION_TOKEN",
+  "AWS_PROFILE",
+  "AWS_DEFAULT_PROFILE",
+  "AWS_CONFIG_FILE",
+  "AWS_SHARED_CREDENTIALS_FILE",
+  "AWS_CONTAINER_*",
+  "AWS_WEB_IDENTITY_TOKEN_FILE",
+  "AWS_ROLE_ARN",
+  "GOOGLE_APPLICATION_CREDENTIALS",
+  "OP_*",
+  "VAULT_TOKEN",
+  "BAO_TOKEN",
+  "SSH_AUTH_SOCK",
+]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]
