@@ -699,7 +699,8 @@ fn an_apply_binds_every_target_built_through_a_store_it_never_writes() {
             "dash0",
             "github_release",
             "jira_version",
-            "nix_cache"
+            "nix_cache",
+            "onepassword"
         ]
     );
     assert!(binding
