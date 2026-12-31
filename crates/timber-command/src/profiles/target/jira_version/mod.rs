@@ -298,7 +298,7 @@ impl Target for JiraVersion {
     fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
         let table = Table::read(installation, &self.source)?;
         Ok(Some(TargetPlace {
-            place: format!("the project {} of {}", table.project, table.site),
+            place: format!("the project {} of https://{}", table.project, table.site),
             also: None,
             setting: Some("project".into()),
             holds_the_channel: false,
