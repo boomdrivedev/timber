@@ -171,6 +171,7 @@ impl Dash0 {
             dataset: &table.dataset,
             credential: &table.credential,
             token: token.path(),
+            pass_env: &table.pass_env,
         };
         let id = marker.id();
         let dataset = &table.dataset;
@@ -427,7 +428,9 @@ impl Target for Dash0 {
         let token = self.token(installation, &table, given)?;
         let (repository, marker) = self.marker(installation)?;
         let files = self.files(installation, &table, &repository, version)?;
-        let documents = self.backend.validate(&table.credential, &files)?;
+        let documents = self
+            .backend
+            .validate(&table.credential, &table.pass_env, &files)?;
         let identifiers =
             self.identifiers(installation, &table, &marker.id(), version, &documents)?;
         let at = At {
@@ -435,6 +438,7 @@ impl Target for Dash0 {
             dataset: &table.dataset,
             credential: &table.credential,
             token: token.path(),
+            pass_env: &table.pass_env,
         };
         let before = self.before(&at, &marker)?;
         let applied = before.as_ref().and_then(Record::applied);

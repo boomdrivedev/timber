@@ -1,0 +1,6 @@
+---
+source: crates/timber/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber/src/profiles/target/adapter/wrong/definitions/a-pass-env-that-names-a-prefix.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names "AWS_*" in pass_env, and pass_env names variables, each by its whole name

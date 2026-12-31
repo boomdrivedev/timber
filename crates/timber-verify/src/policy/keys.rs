@@ -23,6 +23,7 @@ use toml::{Table, Value};
 use super::making::{
     key_table, DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS, DEFINITION_MAKING_KEYS,
 };
+use super::pass_env::{PASS_ENV, PASS_ENV_IN_PLACE_OF_DROP};
 use super::{
     table_name, APPLIES, CODEBUILD, CODEBUILD_KEYS, DOMAIN, ENDS, MACHINES, PREVIEW, PUBLIC_KEY,
     STARTS, TRUSTED_ROOT, VOUCHES,
@@ -327,7 +328,7 @@ pub const DEFINITION_KEYS: [&str; 14] = [
     "settings",
     "credentials",
     "credential",
-    "drop",
+    PASS_ENV,
     "env",
     "at_revision",
     "folder",
@@ -357,7 +358,7 @@ pub(super) const RELEASE: &str = "release";
 pub(super) const TELLS: &str = "tells";
 
 /// The keys that a definition's `tells.deployment` holds.
-pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"];
+pub(super) const TELL_KEYS: [&str; 4] = ["program", "credentials", "credential", PASS_ENV];
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
@@ -375,7 +376,12 @@ const ADAPTER_KEYS: [&str; 16] = {
 const DEFINITION: Keys = Keys {
     read: &ADAPTER_KEYS,
     refused: &DEFINITION_MAKING_KEYS,
-    renamed: &[],
+    renamed: &[Renamed {
+        was: "drop",
+        now: PASS_ENV,
+        anew: |_| None,
+        takes: PASS_ENV_IN_PLACE_OF_DROP,
+    }],
     not_yet: &[],
     also: "",
 };

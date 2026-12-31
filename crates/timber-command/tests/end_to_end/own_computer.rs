@@ -608,9 +608,10 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
 
 /// A bolt's program sees no key of another installation, by the name that the
 /// policy gives it, and nothing by which the computer proves who it is. The
-/// default branch's own version, through the same adapter, sees each of them.
+/// default branch's own version, through the same adapter, sees each that the
+/// definition names, and neither sees one that nobody named.
 #[test]
-fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_it_did() {
+fn a_program_sees_what_is_named_for_it_and_a_bolts_no_key_of_another_installation() {
     const KEPT: [&str; 4] = [
         "FLAKE_RELEASES",
         "GITHUB_TOKEN",
@@ -625,6 +626,8 @@ fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_i
     let flake = "\n[adapters.releases]\napply = [[\"true\"]]\ncredentials = \"value\"\n\n\
                  [installations.flake]\nchannel = \"beta\"\n\
                  target.releases = { credentials = { TOKEN = \"FLAKE_RELEASES\" } }\n";
+    let named = "[adapters.folder]\npass_env = [\"FLAKE_RELEASES\", \"MARK_OF_NONE\"]\n";
+    let policy = policy.replace("[adapters.folder]\n", named);
     repo.write(POLICY_FILE, &(policy + flake));
     let names = "env | sed 's/=.*//' > \"$1.env\"\n";
     repo.write("deploy.sh", &format!("{DEPLOY}{names}"));
@@ -645,7 +648,10 @@ fn a_bolts_program_sees_no_key_of_another_installation_and_mains_own_sees_what_i
     };
     let preview = host.scratch.path().join("previews/alpha/x.env");
     assert_eq!(seen("preview", preview), ["MARK_OF_NONE"]);
-    assert_eq!(seen("production", host.folder.with_extension("env")), KEPT);
+    assert_eq!(
+        seen("production", host.folder.with_extension("env")),
+        ["FLAKE_RELEASES", "MARK_OF_NONE"]
+    );
 }
 
 /// `bolt/fix#12` gives no channel, since a shell could read its name. The apply

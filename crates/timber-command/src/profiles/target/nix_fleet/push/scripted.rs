@@ -161,7 +161,7 @@ impl Scripted {
 }
 
 impl Fleet for Scripted {
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String> {
+    fn eval_toplevel(&self, flake: &Path, machine: &str, _: &[String]) -> SeamResult<String> {
         self.ask(Asked::Eval {
             flake: flake.into(),
             machine: machine.into(),
@@ -182,7 +182,7 @@ impl Fleet for Scripted {
         })
     }
 
-    fn realise(&self, root: &StorePath) -> SeamResult<()> {
+    fn realise(&self, root: &StorePath, _: &[String]) -> SeamResult<()> {
         self.ask(Asked::Realise(root.to_string()));
         match self.state.borrow().unsubstitutable.get(root.as_str()) {
             Some(words) => Err(SeamError::refused(
@@ -194,7 +194,7 @@ impl Fleet for Scripted {
         }
     }
 
-    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()> {
+    fn update(&self, flake: &Path, machine: &str, _: &[String]) -> SeamResult<()> {
         self.ask(Asked::Update {
             flake: flake.into(),
             machine: machine.into(),
@@ -219,7 +219,13 @@ impl Fleet for Scripted {
         Ok(())
     }
 
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read> {
+    fn read(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        _: &[String],
+    ) -> SeamResult<Read> {
         self.ask(Asked::Read {
             flake: flake.into(),
             machine: machine.into(),
@@ -235,7 +241,14 @@ impl Fleet for Scripted {
         })
     }
 
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()> {
+    fn mark(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        head: &str,
+        _: &[String],
+    ) -> SeamResult<()> {
         self.ask(Asked::Mark {
             flake: flake.into(),
             machine: machine.into(),

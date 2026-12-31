@@ -91,7 +91,7 @@ mod tests {
         );
         assert_eq!(definition.credentials, Some(Handed::Value));
         assert_eq!(definition.credential.as_deref(), Some("GH_TOKEN"));
-        assert_eq!(definition.drop, ["GH_*", "GITHUB_*"]);
+        assert!(definition.pass_env.is_empty(), "gh is given all by timber");
         assert_eq!(
             definition.env,
             BTreeMap::from([

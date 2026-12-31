@@ -308,12 +308,14 @@ mod tests {
             Ok(Digest::of(b"head"))
         );
         match target.desired(&github(table), &head) {
-            Err(SeamError::Unreadable(u)) => assert!(
-                u.said
-                    .as_deref()
-                    .is_some_and(|said| said.ends_with("the github_release adapter reads no key")),
-                "{u:?}"
-            ),
+            Err(SeamError::Unreadable(u)) => {
+                assert!(
+                    u.said.as_deref().is_some_and(
+                        |said| said.ends_with("the github_release adapter reads pass_env")
+                    ),
+                    "{u:?}"
+                )
+            }
             other => panic!("the host's github_release answered {other:?}"),
         }
     }

@@ -4,43 +4,121 @@
 //! [`Clan`] runs `clan`, `nix` and `nix-store` from the host's `PATH`,
 //! which on a deployer is the fleet's own shell, so each is the version
 //! the fleet pins; what each prints on a failure is the answer, verbatim
-//! (absent-refused-and-unreadable-are-three-answers). A test's scripted
-//! fleet answers in their place.
+//! (absent-refused-and-unreadable-are-three-answers). Each run sees, of the
+//! host's variables, the few that every program of an adapter sees, those of
+//! [`NEEDED`] and those that the installation names in `pass_env`. A test's
+//! scripted fleet answers in their place.
 
 use std::path::{Path, PathBuf};
 
 use timber_seams::{SeamError, SeamResult, Source, Why};
 
 use super::marker::{marked, MarkerPath, Read};
-use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::run::{Ran, Tool};
 use crate::profiles::target::nix_closure::StorePath;
 
 /// The configurations a fleet's flake names its machines' systems
 /// under, in the order the toplevel is looked for in them.
 pub(super) const CONFIGURATIONS: [&str; 2] = ["nixosConfigurations", "darwinConfigurations"];
 
-/// What the push profile asks of the fleet.
+/// The host's variables that clan, the Nix and the SSH that it starts, and the
+/// programs that open its secrets read.
+const NEEDED: [&str; 52] = [
+    // The person's agent and what ssh and git ask by.
+    "SSH_AUTH_SOCK",
+    "SSH_ASKPASS",
+    "SSH_ASKPASS_REQUIRE",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG_GLOBAL",
+    // Nix's own settings, and where it keeps its files.
+    "NIX_CONFIG",
+    "NIX_USER_CONF_FILES",
+    "NIX_CONF_DIR",
+    "NIX_PATH",
+    "NIX_REMOTE",
+    "NIX_SSHOPTS",
+    "NIX_STORE_DIR",
+    "NIX_STATE_DIR",
+    "NIX_CACHE_HOME",
+    // The person, their terminal and their folders.
+    "USER",
+    "LOGNAME",
+    "TERM",
+    "NO_COLOR",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XDG_CONFIG_HOME",
+    "XDG_CONFIG_DIRS",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_RUNTIME_DIR",
+    // What opens clan's secrets: sops, age, gpg, pass and passage.
+    "SOPS_AGE_KEY",
+    "SOPS_AGE_KEY_FILE",
+    "SOPS_AGE_KEY_CMD",
+    "SOPS_AGE_SSH_PRIVATE_KEY_FILE",
+    "SOPS_AGE_RECIPIENTS",
+    "SOPS_PGP_FP",
+    "SOPS_GPG_EXEC",
+    "SOPS_NIX_SECRET",
+    "AGE_KEY",
+    "AGE_KEYFILE",
+    "GNUPGHOME",
+    "GPG_TTY",
+    "PASSWORD_STORE_DIR",
+    "PASSAGE_DIR",
+    "PASSAGE_IDENTITIES_FILE",
+    // clan's own settings.
+    "CLAN_DIR",
+    "CLAN_CORE_PATH",
+    "CLAN_AGE_STORE_DIR",
+    "CLAN_LOAD_AGE_PLUGINS",
+    "CLAN_NO_COMMIT",
+    "CLAN_NO_SELECT_DISK_CACHE",
+    "CLAN_CACHE_MAX_AGE_DAYS",
+    "CLAN_PROVIDED_PACKAGES",
+    "NIXOS_NO_CHECK",
+    "PRJ_ROOT",
+];
+
+/// What the push profile asks of the fleet, each run seeing the host's
+/// variables that `named`, the installation's `pass_env`, names too.
 pub(super) trait Fleet {
     /// The store path `machine`'s toplevel evaluates to in the flake at
     /// `flake`, under the first of [`CONFIGURATIONS`] naming it.
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String>;
+    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<String>;
 
     /// `root` realised in this host's Nix store from its substituters
     /// alone, building nothing; refused in Nix's words where it cannot be
     /// (a-reconciler-verifies-before-every-apply).
-    fn realise(&self, root: &StorePath) -> SeamResult<()>;
+    fn realise(&self, root: &StorePath, named: &[String]) -> SeamResult<()>;
 
     /// One `clan machines update` of `machine` from the flake at `flake`,
     /// with this host as the build host and host keys checked strictly.
-    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()>;
+    fn update(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<()>;
 
     /// What `machine` runs and its marker at `marker`, read in one run on
     /// it as the fleet at `flake` reaches it.
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read>;
+    fn read(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        named: &[String],
+    ) -> SeamResult<Read>;
 
     /// The marker at `marker` on `machine` written whole: `head`, the
     /// marker's JSON up to its time, and the machine's time.
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()>;
+    fn mark(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        head: &str,
+        named: &[String],
+    ) -> SeamResult<()>;
 }
 
 /// The fleet's own tools, as the target names them.
@@ -69,7 +147,13 @@ impl Clan {
     }
 
     /// `nix eval` of `attribute` in the flake at `flake`, with `rest`.
-    fn eval(&self, flake: &Path, attribute: &str, rest: &[&str]) -> SeamResult<Ran> {
+    fn eval(
+        &self,
+        flake: &Path,
+        attribute: &str,
+        rest: &[&str],
+        named: &[String],
+    ) -> SeamResult<Ran> {
         let installable = format!("{}#{attribute}", flake.display());
         let mut args = vec![
             "--extra-experimental-features",
@@ -78,14 +162,14 @@ impl Clan {
             installable.as_str(),
         ];
         args.extend(rest);
-        self.nix.ran(None, &args, GIT_REPOSITORY_ENV, &[])
+        seeing(&self.nix, named).ran(None, &args, &[], &[])
     }
 
     /// `clan ssh <machine>` running `script` with `sh -c` on the machine,
     /// with host keys checked strictly. clan's ssh answers no exit of the
     /// command it ran, so the run answers what it printed whatever it
     /// exits with, and the script's own end line says it finished.
-    fn ssh(&self, flake: &Path, machine: &str, script: &str) -> SeamResult<Ran> {
+    fn ssh(&self, flake: &Path, machine: &str, script: &str, named: &[String]) -> SeamResult<Ran> {
         let args = [
             "ssh",
             machine,
@@ -98,7 +182,7 @@ impl Clan {
             "-c",
             script,
         ];
-        self.clan.ran(None, &args, GIT_REPOSITORY_ENV, &[])
+        seeing(&self.clan, named).ran(None, &args, &[], &[])
     }
 
     /// Unreadable naming `what` on `machine`, carrying what `ran` printed
@@ -117,14 +201,22 @@ impl Clan {
     }
 }
 
+/// `tool`, seeing what a run of the fleet's needs and what `named` names.
+fn seeing(tool: &Tool, named: &[String]) -> Tool {
+    let needed = NEEDED.into_iter();
+    tool.clone()
+        .seeing(needed.chain(named.iter().map(String::as_str)))
+}
+
 impl Fleet for Clan {
-    fn eval_toplevel(&self, flake: &Path, machine: &str) -> SeamResult<String> {
+    fn eval_toplevel(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<String> {
         let mut said = Vec::new();
         for configurations in CONFIGURATIONS {
             let ran = self.eval(
                 flake,
                 configurations,
                 &["--json", "--apply", "builtins.attrNames"],
+                named,
             )?;
             if ran.code != Some(0) {
                 let words = String::from_utf8_lossy(&ran.stderr).trim().to_string();
@@ -147,7 +239,7 @@ impl Fleet for Clan {
             }
             let attribute =
                 format!("{configurations}.{machine}.config.system.build.toplevel.outPath");
-            let ran = self.eval(flake, &attribute, &["--raw"])?;
+            let ran = self.eval(flake, &attribute, &["--raw"], named)?;
             if ran.code != Some(0) {
                 return Err(self.nix.failed(&["eval", attribute.as_str()], &ran));
             }
@@ -166,7 +258,7 @@ impl Fleet for Clan {
     /// `max-jobs 0` stops a build on this host alone. A host whose Nix
     /// configuration names `builders` builds there each path that no
     /// substituter holds, so the run names no builder either.
-    fn realise(&self, root: &StorePath) -> SeamResult<()> {
+    fn realise(&self, root: &StorePath, named: &[String]) -> SeamResult<()> {
         let args = [
             "--realise",
             root.as_str(),
@@ -177,7 +269,7 @@ impl Fleet for Clan {
             "builders",
             "",
         ];
-        let ran = self.nix_store.ran(None, &args, GIT_REPOSITORY_ENV, &[])?;
+        let ran = seeing(&self.nix_store, named).ran(None, &args, &[], &[])?;
         if ran.code == Some(0) {
             return Ok(());
         }
@@ -193,7 +285,7 @@ impl Fleet for Clan {
         ))
     }
 
-    fn update(&self, flake: &Path, machine: &str) -> SeamResult<()> {
+    fn update(&self, flake: &Path, machine: &str, named: &[String]) -> SeamResult<()> {
         let flake = flake.display().to_string();
         let args = [
             "machines",
@@ -206,13 +298,19 @@ impl Fleet for Clan {
             "--host-key-check",
             "strict",
         ];
-        self.clan
-            .output(None, &args, GIT_REPOSITORY_ENV, &[], &[0])
+        seeing(&self.clan, named)
+            .output(None, &args, &[], &[], &[0])
             .map(drop)
     }
 
-    fn read(&self, flake: &Path, machine: &str, marker: &MarkerPath) -> SeamResult<Read> {
-        let ran = self.ssh(flake, machine, &marker.read_script())?;
+    fn read(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        named: &[String],
+    ) -> SeamResult<Read> {
+        let ran = self.ssh(flake, machine, &marker.read_script(), named)?;
         Read::parse(&ran.stdout).ok_or_else(|| {
             self.unfinished(
                 format!("clan ssh {machine}: what it runs and the marker {marker}"),
@@ -221,8 +319,15 @@ impl Fleet for Clan {
         })
     }
 
-    fn mark(&self, flake: &Path, machine: &str, marker: &MarkerPath, head: &str) -> SeamResult<()> {
-        let ran = self.ssh(flake, machine, &marker.mark_script(head))?;
+    fn mark(
+        &self,
+        flake: &Path,
+        machine: &str,
+        marker: &MarkerPath,
+        head: &str,
+        named: &[String],
+    ) -> SeamResult<()> {
+        let ran = self.ssh(flake, machine, &marker.mark_script(head), named)?;
         if marked(&ran.stdout) {
             return Ok(());
         }
@@ -239,7 +344,7 @@ mod tests {
 
     use super::{Clan, Fleet};
     use crate::profiles::run::stand_in::StandIn;
-    use crate::profiles::run::Ran;
+    use crate::profiles::run::{under_env, Ran};
     use crate::profiles::target::nix_closure::StorePath;
 
     /// A stand-in for `nix-store` on a host whose Nix configuration names
@@ -264,6 +369,36 @@ mod tests {
         })
     }
 
+    // Requirement: No run of the fleet sees a variable that nobody named
+
+    #[test]
+    fn a_run_sees_what_clan_needs_and_what_the_installation_names() {
+        let clan = StandIn::quiet("clan");
+        let source = Source::new(Seam::Target, "clan");
+        let fleet = Clan::with_programs(clan.program(), "nix", "nix-store", &source);
+        let host = [
+            ("SSH_AUTH_SOCK", "/run/agent"),
+            ("SOPS_AGE_KEY_FILE", "/home/a/key"),
+            ("FLEET_REGION", "west"),
+            ("FLEET_OTHER", "theirs"),
+            ("GIT_DIR", "/elsewhere/.git"),
+            ("TIMBER_HOME", "/home/a"),
+        ];
+        let named = ["FLEET_REGION".to_string()];
+        under_env(&host, || {
+            let update = fleet.update(std::path::Path::new("/flake"), "srv", &named);
+            update.unwrap();
+        });
+        let [call] = clan.calls().try_into().unwrap();
+        assert!(call.var("PATH").is_some());
+        for seen in ["SSH_AUTH_SOCK", "SOPS_AGE_KEY_FILE", "FLEET_REGION"] {
+            assert!(call.var(seen).is_some(), "{seen}");
+        }
+        for not in ["FLEET_OTHER", "GIT_DIR", "TIMBER_HOME"] {
+            assert_eq!(call.var(not), None, "{not}");
+        }
+    }
+
     // Requirement: Apply realises the root from substituters alone
 
     #[test]
@@ -272,7 +407,7 @@ mod tests {
         let source = Source::new(Seam::Target, "clan");
         let clan = Clan::with_programs("clan", "nix", nix_store.program(), &source);
         let root = StorePath::unchecked("/nix/store/0000000000000000000000000000000a-root");
-        match clan.realise(&root) {
+        match clan.realise(&root, &[]) {
             Err(SeamError::Refused(refusal)) => assert_eq!(
                 refusal.said.as_deref(),
                 Some(

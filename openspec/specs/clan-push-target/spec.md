@@ -14,16 +14,16 @@ current and report read (42, 45, 119, I3, rule core.73).
 
 The profile's table SHALL hold `machine`, the machine's name in the
 fleet, and `closure`, the name of the component's output that names the
-machine's closure (C.10). Both SHALL be required strings. Any other key
-SHALL make desired, current, apply and report unreadable, naming the key
-and the two the table reads. No credential, host address or key path
-SHALL be read from the table: the machine is reached as the fleet
-reaches it (45).
+machine's closure (C.10). Both SHALL be required strings. Any other
+key but `pass_env` SHALL make desired, current, apply and report
+unreadable, naming the key and those that the table reads. No credential,
+host address or key path SHALL be read from the table: the machine is
+reached as the fleet reaches it (45).
 
 #### Scenario: A host address in the table
 
 - **WHEN** the table names `machine`, `closure` and `host = "root@192.168.1.172"`
-- **THEN** apply is unreadable naming `host`, `machine` and `closure`, and nothing runs
+- **THEN** apply is unreadable naming `host`, `machine`, `closure` and `pass_env`, and nothing runs
 
 #### Scenario: No closure named
 

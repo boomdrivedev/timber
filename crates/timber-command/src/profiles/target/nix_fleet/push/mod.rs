@@ -199,7 +199,9 @@ impl ClanPush {
     fn running(&self, installation: &Installation) -> SeamResult<Marker> {
         let table = Table::read(installation, &self.source)?;
         let (_, path) = self.marker(installation)?;
-        let read = self.fleet.read(&self.checkout, &table.machine, &path)?;
+        let read = self
+            .fleet
+            .read(&self.checkout, &table.machine, &path, &table.pass_env)?;
         self.held(installation, &table, &path, read)
     }
 
@@ -395,8 +397,8 @@ impl Target for ClanPush {
             ))
         })?;
         let worktree = self.worktree(revision)?;
-        let machine = &table.machine;
-        let evaluated = self.fleet.eval_toplevel(&worktree, machine)?;
+        let (machine, named) = (&table.machine, &table.pass_env);
+        let evaluated = self.fleet.eval_toplevel(&worktree, machine, named)?;
         if evaluated != root.as_str() {
             return Err(self.refused(format!(
                 "the flake at revision {revision} evaluates the toplevel of {machine} to \
@@ -404,11 +406,11 @@ impl Target for ClanPush {
                 version.version()
             )));
         }
-        self.fleet.realise(&root)?;
-        self.fleet.update(&worktree, machine)?;
+        self.fleet.realise(&root, named)?;
+        self.fleet.update(&worktree, machine, named)?;
         let head = Marker::head(version.index(), version.version(), root.as_str());
         self.fleet
-            .mark(&worktree, machine, &path, &head)
+            .mark(&worktree, machine, &path, &head, named)
             .map_err(|not| {
                 SeamError::unreadable(
                     &self.source,
@@ -419,7 +421,7 @@ impl Target for ClanPush {
                     )),
                 )
             })?;
-        let read = self.fleet.read(&worktree, machine, &path)?;
+        let read = self.fleet.read(&worktree, machine, &path, named)?;
         let marker = self.held(installation, &table, &path, read)?;
         if marker.closure != root.as_str() || &marker.index != version.index() {
             return Err(SeamError::unreadable(

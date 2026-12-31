@@ -507,6 +507,7 @@ pub use making::{
     is_shown, key_table, key_tables, key_words, makes_nothing, names_no_address, KeyWords, Unread,
     DEFINITION_KEY_KEYS, DEFINITION_KEY_MAKING_KEYS, DEFINITION_MAKING_KEYS, PAGES_PLACEHOLDER,
 };
+pub use pass_env::{pass_env, PASS_ENV, PASS_ENV_IN_PLACE_OF_DROP};
 pub use site::{site_host, SITE_FORM};
 pub use tell::{no_variable_of_a_credential, HOST_VARIABLES, TIMBER_VARIABLES};
 
@@ -514,6 +515,7 @@ mod declarations;
 mod integrations;
 mod keys;
 mod making;
+mod pass_env;
 mod shown;
 mod site;
 mod tell;

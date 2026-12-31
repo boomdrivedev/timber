@@ -475,7 +475,7 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
     }
     assert_eq!(calls[0].var("TIMBER_WHY"), None);
     assert_eq!(calls[0].var("TIMBER_HOME"), None);
-    assert!(calls[0].var("PATH").is_some(), "the host's others are gone");
+    assert!(calls[0].var("PATH").is_some(), "it cannot find a program");
     assert_eq!(calls[1].var("TIMBER_STATE"), Some(OsStr::new("failed")));
     assert_eq!(
         calls[1].var("TIMBER_WHY"),
@@ -483,6 +483,24 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
             "the target's apply ended with exit code 3 (site/production)"
         ))
     );
+}
+
+#[test]
+fn program_sees_of_the_hosts_the_few_and_what_pass_env_names() {
+    let store = FakeStore::new();
+    let (tools, ..) = tellers(&store);
+    let program = StandIn::quiet("tracker");
+    let tool = tracker(json!({ "program": ["tracker"], "pass_env": ["TRACKER_SITE"] }));
+    let host = [("TRACKER_SITE", "acme"), ("TRACKER_OTHER", "theirs")];
+    under_env(&host, || {
+        let deploy = deploy(&store);
+        let mut telling = tools.open(&tool, &deploy, &|| Ok(Given::none())).unwrap();
+        telling.tell(&DeployState::Started).unwrap();
+    });
+    let call = program.calls().remove(0);
+    assert!(call.var("PATH").is_some() && call.var("HOME").is_some());
+    assert_eq!(call.var("TRACKER_SITE"), Some(OsStr::new("acme")));
+    assert_eq!(call.var("TRACKER_OTHER"), None);
 }
 
 #[test]

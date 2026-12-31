@@ -1492,7 +1492,7 @@ fn proof_not_read_or_not_there_runs_no_program() {
     assert!(tool.calls().is_empty() && git.calls().is_empty());
 }
 
-// Requirement: No run of timber's own adapters sees what proves the job
+// Requirement: A run sees the few, and what is named for it
 
 /// The variables by which a job, or the computer, proves who it is or opens the
 /// place of its keys.
@@ -1530,10 +1530,12 @@ const AGENT: &str = "SSH_AUTH_SOCK";
 
 /// The names among [`PROOFS`] that a run of each of timber's own definitions, its
 /// installer among them, finds in its variables, where the host sets every one and
-/// the core hands the runs `given`.
+/// the core hands the runs `given`. None of them sees a variable that nobody named.
 fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     const HOSTS: &str = "the host's";
-    let host: Vec<(&str, &str)> = PROOFS.iter().map(|name| (*name, HOSTS)).collect();
+    const UNNAMED: &str = "ACME_REGION";
+    let host = PROOFS.iter().chain([&UNNAMED]);
+    let host: Vec<(&str, &str)> = host.map(|name| (*name, HOSTS)).collect();
     let mut seen = Vec::new();
     for definition in crate::profiles::target::shipped().unwrap() {
         let settings = match definition.name.as_str() {
@@ -1567,6 +1569,9 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
         let calls = [bun.calls(), tool.calls()].concat();
         let expected = 1 + usize::from(definition.packages.is_some());
         assert_eq!(calls.len(), expected, "{}", definition.name);
+        for call in &calls {
+            assert_eq!(call.var(UNNAMED), None, "{}", definition.name);
+        }
         for name in PROOFS {
             let sees = |call: &crate::profiles::run::Call| {
                 assert!(call.var("PATH").is_some(), "{}", definition.name);
@@ -1582,30 +1587,20 @@ fn proofs_seen(given: &Given) -> Vec<(String, &'static str)> {
     seen
 }
 
-/// The default branch's own version sees what the host holds, as a deploy to AWS
-/// by a role's variables needs and as an installer's private registry does, but
-/// what is of the adapter's own system.
+/// The default branch's own version sees of the host's variables what timber's
+/// definition names for it, as a deploy to AWS by a role needs, and no other.
 #[test]
-fn the_default_branchs_own_version_sees_what_the_host_holds() {
+fn the_default_branchs_own_version_sees_what_its_definition_names() {
     let seen = proofs_seen(&handing(&[("RELEASES", "the installation's")]));
-    for definition in [
-        "alchemy",
-        "cloudflare_workers",
-        "github_release",
-        "nix_cache",
-    ] {
-        let of_it = seen.iter().filter(|(name, _)| name == definition);
-        let of_it: Vec<&str> = of_it.map(|(_, name)| *name).collect();
-        let is_its_own = |name: &&str| {
-            *name == "TIMBER_SIGN_IN_TOKEN"
-                || definition == "github_release"
-                    && (name.starts_with("GH_") || name.starts_with("GITHUB_"))
-        };
-        let hosts: Vec<&str> = PROOFS
-            .into_iter()
-            .filter(|name| !is_its_own(name))
-            .collect();
-        assert_eq!(of_it, hosts, "{definition}");
+    let of = |adapter: &str| -> Vec<&str> {
+        let of_it = seen.iter().filter(|(name, _)| name == adapter);
+        of_it.map(|(_, name)| *name).collect()
+    };
+    let aws = PROOFS.into_iter().filter(|name| name.starts_with("AWS_"));
+    assert_eq!(of("alchemy"), aws.collect::<Vec<_>>());
+    assert_eq!(of("nix_cache"), [AGENT]);
+    for adapter in ["cloudflare_workers", "github_release"] {
+        assert!(of(adapter).is_empty(), "{adapter} sees {:?}", of(adapter));
     }
 }
 
@@ -1621,18 +1616,27 @@ fn no_run_of_a_bolts_version_sees_what_proves_who_runs_it() {
     assert_eq!(proofs_seen(&given), [kept]);
 }
 
-/// The same of a definition of the repository's own, which names no variable to
-/// drop, and by the name of the credential.
+/// What a person names for an installation reaches its runs, whichever branch
+/// wrote the version, but a credential that the policy names for another reaches
+/// no bolt's. What nobody names reaches none.
 #[test]
-fn a_credential_of_another_installation_is_withheld_from_a_bolts_version_alone() {
+fn what_an_installation_names_reaches_a_bolts_version_but_no_credential_of_another() {
     let tool = StandIn::quiet("tool");
     let definition = definition(READS);
-    let installation = installation(json!({ "state": "a" }));
     let source = Source::new(Seam::Target, NAME);
-    let table = Table::read(&definition, &installation, &source).unwrap();
     let others = CredentialName::of("FLAKE_RELEASES").unwrap();
     let bolts = Given::none().for_a_bolts_version(BTreeSet::from([others]));
-    for (given, seen) in [(Given::none(), Some(OsStr::new("others"))), (bolts, None)] {
+    let host = [("FLAKE_RELEASES", "theirs"), ("AWS_PROFILE", "theirs")];
+    let both = json!({ "state": "a", "pass_env": ["FLAKE_RELEASES", "AWS_PROFILE"] });
+    let none = json!({ "state": "a" });
+    for (settings, given, seen) in [
+        (&both, Given::none(), [true, true]),
+        (&both, bolts.clone(), [false, true]),
+        (&none, Given::none(), [false, false]),
+        (&none, bolts, [false, false]),
+    ] {
+        let installation = installation(settings.clone());
+        let table = Table::read(&definition, &installation, &source).unwrap();
         let runs = Runs {
             definition: &definition,
             table: &table,
@@ -1642,13 +1646,12 @@ fn a_credential_of_another_installation_is_withheld_from_a_bolts_version_alone()
             given: &given,
             source: &source,
         };
-        let host = [("FLAKE_RELEASES", "others"), ("GITHUB_TOKEN", "others")];
         crate::profiles::run::under_env(&host, || {
             runs.begin().unwrap().run(&definition.apply, None).unwrap();
         });
         let call = tool.calls().pop().unwrap();
-        for (name, _) in host {
-            assert_eq!(call.var(name), seen, "{name}");
+        for ((name, _), seen) in host.iter().zip(seen) {
+            assert_eq!(call.var(name).is_some(), seen, "{name} for {settings}");
         }
     }
 }

@@ -8,11 +8,13 @@
 //! program     = ["tracker", "deploys", "add"]
 //! credentials = "value"
 //! credential  = "TRACKER_TOKEN"   # the variable that holds the key
+//! pass_env    = ["TRACKER_SITE"]  # the host's variables that it needs too
 //! ```
 
 use toml::{Table, Value};
 
 use super::json_of;
+use super::pass_env::{pass_env, PASS_ENV};
 
 /// The variables that a program needs as the host gives them, which no
 /// credential stands in.
@@ -91,7 +93,7 @@ fn program_of(table: &str, tell: &Table) -> Result<Tell, String> {
     let keys = super::keys::TELL_KEYS;
     if let Some(key) = tell.keys().find(|key| !keys.contains(&key.as_str())) {
         return Err(format!(
-            "{table} names {key}, and it holds program, credentials and credential alone"
+            "{table} names {key}, and it holds program, credentials, credential and {PASS_ENV} alone"
         ));
     }
     let strings = |value: &Value| {
@@ -102,6 +104,11 @@ fn program_of(table: &str, tell: &Table) -> Result<Tell, String> {
         return Err(format!(
             "{table} names no program: program is a list of strings, the program found on PATH and its arguments"
         ));
+    }
+    if let Some(names) = tell.get(PASS_ENV) {
+        let items = names.as_array();
+        let items = items.map(|items| items.iter().map(Value::as_str));
+        pass_env(items).map_err(|why| format!("{table} {why}"))?;
     }
     let credential = tell.get("credential");
     match tell.get("credentials") {

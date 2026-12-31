@@ -29,7 +29,24 @@ at_revision = true
 folder = "{{folder}}"
 packages = "bun"
 credentials = "value"
-drop = ["CLOUDFLARE_*", "CF_*", "WRANGLER_*"]
+pass_env = [
+  # How a person's terminal is, and whether one is there.
+  "TERM",
+  "NO_COLOR",
+  "FORCE_COLOR",
+  "CI",
+  # Where bun, and a proto that starts it, keep their files and find packages.
+  "PROTO_HOME",
+  "BUN_INSTALL",
+  "BUN_INSTALL_CACHE_DIR",
+  "BUN_CONFIG_REGISTRY",
+  "NPM_CONFIG_REGISTRY",
+  "npm_config_registry",
+  "XDG_CACHE_HOME",
+  # How NixOS starts a program that a package brings.
+  "NIX_LD",
+  "NIX_LD_LIBRARY_PATH",
+]
 env = { XDG_CONFIG_HOME = "{{scratch}}/config", WRANGLER_SEND_METRICS = "false" }
 apply = [
   [
@@ -104,9 +121,9 @@ console.log(wrangler("versions", "deploy", `${id}@100%`, "--message", `converged
 
 # How `timber init` makes the installation's key: a token that the account
 # owns, with the one permission that a deploy of static files needs, by
-# Cloudflare's own `cf` under a profile of timber's. Each run there sees no
-# variable that `drop` names, so none uses a token or a profile of the
-# person's.
+# Cloudflare's own `cf` under a profile of timber's. Each run there sees the
+# variables that `pass_env` names, here and above, so none uses a token or a
+# profile of the person's.
 
 [adapters.cloudflare_workers.programs]
 cf = { version = "1.4.0", installer = "npm" }
@@ -117,8 +134,22 @@ rights = "Workers Scripts Write, on one account"
 page = "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22workers_scripts%22%2C%22type%22%3A%22edit%22%7D%5D&name={{key_name}}"
 consent = "browser"
 env = { CLOUDFLARE_ACCOUNT_ID = "{{account}}" }
-# A person who has `cf` keep its sign-ins in the keychain has timber's there too.
-pass = ["CLOUDFLARE_AUTH_USE_KEYRING"]
+pass_env = [
+  # A person who has `cf` keep its sign-ins in the keychain has timber's there too.
+  "CLOUDFLARE_AUTH_USE_KEYRING",
+  # Where `cf` keeps them, and how it reaches the keychain.
+  "XDG_CONFIG_HOME",
+  "XDG_RUNTIME_DIR",
+  "DBUS_SESSION_BUS_ADDRESS",
+  "USER",
+  "LOGNAME",
+  # How it opens the browser.
+  "BROWSER",
+  "DISPLAY",
+  "WAYLAND_DISPLAY",
+  "XDG_CURRENT_DESKTOP",
+  "XDG_DATA_DIRS",
+]
 
 [adapters.cloudflare_workers.keys.CLOUDFLARE_API_TOKEN.session]
 open = [

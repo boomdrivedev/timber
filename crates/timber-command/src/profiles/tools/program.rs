@@ -1,7 +1,9 @@
 //! A tool told by the program that the repository's definition names, run as
 //! written in the checkout, with no shell and no terminal. The deploy comes
 //! in variables: an apply's own, [`PROOF`] among them, and [`DRIVE`] to
-//! [`ISSUES`], each unset where it has no value, and none of them the host's.
+//! [`ISSUES`], each unset where it has no value, and none of them the host's. Of the host's
+//! it sees the few that every program of an adapter sees and those that the
+//! definition names in `pass_env`.
 //! At `inactive` those of the version are the ones of the version before, with
 //! no file and no proof.
 
@@ -47,6 +49,8 @@ struct Tell {
     credentials: Option<How>,
     #[serde(default)]
     credential: Option<String>,
+    #[serde(default)]
+    pass_env: Vec<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -115,7 +119,7 @@ impl<'a> Program<'a> {
             bound,
             integration: told.integration.clone(),
             deploy: deploy.clone(),
-            tool: Tool::new(program, source.clone()),
+            tool: Tool::new(program, source.clone()).seeing(tell.pass_env),
             args: run.collect(),
             key,
             named,

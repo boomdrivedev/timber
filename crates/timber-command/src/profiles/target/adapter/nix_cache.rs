@@ -12,8 +12,9 @@
 //! no read, since a cache keeps no marker of what it applied.
 //!
 //! No run reads the host's own Cachix settings, nor a git variable that
-//! points at another repository: `drop` removes every `CACHIX_*` and each
-//! of the git repository's variables. Cachix's token is handed by value
+//! points at another repository, since `pass_env` names none of them. What it
+//! names is Nix's own, the SSH agent and the folders of settings, by which Nix
+//! fetches a private input and attic finds its token. Cachix's token is handed by value
 //! in `CACHIX_AUTH_TOKEN`, the installation's credential;
 //! the script takes it into a variable of its own, unsets it before any
 //! run of Nix, and hands it back to `cachix`'s one command alone, whose
@@ -178,19 +179,9 @@ mod tests {
         }
         assert_eq!(nix_cache.credentials, Some(Handed::Value));
         assert!(nix_cache.at_revision);
-        assert_eq!(
-            nix_cache.drop,
-            [
-                "CACHIX_*",
-                "GIT_DIR",
-                "GIT_WORK_TREE",
-                "GIT_INDEX_FILE",
-                "GIT_COMMON_DIR",
-                "GIT_OBJECT_DIRECTORY",
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                "GIT_PREFIX",
-            ]
-        );
+        for needed in ["NIX_CONFIG", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME"] {
+            assert!(nix_cache.pass_env.contains(&needed.to_string()), "{needed}");
+        }
         assert!(nix_cache.env.is_empty());
         assert_eq!(nix_cache.folder, None);
         assert_eq!(nix_cache.read, None);
@@ -275,12 +266,14 @@ mod tests {
             ("CACHIX_AUTH_TOKEN", "the host's token"),
             ("CACHIX_SIGNING_KEY", "the host's signing key"),
             ("GIT_DIR", "/elsewhere/.git"),
+            ("NIX_CONFIG", "access-tokens = github.com=a"),
         ];
         under_env(&hosts, || target.apply(&on_cachix(), &version, &given())).unwrap();
         let call = sh.calls().remove(0);
         assert_eq!(call.var("CACHIX_AUTH_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(call.var("CACHIX_SIGNING_KEY"), None);
         assert_eq!(call.var("GIT_DIR"), None);
+        assert!(call.var("NIX_CONFIG").is_some());
         assert!(
             !call.args_text().iter().any(|a| a.contains(TOKEN)),
             "an argument holds the token"

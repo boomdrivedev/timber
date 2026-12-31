@@ -1,0 +1,5 @@
+# A setting named as the installation's list of variables.
+apply = [["flyctl", "deploy"]]
+
+[settings]
+pass_env = {}

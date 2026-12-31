@@ -17,11 +17,14 @@
 //! stops an operation of a definition that names one before it begins
 //! where the repository is unread.
 //!
-//! Each run sees the host's variables less those `drop` names, less
-//! those named as a credential of the installation, which a job's own
-//! variables may hold, less every `TIMBER_*` of the host's, and, for a
-//! version that a bolt wrote, less what proves who runs it and each credential
-//! that the policy names ([`withheld`]); then `env`, then the credentials, then,
+//! Each run sees, of the host's variables, the few that every program of an
+//! adapter sees ([`SEEN`](crate::profiles::run::SEEN)) and those that the
+//! definition and the installation name in `pass_env` ([`seen`]), less those
+//! named as a credential of the installation, which a job's own variables may
+//! hold, and, for a version that a bolt wrote, less each credential that the
+//! policy names
+//! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e);
+//! then `env`, then the credentials, then,
 //! for an apply, `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`,
 //! `TIMBER_FILES` and `TIMBER_AT`, the verified version's
 //! (a-reconciler-verifies-before-every-apply), and `TIMBER_PROOF`, the file
@@ -53,14 +56,14 @@ use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
 use super::proof::PROOF;
+use super::seen;
 use super::table::{Named, Table, TIMBER};
-use super::withheld;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
 
-/// The variables of the host's an adapter's run never sees, beside those
-/// its definition drops: timber's own, which only an apply sets.
+/// The variables of the host's an adapter's run never sees, whoever names
+/// them: timber's own, which only an apply sets.
 pub(crate) const DROPPED: &str = "TIMBER_*";
 
 /// The moment now, by the host's clock, in seconds since the Unix epoch.
@@ -315,8 +318,16 @@ impl Operation<'_> {
         Ok(runs.checkout.join(folder))
     }
 
-    /// The variables of the host's a run does not see, each credential's
-    /// own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
+    /// `program`, whose runs see of the host's variables the few that every
+    /// program sees and those named for it.
+    pub(super) fn tool(&self, program: impl Into<PathBuf>) -> Tool {
+        let runs = self.runs;
+        let named = seen(runs.definition, runs.table, runs.given);
+        Tool::new(program, runs.source.clone()).seeing(named)
+    }
+
+    /// The variables of the host's a run does not see though they are named
+    /// for it, each credential's own name among them, and those it is set: `env`'s, filled from `values`, the credentials, the
     /// installation's channel in `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`, and, for an
     /// apply of `applying`, the version's in `TIMBER_*`.
     pub(super) fn environment(
@@ -325,9 +336,9 @@ impl Operation<'_> {
         applying: Option<&Applying<'_>>,
     ) -> (Vec<&str>, Vec<(String, OsString)>) {
         let definition = self.runs.definition;
-        let mut drop: Vec<&str> = definition.drop.iter().map(String::as_str).collect();
-        drop.push(DROPPED);
-        drop.extend(withheld(definition, self.runs.given));
+        let mut drop: Vec<&str> = vec![DROPPED];
+        let of_the_policy = self.runs.given.withheld().into_iter().flatten();
+        drop.extend(of_the_policy.map(CredentialName::as_str));
         drop.extend(
             self.runs
                 .table
@@ -409,7 +420,7 @@ impl Operation<'_> {
                 .next()
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
-            let tool = Tool::new(program, self.runs.source.clone());
+            let tool = self.tool(program);
             let ran = match terminal {
                 true => tool.attended(Some(&dir), &args, &drop, &set, &[0])?,
                 false => tool.output(Some(&dir), &args, &drop, &set, &[0])?,
@@ -491,7 +502,7 @@ impl Operation<'_> {
             .next()
             .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
         let args: Vec<String> = filled_run.collect();
-        let tool = Tool::new(program, source.clone());
+        let tool = self.tool(program);
         let ran = tool.ran(Some(&dir), &args, &drop, &set)?;
         Ok(Answer { ran, tool, args })
     }
@@ -654,11 +665,13 @@ mod tests {
         assert!(tool.calls().iter().all(|call| call.input.is_none()));
     }
 
+    // Requirement: A run sees the few, and what is named for it
+
     #[test]
-    fn the_hosts_variables_are_seen_less_those_dropped_and_env_is_set_after() {
+    fn a_variable_that_nobody_named_is_not_seen_and_one_that_is_named_is() {
         let tool = StandIn::quiet("tool");
         let definition = read(
-            "drop = [\"ALCHEMY_*\", \"CLOUDFLARE_API_TOKEN\"]\n\
+            "pass_env = [\"CLOUDFLARE_ACCOUNT_ID\", \"ALCHEMY_HOME\"]\n\
              env = { ALCHEMY_HOME = \"{{scratch}}\" }\n\
              apply = [[\"tool\"]]\n",
         );
@@ -667,10 +680,15 @@ mod tests {
             ("ALCHEMY_HOME", "/home/a/.alchemy"),
             ("CLOUDFLARE_API_TOKEN", "the host's token"),
             ("CLOUDFLARE_ACCOUNT_ID", "the host's account"),
+            ("SITE_REGION", "west"),
+            ("SSL_CERT_FILE", "/etc/ssl/cert.pem"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("LC_ALL", "C"),
             ("TIMBER_INDEX", "a host's own"),
         ];
+        let named = json!({ "pass_env": ["SITE_REGION"] });
         let scratch = under_env(&host, || {
-            operating(&definition, json!({}), &Given::none(), |runs| {
+            operating(&definition, named, &Given::none(), |runs| {
                 let operation = runs.begin().unwrap();
                 operation.run(&definition.apply, None).unwrap();
                 operation.scratch().to_path_buf()
@@ -681,10 +699,23 @@ mod tests {
         assert_eq!(call.var("CLOUDFLARE_API_TOKEN"), None);
         assert_eq!(call.var("TIMBER_INDEX"), None);
         assert_eq!(call.var("ALCHEMY_HOME"), Some(scratch.as_os_str()));
-        assert_eq!(
-            call.var("CLOUDFLARE_ACCOUNT_ID"),
-            Some(OsStr::new("the host's account"))
-        );
+        for seen in [
+            "PATH",
+            "CLOUDFLARE_ACCOUNT_ID",
+            "SITE_REGION",
+            "SSL_CERT_FILE",
+            "https_proxy",
+            "LC_ALL",
+        ] {
+            assert!(call.var(seen).is_some(), "{seen}");
+        }
+        let unnamed = under_env(&host, || {
+            operating(&definition, json!({}), &Given::none(), |runs| {
+                runs.begin().unwrap().run(&definition.apply, None).unwrap()
+            });
+            tool.calls().pop().unwrap()
+        });
+        assert_eq!(unnamed.var("SITE_REGION"), None);
     }
 
     // Requirement: Placeholders name the settings and what timber gives
@@ -789,7 +820,7 @@ mod tests {
         assert_eq!(call.args_text(), ["deploy"]);
     }
 
-    // Requirement: A run sees the host's variables less those the definition drops
+    // Requirement: A run sees the few, and what is named for it
 
     #[test]
     fn a_credential_of_the_jobs_own_variables_is_seen_in_the_tools_variable_alone() {

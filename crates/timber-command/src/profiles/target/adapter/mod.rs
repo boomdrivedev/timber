@@ -57,7 +57,7 @@ use timber_seams::{
     Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
-use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::run::{names, Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
 use crate::profiles::tree::git_with_no_hook;
@@ -67,9 +67,10 @@ use definition::Definition;
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
-/// The variables, each as a definition's `drop` names it, by which a job or the
-/// computer proves who it is or opens the place of its keys. No run of an adapter
-/// sees them where the version is a bolt's, whose program it is ([`withheld`]).
+/// The variables, one that ends `*` each that it begins, by which a job or the
+/// computer proves who it is or opens the place of its keys. Where the version is
+/// a bolt's, whose program it is, no run sees one that nobody but timber named
+/// ([`seen`]), and no git that timber runs sees one ([`withheld`]).
 pub(crate) const PROVES: [&str; 28] = [
     "ACTIONS_*",
     "INPUT_*",
@@ -104,17 +105,43 @@ pub(crate) const PROVES: [&str; 28] = [
 /// The computer's SSH agent.
 const AGENT: &str = "SSH_AUTH_SOCK";
 
-/// The variables of the host's that no run of `definition`, its installer among
-/// them, sees beside those that it drops, each as a `drop` names it: what proves who
-/// runs it, and each credential that the policy names. None where `given` is
-/// for the default branch's own version. `nix_cache` keeps the agent, by which Nix
-/// fetches a private input of the flake.
+/// The variables of the host's that a run of `definition` and its installer see
+/// beside the few that every program sees
+/// ([`SEEN`](crate::profiles::run::SEEN)): those that the definition and
+/// `table`, the installation's own, name in `pass_env`. A bolt wrote the program
+/// that its version runs, so where `given` is for one, a name that a definition of
+/// timber's gives for what proves who runs it does not count, but the agent of
+/// `nix_cache`, by which Nix fetches a private input of the flake.
+pub(crate) fn seen<'a>(
+    definition: &'a Definition,
+    table: &'a Table,
+    given: &Given,
+) -> impl Iterator<Item = &'a String> {
+    let bolts = definition.own && given.withheld().is_some();
+    let proves = move |name: &str| {
+        !keeps_the_agent(definition, name) && PROVES.iter().any(|one| names(one, name))
+    };
+    let by_it = definition.pass_env.iter();
+    by_it
+        .filter(move |name| !(bolts && proves(name)))
+        .chain(&table.pass_env)
+}
+
+fn keeps_the_agent(definition: &Definition, name: &str) -> bool {
+    definition.name == nix_cache::NAME && name == AGENT
+}
+
+/// The variables of the host's that git, run for `definition`, does not see, one
+/// that ends `*` each that it begins: what proves who runs it, and each credential
+/// that the policy names. None where `given` is for the default branch's own
+/// version, and the agent is kept as [`seen`] keeps it.
 pub(crate) fn withheld<'a>(definition: &Definition, given: &'a Given) -> Vec<&'a str> {
     let Some(names) = given.withheld() else {
         return Vec::new();
     };
-    let keeps = |name: &&str| definition.name == nix_cache::NAME && *name == AGENT;
-    let proves = PROVES.into_iter().filter(|name| !keeps(name));
+    let proves = PROVES
+        .into_iter()
+        .filter(|name| !keeps_the_agent(definition, name));
     proves
         .chain(names.iter().map(CredentialName::as_str))
         .collect()

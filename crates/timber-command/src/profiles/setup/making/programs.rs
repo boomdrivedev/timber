@@ -1,8 +1,9 @@
 //! The runs that make a thing, each a program that the definition names at a
 //! version, started in an empty folder outside the checkout.
 //!
-//! A run sees the shell's variables less those that any definition of timber's
-//! drops, so no program is handed another provider's secret; then the `env` that
+//! A run sees, of the shell's variables, the few that every program of an adapter
+//! sees and those that its definition names for it, so no program is handed
+//! another provider's secret; then the `env` that
 //! stands beside it, and never the adapter's own `env`; and a
 //! `PATH` with no folder of the checkout, so a program there that starts
 //! another finds none of the repository's. Its output is held in memory.
@@ -37,6 +38,18 @@ const SETTLES: Duration = Duration::from_secs(30);
 const BETWEEN: Duration = Duration::from_secs(2);
 
 const NPM: &str = "npm";
+
+/// The shell's variables that npm needs: where it, and a proto that starts it,
+/// keep their files and find packages.
+const NPM_NEEDS: [&str; 7] = [
+    "PROTO_HOME",
+    "NPM_CONFIG_REGISTRY",
+    "NPM_CONFIG_USERCONFIG",
+    "NPM_CONFIG_CACHE",
+    "npm_config_registry",
+    "npm_config_userconfig",
+    "npm_config_cache",
+];
 
 /// What a run names its session by, filled from the record where a session that
 /// was recorded is ended, and else with this run's own.
@@ -160,7 +173,8 @@ impl Programs {
             self.fetched(name, &program.version)?
         } else {
             let path = self.on_path(name)?;
-            let ran = self.started(&path, &["--version".into()], &self.dropped(), &[], None);
+            let tool = tool(&path).seeing(&definition.pass_env);
+            let ran = self.started(&tool, &["--version".into()], &[], None);
             let ran = ran.map_err(|e| Not::no_program(format!("{name} --version: {e}")))?;
             let version = version_in(&ran.stdout);
             if !version.as_deref().is_some_and(|v| program.takes(v)) {
@@ -195,7 +209,7 @@ impl Programs {
             format!("{name}@{version}"),
         ];
         let not = |said: String| Not::no_program(format!("npm install {name}@{version}: {said}"));
-        let ran = self.started(&npm, &args, &self.dropped(), &[], None);
+        let ran = self.started(&tool(&npm).seeing(NPM_NEEDS), &args, &[], None);
         let ran = ran.map_err(|e| not(e.to_string()))?;
         if ran.code != Some(0) {
             return Err(not(words(&ran, &Sent::default())));
@@ -210,13 +224,12 @@ impl Programs {
         })
     }
 
-    /// `program` run with `args` in the empty folder for at most [`LIMIT`],
-    /// `set` beside what `drop` leaves of the shell's variables.
+    /// `tool` run with `args` in the empty folder for at most [`LIMIT`], `set`
+    /// beside what it sees of the shell's variables.
     fn started(
         &self,
-        program: &Path,
+        tool: &Tool,
         args: &[String],
-        drop: &[&str],
         set: &[(&str, &OsStr)],
         apart: Option<&Path>,
     ) -> std::io::Result<Ran> {
@@ -225,26 +238,7 @@ impl Programs {
             .map_err(|not| std::io::Error::other(not.said))?;
         let path = self.path();
         let set: Vec<(&str, &OsStr)> = set.iter().copied().chain([("PATH", &*path)]).collect();
-        tool(program).unseen_within(LIMIT, empty, args, drop, &set, apart)
-    }
-
-    /// The variables of the shell's that the runs of `of` do not see: those of
-    /// [`Programs::dropped`], but where a place's items are read by the person's
-    /// own session, which its own definition drops for every other run.
-    fn dropped_for<'d>(&'d self, of: Of<'d>) -> Vec<&'d str> {
-        let Of::Held(definition, place) = of else {
-            return self.dropped();
-        };
-        let others = self.shipped.iter().filter(|it| it.name != definition.name);
-        let drops = others.flat_map(|it| &it.drop).chain(&place.held.drop);
-        drops.map(String::as_str).collect()
-    }
-
-    /// The variables of the shell's that no run that makes a thing sees: each
-    /// that a definition of timber's drops, whichever's run it is.
-    fn dropped(&self) -> Vec<&str> {
-        let drops = self.shipped.iter().flat_map(|definition| &definition.drop);
-        drops.map(String::as_str).collect()
+        tool.unseen_within(LIMIT, empty, args, &[], &set, apart)
     }
 
     fn path(&self) -> OsString {
@@ -280,12 +274,11 @@ impl Programs {
         key: Option<&Hidden>,
         values: &[&str],
     ) -> Result<Zeroizing<Vec<u8>>, Not> {
-        let drop = self.dropped_for(of);
         let mut last = Zeroizing::default();
         for run in runs {
             let name = named(run);
             let ran = self.one(of, run, known, key, |program, args, set, apart| {
-                self.started(program, args, &drop, set, apart)
+                self.started(&tool(program).seeing(of.pass_env()), args, set, apart)
             })?;
             let mut ran = ran.map_err(|e| Not {
                 said: format!("{name}: {e}"),
@@ -338,15 +331,7 @@ impl Programs {
         let env = env.iter().map(|(v, text)| (v.as_str(), OsStr::new(text)));
         let key = of.variable().zip(key);
         let key = key.map(|(variable, key)| (variable, OsStr::from_bytes(key.secret())));
-        let passed: Vec<(&str, OsString)> = of
-            .pass()
-            .iter()
-            .filter_map(|name| Some((name.as_str(), std::env::var_os(name)?)))
-            .collect();
-        let passed = passed
-            .iter()
-            .map(|(name, value)| (*name, value.as_os_str()));
-        let set: Vec<(&str, &OsStr)> = passed.chain(env).chain(key).collect();
+        let set: Vec<(&str, &OsStr)> = env.chain(key).collect();
         let apart = self.terminal(of, &known)?;
         Ok(start(&program, &args, &set, apart.as_deref()))
     }
@@ -663,11 +648,11 @@ impl Programs {
         }
         let empty = self.empty()?;
         let path = self.path();
-        let drop = self.dropped();
         for run in runs {
             let ran = self.one(of, run, &Known::new(), None, |program, args, set, _| {
                 let set: Vec<_> = set.iter().copied().chain([("PATH", &*path)]).collect();
-                tool(program).attended(Some(empty), args, &drop, &set, &[0])
+                let tool = tool(program).seeing(of.pass_env());
+                tool.attended(Some(empty), args, &[], &set, &[0])
             })?;
             ran.map_err(|not| {
                 let said = match not {
