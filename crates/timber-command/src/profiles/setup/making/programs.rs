@@ -2,7 +2,7 @@
 //! version, started in an empty folder outside the checkout.
 //!
 //! A run sees the shell's variables less those that any definition of timber's
-//! drops, so no program is handed another provider's secret; then the `env` that
+//! drops for its own system, so no program is handed another provider's secret; then the `env` that
 //! stands beside it, and never the adapter's own `env`; and a
 //! `PATH` with no folder of the checkout, so a program there that starts
 //! another finds none of the repository's. Its output is held in memory.
@@ -27,6 +27,7 @@ use crate::profiles::run::{Ran, Tool};
 use crate::profiles::sent::{one_line, Sent};
 use crate::profiles::target::adapter::definition::{filled, Definition, Run};
 use crate::profiles::target::adapter::making::{Consent, Items, Key, PLACE};
+use crate::profiles::target::adapter::PROVES;
 
 /// How long one run may take: a person answers their provider meanwhile.
 pub const LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -230,33 +231,21 @@ impl Programs {
 
     /// The variables of the shell's that the runs of `of` do not see: those of
     /// [`Programs::dropped`], but where a place's items are read by the person's
-    /// own session, which its own definition drops for every other run, and so may
-    /// another's.
+    /// own session, which its own definition drops for every other run.
     fn dropped_for<'d>(&'d self, of: Of<'d>) -> Vec<&'d str> {
         let Of::Held(definition, place) = of else {
             return self.dropped();
         };
         let others = self.shipped.iter().filter(|it| it.name != definition.name);
-        let is_its_own = |name: &&String| {
-            definition
-                .drop
-                .iter()
-                .any(|own| match own.strip_suffix('*') {
-                    Some(start) => name.starts_with(start),
-                    None => own == *name,
-                })
-        };
-        let drops = others.flat_map(|it| &it.drop);
-        let drops = drops.filter(|name| !is_its_own(name));
-        let drops = drops.chain(&place.held.drop);
-        drops.map(String::as_str).collect()
+        let held = place.held.drop.iter().map(String::as_str);
+        others.flat_map(of_its_system).chain(held).collect()
     }
 
     /// The variables of the shell's that no run that makes a thing sees: each
-    /// that a definition of timber's drops, whichever's run it is.
+    /// that a definition of timber's drops for its own system, whichever's run it
+    /// is.
     fn dropped(&self) -> Vec<&str> {
-        let drops = self.shipped.iter().flat_map(|definition| &definition.drop);
-        drops.map(String::as_str).collect()
+        self.shipped.iter().flat_map(of_its_system).collect()
     }
 
     fn path(&self) -> OsString {
@@ -775,4 +764,12 @@ fn version_in(printed: &[u8]) -> Option<String> {
         .map(|word| word.strip_prefix('v').unwrap_or(word));
     let version = words.find(|word| word.starts_with(|c: char| c.is_ascii_digit()));
     version.map(str::to_string)
+}
+
+/// The variables that `definition` drops for its own system, and not since they
+/// prove who the person or the computer is, by which a person signs in to a place
+/// of keys.
+fn of_its_system(definition: &Definition) -> impl Iterator<Item = &str> {
+    let drops = definition.drop.iter().map(String::as_str);
+    drops.filter(|name| !PROVES.contains(name))
 }

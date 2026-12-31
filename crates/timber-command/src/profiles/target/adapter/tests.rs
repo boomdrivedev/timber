@@ -1524,6 +1524,29 @@ const PROOFS: [&str; 22] = [
 /// The host's SSH agent, which Nix asks for a private input of a flake.
 const AGENT: &str = "SSH_AUTH_SOCK";
 
+/// Each definition of timber's that deploys names every one of [`PROVES`], or a
+/// prefix that covers it, but the agent that `nix_cache` keeps.
+#[test]
+fn each_of_timbers_own_adapters_names_what_proves_the_job() {
+    let mut kept = Vec::new();
+    for definition in crate::profiles::target::shipped().unwrap() {
+        let covers = |name: &str| {
+            definition
+                .drop
+                .iter()
+                .any(|own| match own.strip_suffix('*') {
+                    Some(start) => name.starts_with(start),
+                    None => own == name,
+                })
+        };
+        if definition.name != "onepassword" {
+            let left = PROVES.into_iter().filter(|name| !covers(name));
+            kept.extend(left.map(|name| (definition.name.clone(), name)));
+        }
+    }
+    assert_eq!(kept, [("nix_cache".to_string(), AGENT)]);
+}
+
 /// A deploy runs what a bolt wrote, so no run of timber's own definitions, their
 /// installer among them, finds a proof of the job's in its variables, and each
 /// still finds its tools.

@@ -224,8 +224,9 @@ that hold it SHALL not be repeated.
 ### Requirement: A making program is handed no other provider's secret
 
 A run that makes a thing, and one that fetches its program, SHALL see no
-variable of the shell's that any definition of timber's drops, whichever
-definition's run it is.
+variable of the shell's that any definition of timber's drops for its own system,
+whichever definition's run it is. It SHALL see what only a deploy may not, such as
+`AWS_PROFILE`, by which the person's own store of keys can be opened.
 
 #### Scenario: A token of 1Password's beside Cloudflare's program
 

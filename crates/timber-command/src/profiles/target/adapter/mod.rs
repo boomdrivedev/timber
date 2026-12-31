@@ -67,6 +67,37 @@ use definition::Definition;
 use runs::{Applying, Runs};
 use table::{Named, Table};
 
+/// The variables, each as a definition's `drop` names it, by which a job or the
+/// computer proves who it is or opens the place of its keys. Each of timber's own
+/// definitions that deploys drops them, since its runs hold what a bolt wrote, but
+/// those that its tool needs. `timber init` leaves them to the person who runs it.
+pub(crate) const PROVES: [&str; 24] = [
+    "ACTIONS_*",
+    "INPUT_*",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "SIGSTORE_ID_TOKEN",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_CONTAINER_*",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_ROLE_ARN",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "OP_SERVICE_ACCOUNT_TOKEN",
+    "OP_SESSION_*",
+    "OP_CONNECT_*",
+    "VAULT_TOKEN",
+    "BAO_TOKEN",
+    "SSH_AUTH_SOCK",
+];
+
 /// What an adapter calls the version's files, as an answer names one.
 const WORDS: Words = Words {
     file: "file",
