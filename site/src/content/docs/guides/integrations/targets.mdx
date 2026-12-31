@@ -1955,7 +1955,7 @@ and every program in it can reach that, whatever variables it is given. So timbe
 puts out no bolt's preview in a CI job, and says so before it starts a program:
 
 ```text
-site/preview is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as GITHUB_ACTIONS says, where that program could reach everything that the job holds: run `timber apply preview` from a computer
+site/preview is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as GITHUB_ACTIONS says, where that program could reach everything that the job holds: run `timber apply preview --branch bolt/x --again` from a computer
 ```
 
 Run it on your own computer, where `timber init` kept what opens the preview's keys,

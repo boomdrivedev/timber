@@ -904,7 +904,11 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
             let (code, json) = in_a_job(args, mark);
             assert_eq!(code, Some(1), "{json}");
             assert_eq!(json["error"]["kind"], "refused", "{json}");
-            for named in ["preview", mark.0, "from a computer"] {
+            for named in [
+                "preview",
+                mark.0,
+                "--branch bolt/x --again` from a computer",
+            ] {
                 assert!(json.to_string().contains(named), "{named}: {json}");
             }
             assert_eq!(host.previewed("alpha/x"), None, "a deploy ran");
@@ -914,7 +918,8 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
     let (code, json) = in_a_job(&["apply", "production"], marks[0]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.runs(), index);
-    let (code, json) = host.timber(&["apply", "preview"]);
+    // The job's start ended refused, so the person asks once more.
+    let (code, json) = host.timber(&["apply", "preview", "--branch", "bolt/x", "--again"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
 }

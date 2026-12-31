@@ -107,7 +107,7 @@ installation SHALL be applied there as elsewhere.
 #### Scenario: A job of the default branch's
 
 - **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs
-- **THEN** no program is run: under a start it is refused naming `preview`, `CI` and the same command from a computer, and with none it applies nothing, as each apply of a job (`apply-runs`)
+- **THEN** no program is run: under a start it is refused naming `preview`, `CI` and `timber apply preview --branch bolt/x --again` from a computer, and with none it applies nothing, as each apply of a job (`apply-runs`)
 
 #### Scenario: The live installation
 

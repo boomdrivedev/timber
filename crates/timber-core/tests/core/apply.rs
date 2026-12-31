@@ -6174,7 +6174,7 @@ fn a_job_puts_out_no_preview_and_mains_own_installation() {
         let Err(SeamError::Refused(not)) = answer else {
             panic!("{follows} by {branch}: answered {answer:?}, not a refusal")
         };
-        let to_do = format!("run `timber apply preview{by}` from a computer");
+        let to_do = format!("run `timber apply preview{by} --again` from a computer");
         let said = not.said.unwrap();
         for words in ["lib/preview is a preview", "as CI says", to_do.as_str()] {
             assert!(said.contains(words), "{words} is not in {said}");

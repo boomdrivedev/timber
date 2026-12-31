@@ -290,7 +290,8 @@ pub(crate) fn of_one_slug<'a>(
 /// Refused where `installation` of `channel`, a preview, is applied in a CI job,
 /// as the variable `shown` says: the job holds what is the default branch's, and
 /// each program in it can reach that, whatever variables it is given. `branch` is
-/// the one that the apply goes by, where it is not the default one.
+/// the one that the apply goes by, where it is not the default one. A job applies
+/// under a start alone, which this refusal ends, so the command asks for one more.
 pub(crate) fn in_a_job(
     channel: &ChannelId,
     installation: &InstallationName,
@@ -302,7 +303,7 @@ pub(crate) fn in_a_job(
     refused(format!(
         "{of} is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as {shown} \
          says, where that program could reach everything that the job holds: run `timber apply \
-         {installation}{by}` from a computer"
+         {installation}{by} --again` from a computer"
     ))
 }
 
