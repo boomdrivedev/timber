@@ -71,7 +71,8 @@ pub(crate) mod stand_in {
     use crate::profiles::run::Call;
     use crate::profiles::worktree::WHOLE;
 
-    /// What a stand-in for git is asked by `call`, less what turns hooks, the monitor and a sparse checkout off;
+    /// What a stand-in for git is asked by `call`, less what turns hooks, the monitor, a sparse checkout
+    /// and the index's lock off;
     /// none where it is asked which hooks the settings name.
     pub(crate) fn asked(call: &Call) -> Option<Vec<String>> {
         let mut args = call.args_text();
@@ -81,7 +82,7 @@ pub(crate) mod stand_in {
         if args.get(3).is_some_and(|arg| arg == super::NO_FOLDER) {
             args.drain(2..6);
         }
-        args.retain(|arg| !arg.starts_with("--config-env=hook."));
+        args.retain(|arg| !arg.starts_with("--config-env=hook.") && arg != "--no-optional-locks");
         if args.get(3).is_some_and(|arg| arg == WHOLE) {
             args.drain(2..4);
         }

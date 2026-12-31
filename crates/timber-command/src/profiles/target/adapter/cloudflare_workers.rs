@@ -726,7 +726,8 @@ mod tests {
         ] {
             match answer {
                 Err(SeamError::Unreadable(u)) => assert_eq!(
-                    u.said.as_deref(),
+                    // What the test's own shell has held back follows.
+                    u.said.unwrap_or_default().lines().next(),
                     Some("the latest deployment has no message")
                 ),
                 other => panic!("the read answered {other:?}"),

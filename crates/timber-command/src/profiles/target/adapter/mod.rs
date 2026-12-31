@@ -228,7 +228,7 @@ impl Adapter {
             source: &self.source,
             roles: Roles::new(&operation, None),
         };
-        f(code, &handed)
+        f(code, &handed).map_err(|not| runs.held_back().beside_a_read(not))
     }
 
     /// The operation of `installation`, its table read, handed `given`.
@@ -286,7 +286,8 @@ impl Adapter {
         };
         let runs = self.runs(&table, installation, given);
         let operation = runs.begin_installed()?;
-        let printed = operation.run(&read.run, None)?;
+        let printed = operation.run(&read.run, None);
+        let printed = printed.map_err(|not| runs.held_back().beside_a_read(not))?;
         let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
             unread(format!(
                 "the read's last run printed no JSON document ({e}): {}",
@@ -456,10 +457,21 @@ impl Adapter {
         self.git(&["rev-parse", "HEAD"])
     }
 
+    /// Whether the checkout has files of its own, as a bare repository has none.
+    fn has_files(&self) -> SeamResult<bool> {
+        Ok(self.git(&["rev-parse", "--is-inside-work-tree"])? == "true")
+    }
+
     /// Whether a tracked file of the checkout holds a change.
     fn changed(&self, git: &Tool) -> SeamResult<bool> {
-        // git writes the index of the version's tree as it reads its status.
-        let status = ["status", "--porcelain", "--untracked-files=no"];
+        // With no lock, git writes no index, and a commit that the person makes
+        // meanwhile goes on.
+        let status = [
+            "--no-optional-locks",
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+        ];
         let changed = git_with_no_hook(git, &self.checkout.now(), &status)?;
         Ok(!changed.stdout.trim_ascii().is_empty())
     }
@@ -639,8 +651,8 @@ impl Target for Adapter {
     }
 
     /// Where the definition asks for the version's revision and reads what runs,
-    /// the reads are made there: in the checkout where it is at that revision and
-    /// no tracked file of it holds a change, and otherwise in the worktree that the
+    /// the reads are made there: in the checkout where it is at that revision, has
+    /// files of its own and no tracked file of it holds a change, and otherwise in the worktree that the
     /// apply then runs in. Another revision's program may name another place, and
     /// that place's answer is none of this installation's. A definition of the
     /// repository's own has each read made in the worktree, and a checkout given in
@@ -667,7 +679,10 @@ impl Target for Adapter {
         // A file that git does not track is none of the version's.
         if !placed && !self.repositorys {
             let revision = self.revision_of(&index, version)?;
-            if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
+            if self.head()? == revision.as_str()
+                && self.has_files()?
+                && !self.changed(&of.git(&self.git))?
+            {
                 return self.builds_nothing(&self.runs(&table, installation, given));
             }
         }

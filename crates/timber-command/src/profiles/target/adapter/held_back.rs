@@ -10,7 +10,8 @@
 //!
 //! An apply that goes well says on standard error what was held back. One whose
 //! program fails says it beside the program's words, or, where nothing was held
-//! back, what `pass_env` is for. It names no cause, since a program fails for
+//! back, what `pass_env` is for. A read whose program fails says what was held back
+//! too, and nothing where nothing was. It names no cause, since a program fails for
 //! many.
 
 use std::collections::BTreeSet;
@@ -125,6 +126,15 @@ impl<'a> HeldBack<'a> {
         match &not {
             SeamError::Unreadable(u) if u.ended.is_some() => self.beside_words(not),
             _ => not,
+        }
+    }
+
+    /// [`beside`](HeldBack::beside) of a read, whose failure keeps the program's
+    /// words alone where nothing was held back.
+    pub fn beside_a_read(&self, not: SeamError) -> SeamError {
+        match self.names.is_empty() {
+            true => not,
+            false => self.beside(not),
         }
     }
 

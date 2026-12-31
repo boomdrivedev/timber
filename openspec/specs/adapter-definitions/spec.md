@@ -350,13 +350,24 @@ in the policy, SHALL NOT be in it.
 Where a program of an apply, its installer among them, ran and failed, the answer
 SHALL hold after the program's words, unchanged, one line of timber's that names
 `pass_env` and the address of the reference on what a run sees. It SHALL claim no
-cause. This SHALL hold for each adapter, `clan` and `dash0` among them, and for no
-read.
+cause. This SHALL hold for each adapter, `clan` and `dash0` among them.
 
 #### Scenario: A deploy that fails
 
 - **WHEN** a run of an apply exits 1 printing `no such stage`
 - **THEN** the answer holds `no such stage`, then one line with `pass_env` and `https://timber.dev/guides/integrations/targets/#what-a-run-sees`
+
+### Requirement: A read that fails names what was held back
+
+Where a program of a read ran and failed, and a variable was held back from it, the
+answer SHALL hold after the program's words the line that names each and where to
+name it, as an apply's does. Where none was, the answer SHALL hold the program's
+words alone.
+
+#### Scenario: A read with no profile
+
+- **WHEN** `[adapters.folder]` names `AWS_PROFILE`, it is set, the installation does not name it, and the read exits 1 printing `no such stage`
+- **THEN** the answer holds `no such stage`, then a line that names `AWS_PROFILE` and `pass_env`
 
 ### Requirement: Each of timber's own adapters names what it may need
 
@@ -630,7 +641,8 @@ SHALL be refused before the first read.
 
 Where a definition of timber's own or of a host names `at_revision = true`, the read before the deploy SHALL
 be made in the checkout where its head is the version's revision and no tracked
-file holds a change, and in the apply's worktree everywhere else. The report
+file holds a change, and in the apply's worktree everywhere else, as in a bare
+repository. git SHALL take no lock on the checkout's index for it. The report
 SHALL be read in the worktree where the apply made one, and in the checkout
 otherwise. No read SHALL be made before the version is judged, and none SHALL name
 a placeholder of the version.

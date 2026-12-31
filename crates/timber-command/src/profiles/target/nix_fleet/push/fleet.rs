@@ -377,7 +377,7 @@ mod tests {
     // Requirement: No run of the fleet sees a variable that nobody named
 
     #[test]
-    fn a_run_sees_what_clan_needs_and_what_the_installation_names() {
+    fn a_run_sees_what_the_installation_names_and_none_of_what_clan_needs_beside_it() {
         let clan = StandIn::quiet("clan");
         let source = Source::new(Seam::Target, "clan");
         let fleet = Clan::with_programs(clan.program(), "nix", "nix-store", &source);
@@ -389,17 +389,20 @@ mod tests {
             ("GIT_DIR", "/elsewhere/.git"),
             ("TIMBER_HOME", "/home/a"),
         ];
-        let named = [&NEEDED[..], &["FLEET_REGION"]].concat();
+        assert!(NEEDED.contains(&"SOPS_AGE_KEY_FILE"));
+        let table = ["SSH_AUTH_SOCK", "FLEET_REGION"].map(String::from);
+        let given = Given::none();
+        let named = passed(&table, &given);
         under_env(&host, || {
             let update = fleet.update(std::path::Path::new("/flake"), "srv", &named);
             update.unwrap();
         });
         let [call] = clan.calls().try_into().unwrap();
         assert!(call.var("PATH").is_some());
-        for seen in ["SSH_AUTH_SOCK", "SOPS_AGE_KEY_FILE", "FLEET_REGION"] {
+        for seen in ["SSH_AUTH_SOCK", "FLEET_REGION"] {
             assert!(call.var(seen).is_some(), "{seen}");
         }
-        for not in ["FLEET_OTHER", "GIT_DIR", "TIMBER_HOME"] {
+        for not in ["SOPS_AGE_KEY_FILE", "FLEET_OTHER", "GIT_DIR", "TIMBER_HOME"] {
             assert_eq!(call.var(not), None, "{not}");
         }
     }

@@ -239,6 +239,7 @@ pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let printed = match args[2..] {
             ["rev-parse", .., "--git-common-dir"] => common.path().display().to_string(),
+            ["rev-parse", "--is-inside-work-tree"] => "true\n".to_string(),
             ["rev-parse", ..] => format!("{head}\n"),
             ["status", ..] => status.to_string(),
             ["worktree", "add", .., made, _] => {
@@ -447,6 +448,53 @@ mod applies {
         assert_eq!(dirs[0], Path::new(CHECKOUT));
         in_a_tree_of_its_own(Some(&dirs[1]), ".");
         assert_eq!(dirs[1..], [dirs[1].clone(), dirs[1].clone()]);
+    }
+
+    /// The person can commit at that moment, which takes the index's lock.
+    #[test]
+    fn the_checkouts_status_is_read_with_no_lock_on_its_index() {
+        let _tool = reading("{}");
+        let git = git_at("r2", "");
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let started = world.target.starts(&production(), &version, &Given::none());
+        started.unwrap();
+        let args = git.calls().into_iter().map(|call| call.args_text());
+        let status = args
+            .into_iter()
+            .find(|args| args.contains(&"status".into()));
+        let status = status.expect("git is asked for the status");
+        assert!(status.contains(&"--no-optional-locks".into()), "{status:?}");
+    }
+
+    /// A bare repository has no files of its own to read in, whatever its head is.
+    #[test]
+    fn a_bare_repository_at_the_versions_revision_is_read_in_a_worktree() {
+        let tool = reading("{}");
+        let common = tempfile::TempDir::new().unwrap();
+        let _git = StandIn::new("git", move |call| {
+            let args = call.args_text();
+            let asks = |word: &str| args.iter().any(|arg| arg == word);
+            Ok(match () {
+                () if asks("status") => Ran::exited(
+                    128,
+                    "",
+                    "fatal: this operation must be run in a work tree\n",
+                ),
+                () if asks("--is-inside-work-tree") => Ran::exited(0, "false\n", ""),
+                () if asks("--git-common-dir") => {
+                    Ran::exited(0, common.path().display().to_string(), "")
+                }
+                () if asks("rev-parse") => Ran::exited(0, "r2\n", ""),
+                () => Ran::exited(0, "", ""),
+            })
+        });
+        let world = World::new(&format!("at_revision = true\n{READS}"));
+        let version = world.publish(Some("r2"), &[], &[]);
+        let none = Given::none();
+        world.target.starts(&production(), &version, &none).unwrap();
+        let _ = world.target.current(&production(), &none);
+        in_a_tree_of_its_own(tool.calls()[0].dir.as_deref(), ".");
     }
 
     /// With no read there is nothing to ask before the deploy, which makes the
@@ -1889,14 +1937,25 @@ fn a_failing_programs_words_have_pass_env_and_its_page_once_beside_them() {
     }
 }
 
-/// A read that fails is no deploy's program, so its words stand alone.
+// Requirement: A read that fails names what was held back
+
+/// Before the deploy and after it. Where nothing was held back its words stand alone.
 #[test]
-fn a_failing_reads_words_stand_alone() {
+fn a_failing_read_names_what_was_held_back() {
     let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no such stage\n")));
+    let world = World::new(&format!("pass_env = [\"AWS_PROFILE\"]\n{READS}"));
+    let (production, none) = (production(), Given::none());
+    let read = || {
+        let current = world.target.current(&production, &none);
+        let report = world.target.report(&production, &none);
+        [unread(current).1, unread(report).1]
+    };
+    for said in crate::profiles::run::under_env(&[("AWS_PROFILE", "theirs")], read) {
+        assert!(said.starts_with("no such stage\n"), "{said}");
+        assert!(said.contains("held back AWS_PROFILE"), "{said}");
+    }
     let world = World::new(READS);
-    let read = world
-        .target
-        .current(&installation(json!({ "state": "a" })), &Given::none());
+    let read = world.target.current(&production, &none);
     assert_eq!(unread(read).1, "no such stage");
 }
 
