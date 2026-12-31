@@ -222,7 +222,8 @@ fn copied(from: &Path, to: &Path) {
 pub(super) fn in_a_tree_of_its_own(dir: Option<&Path>, folder: &str) {
     let dir = dir.expect("a run is made in a folder");
     assert!(dir.ends_with(Path::new("checkout").join(folder)), "{dir:?}");
-    let own = dir.to_string_lossy().contains("/timber/previews/at-");
+    let own = dir.to_string_lossy();
+    let own = own.contains("/timber/worktrees/") && own.contains("/at-");
     assert!(own, "{dir:?} is in no worktree");
 }
 

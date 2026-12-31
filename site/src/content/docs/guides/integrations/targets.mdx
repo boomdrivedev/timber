@@ -518,9 +518,11 @@ leaves the checkout stops the operation. Where the definition names
 revision that the version's index names. So its runs read the
 repository's own files as they were for that version, as a program such
 as an Alchemy stack's must, and a version goes live whatever merged
-since. timber makes the worktree under the repository's git folder once
-the version is judged and removes it when the apply ends; where timber is
-killed first, the next such apply does. What runs before the deploy and after
+since. timber makes the worktree in its state folder, `$XDG_STATE_HOME/timber` or
+`~/.local/state/timber`, once the version is judged and removes it when the apply
+ends; where timber is killed first, the next such apply does. It stands outside your
+checkout, since a program looks for its packages and settings in the folders above
+its own too, and those of your checkout can be another commit's. What runs before the deploy and after
 it is read there too, so a merge that renames a Worker or a stack does not have
 timber ask about the wrong one. Where your checkout is at the version's
 revision with no change to a tracked file, the first read runs in the checkout.
@@ -1899,7 +1901,7 @@ bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
 each bolt that has a version and whose branch is there, with an answer for
 each. One that fails stops no other, and the exit is the worst of them. Each goes
 out from a worktree of its own at its version's revision, which timber makes
-under the repository's git folder and removes after, so your checkout stays as it
+in its [state folder](#where-a-run-runs) and removes after, so your checkout stays as it
 is; where timber is killed first, the next apply removes it once the deploy in it is
 over. The worktree holds
 what git tracks alone, and no hook of the repository runs

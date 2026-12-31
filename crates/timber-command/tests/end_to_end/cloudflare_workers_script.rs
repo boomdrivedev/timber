@@ -405,6 +405,47 @@ fn a_version_whose_settings_build_is_refused_before_wrangler_is_run() {
     assert!(world.asked().is_empty(), "wrangler was run");
 }
 
+// Requirement: The worktree of an apply stands outside the checkout
+
+/// Wrangler takes a `wrangler.json` of any folder above before a `wrangler.toml`,
+/// and a later merge put one at the root of the checkout.
+#[test]
+fn a_version_goes_out_by_its_own_settings_though_a_later_merge_put_others_at_the_root() {
+    let mut world = World::new();
+    world.checkout.write("wrangler.toml", "name = \"worker\"\n");
+    world.revision = world.checkout.commit("feat: the Worker's settings");
+    fs::remove_file(world.checkout.path.join("wrangler.toml")).unwrap();
+    world
+        .checkout
+        .write("wrangler.json", "{ \"name\": \"worker\" }");
+    world.checkout.commit("feat: the settings in another form");
+    let version = world.publish("one");
+    world.apply(&version).unwrap();
+    assert_eq!(world.asked()[0][0], "deploy");
+}
+
+/// A package that the checkout has installed, and that the version's lockfile does
+/// not name, is another commit's, or the person's own.
+#[test]
+fn a_program_finds_no_package_that_the_checkout_alone_has() {
+    let mut world = World::new();
+    world.checkout.write(
+        "node_modules/helper/package.json",
+        "{ \"name\": \"helper\" }",
+    );
+    world.checkout.write("node_modules/helper/index.js", "");
+    let program = "site/wrangler/wrangler.js";
+    let own = fs::read_to_string(world.checkout.path.join(program)).unwrap();
+    let asks = own.replacen('\n', "\nimport \"helper\";\n", 1);
+    world.checkout.write(program, &asks);
+    world.revision = world
+        .checkout
+        .commit("feat: a program that asks for a package");
+    let said = unread(world.apply(&world.publish("one")));
+    assert!(said.contains("helper"), "{said}");
+    assert!(world.asked().is_empty(), "the program ran");
+}
+
 // Requirement: An apply's reads are made at the version's revision
 
 /// A later merge renames the Worker, and the Worker of the new name says that it

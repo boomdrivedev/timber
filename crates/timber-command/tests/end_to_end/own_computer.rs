@@ -267,9 +267,27 @@ impl Host {
         let listed = self.scratch.repo.git(&["worktree", "list", "--porcelain"]);
         let trees = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
         trees
-            .filter(|at| at.contains("/.git/timber/previews/"))
+            .filter(|at| at.contains("/timber/worktrees/"))
             .map(str::to_string)
             .collect()
+    }
+
+    /// The folder of each act in timber's state folder.
+    fn acts(&self) -> Vec<PathBuf> {
+        let of = |folder: PathBuf| {
+            fs::read_dir(folder)
+                .unwrap()
+                .map(|each| each.unwrap().path())
+        };
+        let repositories = of(self.scratch.path().join("state/timber/worktrees"));
+        let acts = repositories.flat_map(of);
+        acts.filter(|act| {
+            act.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("at-")
+        })
+        .collect()
     }
 
     /// A merge into `bolt` that changes the site, published and followed: the
@@ -503,10 +521,7 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
     assert_eq!(host.previews_trees(), [""; 0]);
-    let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
-    let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
-    let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();
-    assert!(left.is_empty(), "{left:?}");
+    assert_eq!(host.acts(), [""; 0].map(PathBuf::from));
 }
 
 /// timber is killed, and the deploy that it started goes on in the bolt's tree. The
@@ -531,11 +546,7 @@ fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
     repo.write("deploy.sh", &goes_on);
     host.land("feat: the site");
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
-    let trees = || {
-        let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
-        let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
-        names.filter(|name| name.starts_with("at-")).count()
-    };
+    let trees = || host.acts().len();
 
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();

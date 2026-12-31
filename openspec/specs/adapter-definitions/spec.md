@@ -491,6 +491,24 @@ host's definition, or of timber's own, that names none SHALL be made in the chec
 - **WHEN** a host's definition does not name `at_revision`
 - **THEN** no worktree is made, and each run is made in the checkout
 
+### Requirement: The worktree of an apply stands outside the checkout
+
+A program looks for its packages and its settings in each folder above its own. So
+a worktree SHALL stand in timber's state folder, `$XDG_STATE_HOME/timber` or
+`~/.local/state/timber`, in a folder of its repository's own, and beside it an
+empty `node_modules`, without which bun gets a package that no folder holds from
+its registry. Where neither variable is set, the apply SHALL be unreadable.
+
+#### Scenario: A package that the checkout has alone
+
+- **WHEN** the checkout has the package `helper` installed, the version's program asks for it, and its lockfile does not name it
+- **THEN** the program does not find `helper`, and the deploy fails
+
+#### Scenario: A configuration that a later merge put at the root
+
+- **WHEN** a version holds `wrangler.toml` at its root, and the checkout, at a later commit, holds `wrangler.json` there
+- **THEN** the version goes out by its own `wrangler.toml`
+
 ### Requirement: The worktree of an apply goes away with it
 
 The worktree SHALL be removed once the apply ends, whether it put the version

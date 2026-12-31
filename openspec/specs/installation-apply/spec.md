@@ -134,8 +134,8 @@ branch, beside the others, which go out. Its exit SHALL not be 0
 ### Requirement: Each open branch's preview goes out from its own revision
 
 Where one apply is of each open branch's preview, each SHALL be made in a
-detached worktree at its version's revision, under the repository's common git
-directory, removed once that apply is over. The act SHALL open its drive's store
+detached worktree at its version's revision, in timber's state folder, removed
+once that apply is over. The act SHALL open its drive's store
 once for all of them. The checkout that the apply was asked in SHALL stay as it is
 (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
 

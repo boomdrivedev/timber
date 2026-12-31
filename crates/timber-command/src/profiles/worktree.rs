@@ -1,6 +1,8 @@
-//! A checkout of one revision for one act: a detached worktree under the
-//! repository's common git directory, removed when it is dropped, or by the next act
-//! where timber was killed first. An adapter whose definition asks for the
+//! A checkout of one revision for one act: a detached worktree in timber's own state
+//! folder, removed when it is dropped, or by the next act where timber was killed
+//! first. It stands outside the checkout, since a program looks for its packages and
+//! its settings in each folder above its own, and those of the checkout are another
+//! commit's. An adapter whose definition asks for the
 //! version's revision deploys from one, since the person's checkout can be at any
 //! other, and an apply of every open bolt puts each version out from one
 //! (each-bolt-moves-an-alpha-channel-of-its-own). It holds all that the revision
@@ -16,8 +18,9 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source, Why};
+use timber_seams::{Digest, Revision, Seam, SeamError, SeamResult, Seams, Source, Why};
 
+use crate::commands::serve::host;
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::tree::git_with_no_hook;
 
@@ -43,6 +46,13 @@ const HELD: &str = "held";
 /// The worktree in it.
 const CHECKOUT: &str = "checkout";
 
+/// The folder in timber's own that holds the acts' folders of each repository.
+const WORKTREES: &str = "worktrees";
+
+/// The empty folder beside the worktree. bun gets a package from its registry where
+/// neither a program's folder nor one above it has such a folder, so one is there.
+const PACKAGES: &str = "node_modules";
+
 /// The file beside the worktree that names the folder of it in which its
 /// program keeps state, where [`keep_for`] was told of one.
 const STATE: &str = "state";
@@ -65,7 +75,7 @@ impl Worktree {
         with_no_submodule(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let common = git(of, &asked.map(OsStr::new))?;
-        let kept = Path::new(&common).join("timber").join("previews");
+        let kept = kept_of(Path::new(&common))?;
         let (folder, held) = std::fs::create_dir_all(&kept)
             .and_then(|()| {
                 let _making = locked(&kept.join(MAKING))?;
@@ -73,6 +83,7 @@ impl Worktree {
                 let folder = tempfile::Builder::new().prefix(EACH).tempdir_in(&kept)?;
                 let held = locked(&folder.path().join(HELD))?;
                 held_by_programs(&held)?;
+                std::fs::create_dir(folder.path().join(PACKAGES))?;
                 Ok((folder, held))
             })
             .map_err(|e| {
@@ -153,6 +164,42 @@ impl Drop for Worktree {
             None => removed(&self.of, self.folder.path()),
         }
     }
+}
+
+/// The folder that holds the acts' folders of the repository whose common git
+/// directory is `common`, in timber's state folder: one for each repository, since an
+/// act sweeps what a killed one left there, which its own git forgets.
+fn kept_of(common: &Path) -> SeamResult<PathBuf> {
+    let common = std::fs::canonicalize(common).unwrap_or_else(|_| common.to_path_buf());
+    let repository = Digest::of(common.as_os_str().as_bytes());
+    let state = state().ok_or_else(|| {
+        let said = "neither XDG_STATE_HOME nor HOME is set, one of which places timber's state \
+                    folder, where a version's files are written for its deploy";
+        SeamError::unreadable(&source(), "a folder for a worktree", Some(said.into()))
+    })??;
+    Ok(state.join(WORKTREES).join(&repository.hex()[..16]))
+}
+
+/// timber's state folder, this user's alone; none where nothing places it.
+#[cfg(not(test))]
+fn state() -> Option<SeamResult<PathBuf>> {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let state = host::state(
+        std::env::var_os("XDG_STATE_HOME").as_deref(),
+        home.as_deref(),
+    )?;
+    Some(host::private(&state).map(|()| state))
+}
+
+/// A folder of the test's own thread, since a unit test writes nothing in the state
+/// folder of the host.
+#[cfg(test)]
+fn state() -> Option<SeamResult<PathBuf>> {
+    thread_local! {
+        static STATE: TempDir = TempDir::new().expect("a temporary folder");
+    }
+    let state = STATE.with(|state| host::state(Some(state.path().as_os_str()), None))?;
+    Some(host::private(&state).map(|()| state))
 }
 
 /// Has the worktree that `checkout` is stay for as long as `state`, a folder in it,
@@ -378,6 +425,30 @@ mod tests {
         let add = calls.iter().find(adds).unwrap();
         let seen = host.map(|(name, _)| add.var(name).is_some());
         assert_eq!(seen, [false, false, true]);
+    }
+
+    // Requirement: The worktree of an apply stands outside the checkout
+
+    /// A program looks for a package in each folder above its own, so none of the
+    /// checkout's is above it. bun gets one by itself where no folder above is named
+    /// for packages, so an empty one is.
+    #[test]
+    fn a_worktree_stands_outside_the_checkout_beside_an_empty_folder_of_packages() {
+        let made = |checkout: &Path| {
+            let printed = checkout.join(".git").display().to_string();
+            // git is asked to forget the worktree too.
+            let git = StandIn::new("git", move |_| Ok(Ran::exited(0, printed.clone(), "")));
+            let made = Worktree::of(checkout, &Revision::new("r2"), &tool()).unwrap();
+            (git, made)
+        };
+        let (one, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let ((_one, of_one), (_other, of_other)) = (made(one.path()), made(other.path()));
+        let act = |made: &Worktree| made.path().parent().unwrap().to_path_buf();
+        assert!(!of_one.path().starts_with(one.path()));
+        let packages = std::fs::read_dir(act(&of_one).join("node_modules"));
+        assert_eq!(packages.expect("a folder of packages").count(), 0);
+        // Each repository's are in a folder of its own, which one act sweeps.
+        assert_ne!(act(&of_one).parent(), act(&of_other).parent());
     }
 
     /// A lock that cannot be read says nothing of who holds it, as another person's
