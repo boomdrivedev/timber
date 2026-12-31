@@ -114,6 +114,19 @@ once for all of them. The checkout that the apply was asked in SHALL stay as it 
 - **WHEN** that checkout holds a change to a tracked file
 - **THEN** its head and that file are as they were, and `git worktree list` names it alone
 
+### Requirement: No hook runs where timber has git write a tree
+
+Where timber has git make a worktree, or read the status of the tree that an
+adapter applies, git SHALL run no hook of the repository, neither one in the
+folder of its hooks nor one that its configuration names, and SHALL see no
+`TIMBER_*` variable: a hook can run what the tree holds, before anything of it is
+judged (`timber-keeps-no-credential`).
+
+#### Scenario: A hook that writes a file
+
+- **WHEN** the repository has a `post-checkout` hook in its hooks' folder and another in its configuration, each of which writes a file, and `timber apply preview` puts out `bolt/x`
+- **THEN** the version goes out, and neither file is there
+
 ### Requirement: Apply sends no preview to a place that every channel shares
 
 Where the default branch's policy has an installation follow a pattern, and its

@@ -72,6 +72,7 @@ use timber_seams::{
 
 use super::super::nix_closure::{self, ClosureFile, StorePath};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::tree::git_with_no_hook;
 use fleet::{Clan, Fleet};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
@@ -280,7 +281,9 @@ impl ClanPush {
         let commit = String::from_utf8_lossy(&commit.stdout).trim().to_string();
         let at = common.join("timber").join("fleet").join(&commit);
         if !at.join(".git").is_file() {
-            self.git(
+            git_with_no_hook(
+                &self.git,
+                &self.checkout,
                 &[
                     OsStr::new("worktree"),
                     OsStr::new("add"),
@@ -290,7 +293,6 @@ impl ClanPush {
                     at.as_os_str(),
                     OsStr::new(&commit),
                 ],
-                &[0],
             )?;
         }
         Ok(at)

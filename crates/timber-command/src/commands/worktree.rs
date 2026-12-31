@@ -13,6 +13,7 @@ use tempfile::TempDir;
 use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
+use crate::profiles::tree::git_with_no_hook;
 
 pub struct Worktree {
     of: PathBuf,
@@ -37,7 +38,8 @@ impl Worktree {
             of: of.to_path_buf(),
             folder,
         };
-        git(
+        git_with_no_hook(
+            &tool(),
             of,
             &[
                 OsStr::new("worktree"),
@@ -94,8 +96,12 @@ impl Drop for Worktree {
 /// git run in the checkout at `at`, what it printed, trimmed.
 fn git(at: &Path, args: &[&OsStr]) -> SeamResult<String> {
     let all = [&[OsStr::new("-C"), at.as_os_str()], args].concat();
-    let ran = Tool::new("git", source()).output(None, &all, GIT_REPOSITORY_ENV, &[], &[0])?;
+    let ran = tool().output(None, &all, GIT_REPOSITORY_ENV, &[], &[0])?;
     Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
+}
+
+fn tool() -> Tool {
+    Tool::new("git", source())
 }
 
 fn source() -> Source {

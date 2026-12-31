@@ -23,6 +23,7 @@ use crate::credentials::file::stand_in::given as handing;
 use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
 use crate::profiles::target::one_store;
+use crate::profiles::tree::stand_in as tree;
 
 const CHECKOUT: &str = "/work/checkout";
 const COMPONENT: &str = "web";
@@ -208,7 +209,9 @@ pub(super) fn locked(folder: &str) -> tempfile::TempDir {
 /// changed as `status` says.
 pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
     StandIn::new("git", move |call| {
-        let args = call.args_text();
+        let Some(args) = tree::asked(call) else {
+            return Ok(Ran::exited(1, "", ""));
+        };
         let printed = match args.get(2).map(String::as_str) {
             Some("rev-parse") => format!("{head}\n"),
             Some("status") => status.to_string(),
@@ -392,7 +395,7 @@ mod applies {
             "{said}"
         );
         assert!(tool.calls().is_empty(), "a program was run");
-        let asked: Vec<Vec<String>> = git.calls().iter().map(|c| c.args_text()).collect();
+        let asked: Vec<Vec<String>> = git.calls().iter().filter_map(tree::asked).collect();
         assert_eq!(
             asked,
             [

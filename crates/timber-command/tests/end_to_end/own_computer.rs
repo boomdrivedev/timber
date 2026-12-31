@@ -440,14 +440,22 @@ fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
     let writes = |hook: &str| format!("echo {hook} >> '{}'", ran.display());
     let hooks = repo.path.join(".git/hooks");
     fs::create_dir_all(&hooks).unwrap();
-    for event in ["post-checkout", "post-index-change", "reference-transaction"] {
+    for event in [
+        "post-checkout",
+        "post-index-change",
+        "reference-transaction",
+    ] {
         let file = hooks.join(event);
         fs::write(&file, format!("#!/bin/sh\n{}\n", writes(event))).unwrap();
         fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
         // A name can hold what ends one in git's own arguments.
         let key = |of: &str| format!("hook.the={event}.{of}");
         repo.git(&["config", &key("event"), event]);
-        repo.git(&["config", &key("command"), &format!("{}; :", writes(&format!("named {event}")))]);
+        repo.git(&[
+            "config",
+            &key("command"),
+            &format!("{}; :", writes(&format!("named {event}"))),
+        ]);
     }
     let _ = fs::remove_file(&ran);
 

@@ -60,6 +60,7 @@ use timber_seams::{
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
+use crate::profiles::tree::git_with_no_hook;
 use crate::profiles::workflow::github;
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
@@ -354,8 +355,10 @@ impl Adapter {
                 version.version()
             )));
         }
-        let changed = self.git(&["status", "--porcelain", "--untracked-files=no"])?;
-        if !changed.is_empty() {
+        // git writes the index of the version's tree as it reads its status.
+        let status = ["status", "--porcelain", "--untracked-files=no"];
+        let changed = git_with_no_hook(&self.git, &self.checkout.now(), &status)?;
+        if !changed.stdout.trim_ascii().is_empty() {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
                  a version only from its revision as it landed",

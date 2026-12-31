@@ -1706,7 +1706,8 @@ each bolt that has a version and whose branch is there, with an answer for
 each. One that fails stops no other, and the exit is the worst of them. Each goes
 out from a worktree of its own at its version's revision, which timber makes
 under the repository's git folder and removes after, so your checkout stays as it
-is. The worktree holds what git tracks alone. Where no bolt has a version, the
+is. The worktree holds what git tracks alone, and no hook of the repository runs
+as git writes it. Where no bolt has a version, the
 apply says so and exits 4.
 
 One installation has a preview for each bolt, so its address has to hold the
