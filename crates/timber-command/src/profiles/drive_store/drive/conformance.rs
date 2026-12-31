@@ -804,6 +804,46 @@ fn a_jobs_sync_goes_on_while_the_job_sleeps() {
     assert_eq!(cloud.log(), ["v1.ApplyFinished"]);
 }
 
+/// A job reaches its store, which reads it from its source, and the object is slow
+/// to take the job's first event. The store is then read as it was when the job
+/// reached it, with the sync's words, and never as one that was never read.
+#[test]
+fn a_jobs_read_while_its_first_event_is_on_its_way_is_as_the_job_reached_its_store() {
+    let cloud = Cloud::start();
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("publish"));
+    let publish = on_a_runner(runner.path(), &endpoint, &cloud, SYNCING);
+    publish.reach().unwrap();
+    cloud.hold_pushes_of("publish");
+
+    let refused = Record::Refusal(ActRefused {
+        act: timber_seams::Act::Promote,
+        branch: None,
+        revision: None,
+        component: None,
+        version: None,
+        channel: None,
+        installation: None,
+        index: None,
+        source: timber_seams::Source::new(timber_seams::Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: MOMENT,
+    });
+    let impatient = publish.clone().syncing(Duration::from_millis(100));
+    match impatient.record(&refused) {
+        Err(SeamError::Unreadable(_)) => {}
+        other => panic!("a write that the object holds answered {other:?}"),
+    }
+    let read = publish.read();
+    cloud.let_pushes_go("publish");
+    assert_eq!(
+        read.unwrap(),
+        Read::Kept {
+            at: MOMENT,
+            said: "the store timber_d1 holds 1 events that its object has not taken".into(),
+        }
+    );
+}
+
 /// A copy whose pull has no answer yet holds none of the object's events,
 /// so its head stays before the number of a move that another copy brought
 /// to the object, and reaches it once the pull is answered.

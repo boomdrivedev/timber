@@ -100,6 +100,12 @@ impl Alone {
         act(&LiveDriveStore::new(self.store(), keeping, &self.reading))
     }
 
+    /// Writes that the store was read from its source now, for a caller that saw
+    /// so in its sync's health.
+    pub fn was_read(&self) {
+        self.reading.keep();
+    }
+
     /// The store's sync's health now.
     pub fn health(&self) -> SyncHealth {
         self.store().health()
