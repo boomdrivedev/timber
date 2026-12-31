@@ -557,21 +557,26 @@ for an apply, the verified version:
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
 
-timber's own adapters drop what proves who runs them too: the identity token and
-the inputs of a GitHub Actions job (`ACTIONS_*`, `INPUT_*`), its `GITHUB_TOKEN`,
-the credentials of an AWS role or profile, a key store's token and
-`SSH_AUTH_SOCK`. `nix_cache` keeps `SSH_AUTH_SOCK` and `NIX_CONFIG`, by which Nix
-fetches a private input of a flake. A deploy that needs such a credential names it
-in the installation's `credentials`. An adapter of your own drops only what its
-`drop` names, so name there what your job sets:
+Where the version is a bolt's, the program that runs is the bolt's too, so its runs
+and the installer of its packages see less, whoever defines the adapter:
 
-```toml
-[adapters.fly]
-drop = ["ACTIONS_*", "INPUT_*", "GITHUB_TOKEN", "GH_TOKEN", "AWS_*", "OP_*", "SSH_AUTH_SOCK"]
-```
+- nothing that proves who runs them: the identity token and the inputs of a GitHub
+  Actions job (`ACTIONS_*`, `INPUT_*`), its `GITHUB_TOKEN`, the credentials of an
+  AWS role or profile, `AZURE_*`, a key store's token and `SSH_AUTH_SOCK`.
+  `nix_cache` keeps `SSH_AUTH_SOCK` and `NIX_CONFIG`, by which Nix fetches a private
+  input of a flake;
+- no variable of the name of a credential that the policy gives another
+  installation, or a tool that is told of deploys. timber cannot ask an
+  installation whose adapter this computer lacks, so it does not know those names.
+
+A deploy of a bolt that needs such a credential names it in the preview's
+`credentials`. The installer sees none of those. So where a bolt's packages come
+from a private registry, give the registry's token a variable of its own, such as
+`NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names and no `credentials` does.
 
 This bounds the variables of a run and no more: a program can still read what the
-user that runs it can.
+user that runs it can. The default branch's own version sees every variable that
+its adapter does not drop, such as those of an AWS role.
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
@@ -1722,9 +1727,12 @@ each bolt that has a version and whose branch is there, with an answer for
 each. One that fails stops no other, and the exit is the worst of them. Each goes
 out from a worktree of its own at its version's revision, which timber makes
 under the repository's git folder and removes after, so your checkout stays as it
-is; where timber is killed first, the next apply removes it. The worktree holds
+is; where timber is killed first, the next apply removes it once the deploy in it is
+over. The worktree holds
 what git tracks alone, and no hook of the repository runs
-as git writes it. Where no bolt has a version, the
+as git writes it. git sees no `SSH_AUTH_SOCK` and no other
+[proof of who you are](#what-a-run-sees) there: in a clone that leaves files out
+until they are needed, fetch that revision's files first. Where no bolt has a version, the
 apply says so and exits 4. An open bolt whose name gives no channel, such as
 `bolt/fix#12`, is answered as refused beside the others.
 
@@ -1733,6 +1741,20 @@ channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
 suits a path. For a tool that takes no `/` in a name, such as a stage or a
 Worker, write `{{channel_slug}}`: `alpha-x`. Each run sees the two as
 `TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`.
+
+##### From a computer, and in no CI job
+
+A job holds what is the default branch's, such as the identity by which it signs,
+and every program in it can reach that, whatever variables it is given. So timber
+puts out no bolt's preview in a CI job, and says so before it starts a program:
+
+```text
+site/preview is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as GITHUB_ACTIONS says, where that program could reach everything that the job holds: run `timber apply preview` from a computer
+```
+
+Run it on your own computer, where `timber init` kept what opens the preview's keys,
+and write no `runs` for the preview. Every other installation is applied in a job as
+before. A computer whose shell sets `CI` counts as a job: unset it there.
 
 ##### Keys of the previews alone
 
