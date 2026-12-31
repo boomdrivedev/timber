@@ -8,6 +8,55 @@ tasks:
   # The machine's lint, and the web's, which the cloud and the page build for.
   lint:
     script: 'cargo clippy -p timber-starts --all-targets --all-features -- -D warnings && cargo clippy -p timber-starts --target wasm32-unknown-unknown -- -D warnings'
-    inputs: ['/crates/timber-starts/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/timber-starts/**/*', '!/crates/timber-starts/dist/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
+    options: {runFromWorkspaceRoot: true}
+  # Added to what .moon/tasks/rust.yml gives: the program that writes the case
+  # files, which cargo builds with the tests.
+  test:
+    inputs: ['examples/**/*']
+  # The WebAssembly module against every case file, in bun. Apart from `test`,
+  # since it runs wasm-bindgen, wasm-opt and bun, which devenv.nix and devenv.lock
+  # pin, and flake.lock, through nix/inputs.nix, wasm-opt.
+  module:
+    script: 'sh crates/timber-starts/test-wasm.sh'
+    inputs:
+      - 'src/**/*'
+      - 'Cargo.toml'
+      - 'tests/cases/**/*'
+      - 'module/**/*'
+      - 'test-wasm.sh'
+      - 'dist-wasm.sh'
+      - '/crates/timber-verify/build-wasm.sh'
+      - '/crates/timber-verify/wasm-opt/*'
+      - '/crates/timber-verify/module/sections.mjs'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+      - '/devenv.nix'
+      - '/devenv.lock'
+      - '/flake.lock'
+      - '/nix/inputs.nix'
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
+  # The module's archive, which a version of timber carries. It has no layer: a
+  # gate requires it by name and sends it to the pool, on one system, since a
+  # module is the same for every system. The pool builds it with proto's tools
+  # alone. Each input lies under a path of the component `timber` in
+  # .config/timber.toml.
+  dist-wasm:
+    command: 'sh crates/timber-starts/dist-wasm.sh'
+    inputs:
+      - '/crates/timber-starts/**/*'
+      - '!/crates/timber-starts/dist/**/*'
+      - '/crates/timber-verify/build-wasm.sh'
+      - '/crates/timber-verify/wasm-opt/*'
+      - '/crates/timber-verify/module/sections.mjs'
+      - '/crates/*/Cargo.toml'
+      - '/Cargo.toml'
+      - '/Cargo.lock'
+      - '/rust-toolchain.toml'
+      - '/.prototools'
+    outputs: ['dist/timber-starts-wasm.tar.gz']
+    env: {CARGO_TARGET_DIR: 'target/dist-wasm'}
     options: {runFromWorkspaceRoot: true}
