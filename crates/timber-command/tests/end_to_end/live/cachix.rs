@@ -16,7 +16,7 @@
 //! process is given wrong `CACHIX_AUTH_TOKEN` and `CACHIX_SIGNING_KEY`
 //! values, the apply is handed the token file's bytes as `CACHIX_PROOF`,
 //! and the version is applied through the definition with
-//! `build = "packages"`, the checkout at the revision, so the script makes
+//! `build = "packages"`, in a folder of the revision, so the script makes
 //! the root with the host's Nix, checks it is the list, and pushes it. A
 //! fresh Nix store in the test's directory, the cache's address its only
 //! source and its key the only one trusted, realises the root and holds
