@@ -5,14 +5,18 @@
 //! a run of an adapter's apply, where timber runs in a terminal, has that
 //! terminal instead, so a person sees what it shows and answers what it
 //! asks. A run that tells a tool of a deploy has a limit, at which it is
-//! ended with each process it started.
+//! ended with each process it started, and each run that an apply makes after
+//! its begin is ended at that run's hour ([`hour`]).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use timber_core::GitRan;
 use timber_seams::{Ended, SeamError, SeamResult, Source};
+
+pub(crate) mod hour;
 
 /// The variables that point git at another repository, work tree or
 /// index than the one a profile names, as a hook or a gate running
@@ -201,20 +205,22 @@ const LOOK: Duration = Duration::from_millis(20);
 /// `TimedOut` with the last line it said, where it had not ended by then.
 /// The child leads a process group of its own, which is ended whole at the
 /// limit, and its output goes to files, so neither the child nor a process
-/// it left holding its output keeps timber past the limit.
+/// it left holding its output keeps timber past the limit. In a run that
+/// group ends with timber too ([`hour::Leads`]).
 fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
     let (stdout, stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
-    let mut child = command(call)
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::null())
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
-        .process_group(0)
-        .spawn()?;
-    let Some(status) = ended(&mut child, until)? else {
-        end_group(&mut child)?;
+        .process_group(0);
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let Some(status) = leads.exited(until)? else {
+        leads.end()?;
         let mut said = OVER.to_string();
         if let Some(line) = last_line(&printed(&stderr)?) {
             said = format!("{said}; its last words: {line}");
@@ -235,23 +241,6 @@ const SCRIPT: &str = "<script>";
 /// What is said of a run that was ended at its limit.
 const OVER: &str = "it had not ended when its time was over, and timber ended it";
 
-/// How `child` exited, once it did; none where it still runs at `until`.
-fn ended(
-    child: &mut std::process::Child,
-    until: std::time::Instant,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
-        }
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Ok(None);
-        }
-        std::thread::sleep(LOOK.min(left));
-    }
-}
-
 /// `call` run as [`within`] runs it, but fed its input, and with its output
 /// read from pipes and written to no file, since it can be a secret
 /// (timber-keeps-no-credential). The run is over once its output is closed
@@ -263,20 +252,21 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
-    let mut command = command(call);
-    command
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Held until the run is over.
     let _terminal = match &call.apart {
-        Some(terminal) => Some(on_a_terminal_apart(&mut command, terminal)?),
+        Some(terminal) => Some(on_a_terminal_apart(&mut watched, terminal)?),
         None => {
-            command.process_group(0);
+            watched.process_group(0);
             None
         }
     };
-    let mut child = command.spawn()?;
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let child = &mut leads.child;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
         std::thread::spawn(move || stdin.write_all(&input));
@@ -298,11 +288,11 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .recv_timeout(left())
         .and_then(|stdout| Ok((stdout, stderr.recv_timeout(left())?)));
     let status = match &said {
-        Ok(_) => ended(&mut child, until)?,
+        Ok(_) => leads.exited(until)?,
         Err(_) => None,
     };
     let (Ok((stdout, stderr)), Some(status)) = (said, status) else {
-        end_group(&mut child)?;
+        leads.end()?;
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, OVER));
     };
     Ok(Ran {
@@ -348,18 +338,11 @@ fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Resul
     Ok(held)
 }
 
-/// Ends each process of the group that `child`, not yet waited for, leads,
-/// and waits for `child`.
-fn end_group(child: &mut std::process::Child) -> std::io::Result<()> {
-    signal_group(child)?;
-    child.wait().map(|_| ())
-}
-
-fn signal_group(child: &std::process::Child) -> std::io::Result<()> {
+fn signal_group(child: &std::process::Child, signal: libc::c_int) -> std::io::Result<()> {
     let group = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
     // SAFETY: `kill` takes two integers and touches no memory. The child is
     // not reaped, so its id names no other process's group.
-    if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+    if unsafe { libc::kill(-group, signal) } == 0 {
         return Ok(());
     }
     match std::io::Error::last_os_error() {
@@ -403,6 +386,9 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         Some(limit) if call.input.is_some() => return fed_within(call, limit),
         Some(limit) => return within(call, limit),
         None => {}
+    }
+    if let Some(hour) = hour::of_the_run() {
+        return hour::within_the_hour(call, hour);
     }
     let mut command = command(call);
     if call.terminal {
@@ -485,6 +471,28 @@ fn started(call: &Call) -> std::io::Result<Ran> {
             call.program.display()
         )
     })
+}
+
+/// The run of git that the core's own git command asks for
+/// ([`timber_core::GitCommand`]), with `env` beside timber's environment.
+fn git_call(args: &[&OsStr], env: EnvSet<'_>) -> Call {
+    Tool::new("git", Source::history(timber_core::LOCAL)).call(None, args, &[], env)
+}
+
+/// The core's own git run as each program here is, so in a run of an apply it
+/// ends at the run's hour, and with timber.
+pub(crate) fn git(args: &[&OsStr], env: EnvSet<'_>) -> std::io::Result<GitRan> {
+    started(&git_call(args, env)).map(GitRan::from)
+}
+
+impl From<Ran> for GitRan {
+    fn from(ran: Ran) -> GitRan {
+        GitRan {
+            code: ran.code,
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        }
+    }
 }
 
 impl Tool {
@@ -680,7 +688,14 @@ impl Tool {
         if let Some(input) = &mut call.input {
             zeroize::Zeroize::zeroize(input);
         }
-        ran.map_err(|e| self.unreadable(args, e.to_string()))
+        ran.map_err(|e| {
+            let not = self.unreadable(args, e.to_string());
+            // One that was ended at its time can say the program's last words.
+            match e.kind() {
+                std::io::ErrorKind::TimedOut => not,
+                _ => not.by_the_system(),
+            }
+        })
     }
 
     /// Unreadable naming the command `ran` came from, carrying its

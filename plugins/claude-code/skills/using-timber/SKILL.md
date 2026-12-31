@@ -129,6 +129,22 @@ through `timber apply` and the installation's adapter:
   `runs` names what runs it: the repository's CI, which the cloud
   starts, a kind, or a schedule
   (`an-apply-runs-wherever-the-operator-binds-it`).
+- Each apply runs under a start, which timber's store holds with the run's
+  begin and its end. `timber apply` on a computer writes the start that is
+  due; a CI job is given one as `--start`, and with none it exits 4. An
+  apply that applies nothing says by its exit whether the channel's version is
+  there: 0, with a line that begins with `nothing:`, where it is or another
+  run is at work on it; 1 where a person has to ask; 3 while the next try
+  waits or the target can't be read; 4 where the policy lacks the
+  installation. `timber status --json` gives each installation's newest `start`,
+  with the reason of a deploy that stopped
+  (`each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`).
+- A deploy that was refused is not tried again until something changes.
+  Mend the cause first. `timber apply <installation> --again` asks once more,
+  and also where the target lost what timber put there. Where no deploy of
+  the installation is recorded yet, it exits 1: move the channel or wait for
+  the next version. The ask is a person's, so tell them the command and why
+  (`a-refused-apply-starts-again-only-on-a-new-fact`).
 - timber meets each system through an adapter, a definition in TOML of
   the program that the apply runs, its settings, its credentials and how
   to read what runs. An installation names an adapter and its settings,

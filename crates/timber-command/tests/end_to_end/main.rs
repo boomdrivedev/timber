@@ -81,6 +81,7 @@ mod serve;
 mod setups;
 mod shared_history;
 mod signed_results;
+mod starts;
 mod status_across_machines;
 mod surfaces;
 

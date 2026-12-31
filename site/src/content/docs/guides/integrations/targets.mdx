@@ -111,8 +111,12 @@ someone runs `timber apply`.
 `runs`: it checks the same claims, applies the same version and signs
 its report as the host that ran it. Each run closes the difference
 between the version the channel's head names and the one the
-installation last reported, and a run that finds none does nothing.
-timber itself starts no CI job, offers no launch and runs no scheduler.
+installation last reported, under [a start in timber's
+store](/guides/self-hosting/#what-starts-a-publish), and an apply that finds
+none says `nothing:` and why. Where a target was changed by hand and runs
+another version than its newest report says, the apply names both versions and
+changes nothing, until the channel moves. timber itself starts no CI job, offers
+no launch and runs no scheduler.
 
 ### A kind that applies
 
@@ -1924,7 +1928,9 @@ The first publish of `bolt/x` and a `timber follow` of its version make the
 channel `alpha/x`, and each later one moves it. `timber apply preview --branch
 bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
 each bolt that has a version and whose branch is there, with an answer for
-each. One that fails stops no other, and the exit is the worst of them. Each goes
+each. One that fails stops no other, and the exit is the worst of them. Each has [a
+start of its own](/guides/self-hosting/), so `timber apply preview --branch bolt/x
+--again` asks for one of them once more. Each goes
 out from a worktree of its own at its version's revision, which timber makes
 in its [state folder](#where-a-run-runs) and removes after, so your checkout stays as it
 is; where timber is killed first, the next apply removes it once the deploy in it is

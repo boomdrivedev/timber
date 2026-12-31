@@ -11,12 +11,10 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde_json::json;
 use tempfile::TempDir;
 use timber_command::profiles::drive_store::drive::client::Client;
-use timber_command::profiles::drive_store::drive::open;
 use timber_seams::{ChannelId, ChannelName, DriveStore as _};
 use weir_kinds::toml::{Table, Value};
 use weir_kinds::weir_engine::{Guard, State, Test, Transition};
@@ -24,6 +22,7 @@ use weir_kinds::{read_package_dir, Identity, PackageKind};
 
 use crate::own_computer::{command, Host, LAPTOP, STUDIO};
 use crate::scratch::{build_outputs, moon_workspace, Task, POLICY_FILE};
+use crate::starts;
 use crate::terminal::Terminal;
 
 /// A kind as this version of it is: its identity, its one stage, the words that
@@ -375,32 +374,37 @@ impl Places {
 
     /// `installation` of `component` put live by a launch of `timber/apply@1`.
     fn applies_of(&self, name: &str, component: &str, installation: &str) -> (Option<i32>, String) {
+        let start = starts::started(&self.store(), component, installation);
+        self.applies_under(name, (component, installation), &start)
+    }
+
+    /// The same under the start `start`.
+    fn applies_under(
+        &self,
+        name: &str,
+        (component, installation): (&str, &str),
+        start: &str,
+    ) -> (Option<i32>, String) {
         let params = json!({
             "drive": DRIVE,
             "component": component,
             "installation": installation,
-            "start": format!("start-of-{name}"),
+            "start": start,
         });
         self.launch(name, &APPLY, &params)
     }
 
+    /// The store of the drive [`DRIVE`], held until it is dropped.
+    fn store(&self) -> Client {
+        let scratch = &self.host.scratch;
+        let state = scratch.path().join("state/timber");
+        starts::store(&state, Some(DRIVE), &scratch.repo.path)
+    }
+
     /// How many moves of `beta` the store of the drive [`DRIVE`] holds.
     fn moves(&self) -> usize {
-        let state = self.host.scratch.path().join("state/timber");
-        let store = Client::of(
-            &state,
-            &open::drive(Some(DRIVE), None).unwrap(),
-            timber_command::bindings::repository_named(
-                &self.host.scratch.repo.path,
-                Some("origin"),
-            ),
-            &[],
-            None,
-            None,
-            Arc::new(|| panic!("a test's read started a serving process")),
-        );
         let beta = ChannelId::new(None, ChannelName::new("beta"));
-        store.chain(&beta).unwrap().claims.len()
+        self.store().chain(&beta).unwrap().claims.len()
     }
 
     /// The tags of the versions, in order.
@@ -507,13 +511,15 @@ fn kinds_apply_two_installations_and_hand_neither_a_version_twice() {
     places.host.scratch.repo.write("web/more.txt", "more");
     places.host.land("feat: the site grows");
     assert_eq!(places.publishes("publish-2").0, Some(0));
-    let (code, shown) = places.applies("production-2", "production");
+    let start = starts::started(&places.store(), COMPONENT, "production");
+    let production = (COMPONENT, "production");
+    let (code, shown) = places.applies_under("production-2", production, &start);
     assert_eq!(code, Some(0), "{shown}");
     for words in [
         "0.2.0",
         ") applied",
         "report: sha256:",
-        "start start-of-production-2",
+        &format!("start {start}, run "),
     ] {
         assert!(shown.contains(words), "no {words} in {shown}");
     }
@@ -522,10 +528,12 @@ fn kinds_apply_two_installations_and_hand_neither_a_version_twice() {
     assert_ne!(newer, older);
 
     // The target's apply makes the folder again, and its read reads the state
-    // beside it, so a folder that stays away was handed nothing.
+    // beside it, so a folder that stays away was handed nothing. The start of
+    // the run before has ended, so a launch under it changes nothing.
     fs::remove_dir_all(&places.host.folder).unwrap();
-    let (code, shown) = places.applies("production-3", "production");
+    let (code, shown) = places.applies_under("production-3", production, &start);
     assert_eq!(code, Some(0), "{shown}");
+    assert!(shown.contains("nothing: "), "{shown}");
     assert!(!places.host.folder.exists(), "handed again: {shown}");
     assert_eq!(places.host.runs(), newer);
 

@@ -63,8 +63,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
-    qualify_command, AppliedBy, Audience, Branch, ChannelId, ChannelName, CheckStanding, ClaimKind,
-    Component, ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore,
+    qualify_command, AppliedBy, AppliedTo, Audience, Branch, ChannelId, ChannelName, CheckStanding,
+    ClaimKind, Component, ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore,
     InstallationName, NamedSigner, Publish, Read, RequiredClaim, Revision, Satisfied, Seam,
     SeamError, SeamResult, Seams, SetupName, SignerId, Source, Standing, StoreSync, Team,
     UnknownKey, Version,
@@ -75,6 +75,7 @@ use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
 use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
+use crate::runs::{StartShown, Starts};
 use crate::waiting::{self, Unversioned};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
@@ -1157,6 +1158,11 @@ pub struct InstallationStatus {
         serialize_with = "some_answer"
     )]
     pub between: Option<SeamResult<Between>>,
+    /// Its newest start that counts, and how it stands; none where no deploy
+    /// of it was started
+    /// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    #[serde(serialize_with = "some_start")]
+    pub start: SeamResult<Option<StartShown>>,
 }
 
 /// What an installation's channel moves on, where it does not move on
@@ -1263,6 +1269,19 @@ fn some_answer<T: Serialize, S: Serializer>(
     }
 }
 
+/// The newest start, null where there is none, and the answer in its place
+/// where the starts cannot be read.
+fn some_start<S: Serializer>(
+    start: &SeamResult<Option<StartShown>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match start {
+        Ok(None) => serializer.serialize_none(),
+        Ok(Some(start)) => start.serialize(serializer),
+        Err(not) => answer_json::<StartShown>(&Err(not.clone())).serialize(serializer),
+    }
+}
+
 /// Where `channel`'s head puts it.
 fn head_at(channel: &Channel) -> HeadAt {
     match channel {
@@ -1309,9 +1328,23 @@ fn installations(
     } else {
         reporters(seams, &heads.landed)
     };
+    let starts = (!declared.is_empty()).then(|| Starts::read(seams));
+    let start_of = |declared: &DeclaredInstallation| match &starts {
+        None => Ok(None),
+        Some(starts) => {
+            let of = AppliedTo {
+                component: declared.channel.component_name(),
+                installation: declared.name.clone(),
+            };
+            starts.newest(seams, ask.branch.as_str(), &of, &declared.channel.name)
+        }
+    };
     let installations: Vec<InstallationStatus> = declared
         .iter()
-        .map(|declared| installation(seams, heads, &reporters, changelog, declared))
+        .map(|declared| InstallationStatus {
+            start: start_of(declared),
+            ..installation(seams, heads, &reporters, changelog, declared)
+        })
         .collect();
     let mut counts = InstallationCounts::default();
     for installation in &installations {
@@ -1387,6 +1420,7 @@ fn installation(
         runs,
         state,
         between,
+        start: Ok(None),
     }
 }
 

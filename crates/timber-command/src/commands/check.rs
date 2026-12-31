@@ -2423,6 +2423,8 @@ kinds = [\"verdict\"]
             at: 1_793_000_000,
         };
         let moved = job.sign(&moved.claim(s.head.clone()), &main).unwrap();
+        let live = InstallationName::new("live");
+        fakes.drive_store.declares(&[(&web, &live, &beta)]);
         let channel = ChannelId::new(Some(web), beta);
         fakes.drive_store.append(&channel, &moved, None).unwrap();
 
@@ -2431,6 +2433,10 @@ kinds = [\"verdict\"]
         let (code, printed) = run_in(s, &binding, &args);
         let answer: Value = serde_json::from_str(&printed).unwrap();
         let mut named = printed.replace(s.head.as_str(), "HEAD");
+        for id in ["start", "run"] {
+            let given = answer[id].as_str().expect("a run began");
+            named = named.replace(given, id);
+        }
         named = named.replace(&index.to_string(), "INDEX");
         let report: Option<Digest> =
             serde_json::from_value(answer["value"]["report"]["value"].clone()).ok();

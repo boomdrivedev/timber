@@ -34,20 +34,20 @@
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use timber_command::commands::serve::{serve_on, Served, Started};
 use timber_command::profiles::drive_store::drive::client::Client;
-use timber_command::profiles::drive_store::drive::open;
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{
-    catalogue, ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
-    NamedRepository, Store as _,
+    catalogue, AgentRules, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    DeclaredPolicy, Digest, DriveStore as _, Held, InstallationName, Manifest, NamedRepository,
+    PolicyInstallation, Record, Revision, Store as _,
 };
 
 use crate::keyless::StandIn;
 use crate::scratch;
+use crate::starts;
 use crate::terminal::Terminal;
 
 use std::fs;
@@ -227,10 +227,11 @@ impl Host {
         self.answered(args, self.command(args))
     }
 
-    /// `production` applied in a job, whose variable is the address that
-    /// the setup kept for it.
+    /// `production` applied in a job, under a start that the job's dispatch
+    /// names, whose variable is the address that the setup kept for it.
     fn applied_in_a_job(&self) -> (Option<i32>, Value) {
-        let args = ["apply", "production", "--json"];
+        let start = starts::started(&self.drive_store(), "repository", "production");
+        let args = ["apply", "production", "--start", &start, "--json"];
         let place = self.state.with_file_name("repository-production.env");
         let mut command = self.command(&args);
         command.env("GITHUB_ACTIONS", "true").env(
@@ -443,10 +444,11 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     assert!(shown.contains("not deployed"), "{shown}");
     assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
 
-    // With no serving process, the apply held the store alone until it
+    // The run ended `unreadable`, so a person asks for one more at once. With
+    // no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked", "--yes"],
+        &["apply", "asked", "--again", "--yes"],
         "Deploy? [y/n] ",
         || host.status_answers_at_once(),
         "y",
@@ -493,15 +495,7 @@ impl Host {
     /// The drive store of the repository's records, as the binary's binding
     /// keeps them; it holds the store until it is dropped.
     fn drive_store(&self) -> Client {
-        Client::of(
-            &self.drive.join("timber"),
-            &open::local(),
-            timber_command::bindings::repository_named(&self.repo().path, Some("origin")),
-            &[],
-            None,
-            None,
-            Arc::new(|| panic!("a test's read started a serving process")),
-        )
+        starts::store(&self.drive.join("timber"), None, &self.repo().path)
     }
 
     /// Each claim held on the version at `index`, on it and on each artifact
@@ -519,6 +513,27 @@ impl Host {
             .filter_map(|envelope| Claim::from_envelope(&envelope))
             .collect()
     }
+}
+
+/// The record of a landed policy of `host` in which `installation` follows
+/// `beta`, as a publish writes it.
+fn policy_of(installation: &str, host: &Host) -> Record {
+    Record::Policy(DeclaredPolicy {
+        branch: Branch::new("main"),
+        revision: Revision::new(host.repo().head()),
+        installations: vec![PolicyInstallation {
+            component: ComponentName::new("repository"),
+            installation: InstallationName::new(installation),
+            channel: ChannelName::new("beta"),
+            applied_by: None,
+            machine: None,
+            address: None,
+            agents: AgentRules::default(),
+        }],
+        channels: vec![],
+        publish: None,
+        waits: vec![],
+    })
 }
 
 /// Two repositories whose policies list one key, `acme/shop` and `acme/site`:
@@ -569,7 +584,10 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
     let site = Host::of("acme/site", Rc::clone(&shop.stand_in));
     site.repo().commit("feat: the site and its adapter");
     site.repo().push();
-    site.drive_store().append(&beta, moved, None).unwrap();
+    let store = site.drive_store();
+    store.append(&beta, moved, None).unwrap();
+    store.record(&policy_of("unasked", &site)).unwrap();
+    drop(store);
     // An apply reads a layout and makes none, and this host published nothing.
     Layout::create(site.home.join(".local/share/timber/layout")).unwrap();
     let (code, refused) = site.timber(&["apply", "unasked", "--json"]);

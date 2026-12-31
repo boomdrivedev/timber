@@ -464,8 +464,7 @@ impl Client {
     }
 
     /// `wait` on the sync of the store `alone` holds, looking every
-    /// [`job::LOOK_EVERY`] on the store's runtime, so its sync runs
-    /// meanwhile, until it is no longer waiting or the client's sync wait
+    /// [`job::LOOK_EVERY`], until it is no longer waiting or the client's sync wait
     /// runs out: unreadable naming `what` with its words where it ends so.
     fn waited(
         &self,
@@ -685,6 +684,22 @@ impl DriveStore for Client {
                 record: record.clone(),
             },
         )
+    }
+
+    fn record_apply(&self, record: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.ask(
+            true,
+            Ask::RecordApply {
+                record: record.clone(),
+            },
+        )
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.ask(false, Ask::ApplyEvents { of: of.cloned() })
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {

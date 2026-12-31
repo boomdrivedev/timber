@@ -241,7 +241,7 @@ enum Publishes<'a> {
 /// branch and of each
 /// branch a pattern names, their deletion where a pattern is declared,
 /// neither of them where a publish starts elsewhere,
-/// and the cloud's dispatch with its six inputs; no permission for the
+/// and the cloud's dispatch with its inputs; no permission for the
 /// workflow; and the one job, its condition on a deletion where a pattern
 /// is declared, its machine, the set of secrets named for the dispatch's
 /// component and installation, `repository` where it names no component,
@@ -334,6 +334,9 @@ fn text(
     line("      channel: {}");
     line("      after: {}");
     line("      machine: {}");
+    // The start that the job's apply runs under, which the cloud wrote
+    // (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    line("      start: {}");
     line("permissions: {}");
     line("jobs:");
     line("  timber:");
@@ -353,6 +356,9 @@ fn text(
         ));
     }
     line("    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}");
+    // No run of an apply goes on after its start lapsed
+    // (one-apply-of-an-installation-runs-at-a-time).
+    line("    timeout-minutes: 60");
     line("    environment:"); // boom: allow environment
     line("      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}"); // boom: allow environment
     line("      deployment: false");

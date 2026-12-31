@@ -95,6 +95,7 @@ impl SeamError {
             what: source.shows(what.into()),
             said: said.map(|said| source.shows(said)),
             ended: None,
+            by_the_system: false,
         })
     }
 
@@ -103,6 +104,15 @@ impl SeamError {
     pub fn ended(mut self, ended: Option<Ended>) -> Self {
         if let SeamError::Unreadable(u) = &mut self {
             u.ended = ended;
+        }
+        self
+    }
+
+    /// This answer, whose words are the operating system's and none of a program's,
+    /// where it could not be read for that.
+    pub fn by_the_system(mut self) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.by_the_system = true;
         }
         self
     }
@@ -228,6 +238,11 @@ pub struct Unreadable {
     /// that and none of its words. No written form holds it.
     #[serde(skip)]
     pub ended: Option<Ended>,
+    /// Whether the words are the operating system's, which could not start the
+    /// program, as one that is missing, or not follow it, so that they repeat
+    /// nothing that the program was handed. No written form holds it.
+    #[serde(skip)]
+    pub by_the_system: bool,
 }
 
 /// How a program that failed ended: with an exit code, or by timber at the

@@ -19,6 +19,7 @@
 
 use crate::scratch;
 use crate::signed_results::{archive, BUILD, CHECK, SYSTEM, WROTE};
+use crate::starts;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -31,6 +32,7 @@ use scratch::{
     POLICY_FILE,
 };
 use serde_json::{json, Value};
+use timber_command::profiles::drive_store::drive::client::Client;
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{Digest, Held, Store as _};
 
@@ -39,6 +41,9 @@ pub const ADDRESS: &str = "studio:sites/shop.git";
 
 /// The computer that the policy lists by its host key.
 pub const STUDIO: &str = "studio";
+
+/// The repository's one component, which its policy does not name.
+const COMPONENT: &str = "repository";
 
 /// A computer whose key the policy does not list.
 pub const LAPTOP: &str = "laptop";
@@ -200,6 +205,23 @@ impl Host {
             &self.scratch.repo.path,
             &args,
         ))
+    }
+
+    /// This computer's store of the drive `local`, held until it is dropped.
+    fn store(&self) -> Client {
+        let state = self.scratch.path().join("state/timber");
+        starts::store(&state, None, &self.scratch.repo.path)
+    }
+
+    /// The run that a killed timber left open, over: no other of the installation
+    /// begins before.
+    fn killed_run_is_over(&self, installation: &str) {
+        starts::over(&self.store(), COMPONENT, installation);
+    }
+
+    /// How each run of `installation` ended, in the store's order.
+    fn ends(&self, installation: &str) -> Vec<Value> {
+        starts::ends(&self.store(), COMPONENT, installation)
     }
 
     /// The computer's own `host.toml`, whose drive `d1` keeps the scratch
@@ -434,6 +456,7 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     for each in answered {
         if each["channel"] == "alpha/fails" {
             assert!(each.to_string().contains("this bolt fails"), "{json}");
+            assert_eq!(each["error"]["kind"], "unreadable", "{json}");
         } else {
             assert_eq!(each["value"]["applied"], true, "{json}");
         }
@@ -441,6 +464,17 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     assert_eq!(host.previewed("alpha/x"), Some(x));
     assert_eq!(host.previewed("alpha/y"), Some(y));
     assert_eq!(host.previewed("alpha/fails"), None);
+    // Each has a start and a run of its own, and the store holds how each ended.
+    let ends = host.ends("preview");
+    assert_eq!(ends.len(), 3, "{ends:?}");
+    for (each, end) in answered.iter().zip(&ends) {
+        assert_eq!(each["start"], end["start"], "{json}");
+        assert_eq!(each["run"], end["run"], "{json}");
+        let fails = each["channel"] == "alpha/fails";
+        let how = if fails { "unreadable" } else { "converged" };
+        assert_eq!(end["answer"]["type"], how, "{end}");
+        assert!(!end.to_string().contains("this bolt fails"), "{end}");
+    }
 
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
     let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
@@ -510,13 +544,15 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     let kills = format!("[ -e '{once}' ] || {{ : > '{once}'; kill -9 $PPID; exit 1; }}\n{DEPLOY}");
     repo.write("deploy.sh", &kills);
     host.land("feat: the site");
-    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    host.merged_into("bolt/x", "feat: of x");
 
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
     assert_eq!(host.previews_trees().len(), 1);
 
+    host.killed_run_is_over("preview");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: more of x");
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
@@ -524,8 +560,9 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     assert_eq!(host.acts(), [""; 0].map(PathBuf::from));
 }
 
-/// timber is killed, and the deploy that it started goes on in the bolt's tree. The
-/// next apply leaves that tree as long as the deploy runs.
+/// timber is killed, which ends its deploy, and a program that the deploy put in a
+/// group of its own goes on in the bolt's tree. The next apply leaves that tree as
+/// long as the program runs.
 #[test]
 fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
     let host = Host::new();
@@ -537,20 +574,22 @@ fn a_tree_in_which_a_killed_applys_deploy_still_runs_stays_until_it_ends() {
         host.scratch.path().join("ends"),
     );
     let goes_on = format!(
-        "[ -e '{pid}' ] || {{ echo $$ > '{pid}'; kill -9 $PPID\n\
-         n=0; while [ ! -e '{ends}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done\n\
-         exit 1; }}\n{DEPLOY}",
+        "[ -e '{pid}' ] || {{ set -m\n\
+         ( n=0; while [ ! -e '{ends}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done ) &\n\
+         echo $! > '{pid}'; kill -9 $PPID; exit 1; }}\n{DEPLOY}",
         pid = pid.display(),
         ends = ends.display()
     );
     repo.write("deploy.sh", &goes_on);
     host.land("feat: the site");
-    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    host.merged_into("bolt/x", "feat: of x");
     let trees = || host.acts().len();
 
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    host.killed_run_is_over("preview");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: more of x");
     let (code, json) = host.timber(&["apply", "preview"]);
     let left = trees();
     fs::write(&ends, "").unwrap();
@@ -725,6 +764,13 @@ fn a_version_that_holds_a_submodule_is_refused_naming_it() {
     let said = json["error"]["said"].as_str().unwrap();
     assert!(said.contains("the submodule libraries/shared"), "{said}");
     assert!(!host.folder.exists(), "it went out");
+    let ends = host.ends("production");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["start"], json["start"], "{json}");
+    assert_eq!(ends[0]["answer"]["type"], "refused", "{ends:?}");
+    assert!(ends[0]
+        .to_string()
+        .contains("the submodule libraries/shared"));
     assert_eq!(host.previews_trees(), [""; 0]);
 }
 
@@ -761,6 +807,8 @@ fn a_killed_deploys_state_is_never_removed_and_stops_the_next_deploy() {
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
     let tree = fs::read_to_string(host.scratch.path().join("wrote")).unwrap();
     let left = Path::new(tree.trim()).join("state/production");
+    host.killed_run_is_over("production");
+    let args = ["apply", "production", "--again"];
     for _ in 0..2 {
         let (code, json) = host.timber(&args);
         assert_ne!(code, Some(0), "{json}");
@@ -805,11 +853,13 @@ fn the_worktree_of_a_deploy_that_failed_or_was_killed_goes_away() {
     assert_eq!(code, Some(3), "{json}");
     assert_eq!(host.previews_trees(), [""; 0]);
 
+    let args = ["apply", "production", "--again"];
     let args_json = [&args[..], &["--json"]].concat();
     let killed = command(&host.scratch.path(), &repo.path, &args_json).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
     assert_eq!(host.previews_trees().len(), 1);
 
+    host.killed_run_is_over("production");
     let (code, json) = host.timber(&args);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.runs(), index);
@@ -832,7 +882,10 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
     assert_eq!(code, Some(0), "{json}");
     let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
     let in_a_job = |args: &[&str], (name, value): (&str, &str)| {
-        let args = [args, &["--json"]].concat();
+        // The start that the cloud's dispatch names.
+        let on = (args[1] == "preview").then_some("alpha/x");
+        let start = starts::started_on(&host.store(), COMPONENT, args[1], on);
+        let args = [args, &["--start", &start, "--json"]].concat();
         let mut command = command(&host.scratch.path(), &host.scratch.repo.path, &args);
         command.env(name, value);
         answered(command)
@@ -864,6 +917,84 @@ fn a_ci_job_puts_out_no_bolts_preview_and_a_computer_does() {
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
+}
+
+// Requirement: A start of one preview puts out that one
+
+/// A kind's launch hands on a start and names no branch: the bolt whose channel the
+/// start names goes out, from its own revision, and no other.
+#[test]
+fn a_launch_under_a_start_of_one_bolts_channel_puts_out_that_bolt_alone() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    host.deploys_at_the_revision();
+    host.land("feat: the site");
+    let (_, x, _) = host.merged_into("bolt/x", "feat: of x");
+    host.merged_into("bolt/y", "feat: of y");
+
+    let start = starts::started_on(&host.store(), COMPONENT, "preview", Some("alpha/x"));
+    let file = host.scratch.path().join("launch.json");
+    let params = json!({
+        "drive": "local",
+        "component": COMPONENT,
+        "installation": "preview",
+        "start": start,
+    });
+    fs::write(&file, params.to_string()).unwrap();
+    let args = ["apply", "--yes", "--params", file.to_str().unwrap()];
+    let (code, json) = host.timber(&args);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["start"], start.as_str(), "{json}");
+    assert_eq!(json["value"]["channel"], "alpha/x", "{json}");
+    assert_eq!(host.previewed("alpha/x"), Some(x));
+    assert_eq!(host.previewed("alpha/y"), None);
+    assert_eq!(host.previews_trees(), [""; 0]);
+}
+
+// Requirement: A version's folder is made after the begin
+
+/// A bolt's version that holds a submodule has no folder to go out from, and one
+/// whose adapter's program is missing has nothing that puts it there. Each run began,
+/// so the store holds its end, with why.
+#[test]
+fn a_deploy_with_no_folder_or_no_program_ends_its_start_with_why() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.previews_every_bolt();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let missing = policy.replace("apply = [[\"sh\", ", "apply = [[\"no-such-deploy\", ");
+    assert_ne!(missing, policy);
+    repo.write(POLICY_FILE, &missing);
+    let (version, _) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+
+    repo.git(&["checkout", "-q", "-b", "bolt/x", "main"]);
+    let library = Repo {
+        path: repo.path.join("libraries/shared"),
+    };
+    library.write("lib.txt", "a library");
+    library.git(&["init", "-q"]);
+    library.commit("feat: a library");
+    host.merged_into("bolt/x", "feat: of x");
+
+    for (installation, how, why) in [
+        ("preview", "refused", "the submodule libraries/shared"),
+        ("production", "unreadable", "No such file or directory"),
+    ] {
+        let (code, json) = host.timber(&["apply", installation]);
+        assert_ne!(code, Some(0), "{json}");
+        let ends = host.ends(installation);
+        assert_eq!(ends.len(), 1, "{ends:?}");
+        assert!(json
+            .to_string()
+            .contains(ends[0]["start"].as_str().unwrap()));
+        assert_eq!(ends[0]["answer"]["type"], how, "{ends:?}");
+        assert!(ends[0].to_string().contains(why), "{ends:?}");
+        assert_eq!(host.previews_trees(), [""; 0]);
+    }
 }
 
 // Requirement: A bolt's program sees what its installation names alone

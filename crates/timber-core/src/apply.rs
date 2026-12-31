@@ -87,6 +87,11 @@
 //! counted approvers included; one that counts no more is refused. Where
 //! one moved, the whole apply starts again, and it asks again where what it
 //! would show, or the move or the policy under it, is another.
+//!
+//! A command makes no apply by [`apply`] alone: it goes through
+//! [`crate::runs`], which holds each to a start and records its begin and its
+//! end, and takes these steps as far as [`How`] says
+//! (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -114,6 +119,7 @@ use crate::place::Placed;
 use crate::promotion::{head_move, held, listed, HeadMove};
 use crate::reading::others;
 use crate::release::{AsOf, NewestKnown};
+use crate::runs::{Host, Under};
 use crate::shown::{Agreed, ApplyShown, Checked, Yes};
 use crate::standing::Stands;
 use crate::telling::Told;
@@ -272,9 +278,9 @@ fn head_of(seams: &Seams, channel_id: &ChannelId) -> SeamResult<(HeadMove, Vec<E
 /// learned them, after the answer is made
 /// ([`recorded`]; timbers-records-are-events-of-its-store-for-each-drive).
 pub fn apply(seams: &Seams, history: &History, ask: &ApplyAsk) -> SeamResult<Applied> {
-    match rounds(seams, history, ask, None)? {
-        Answered::Applied(applied) => Ok(*applied),
-        Answered::Declined(_) => unreachable!("an apply that asks nothing is declined by no one"),
+    match rounds(seams, history, ask, How::Whole, None)? {
+        Came::Answered(Answered::Applied(applied)) => Ok(*applied),
+        _ => unreachable!("a whole apply that asks nothing is applied or not"),
     }
 }
 
@@ -308,17 +314,58 @@ pub fn apply_asking(
     as_of: &mut Option<AsOf>,
     question: &mut Question<'_>,
 ) -> SeamResult<Answered> {
-    let asking = Asking {
-        yes,
-        as_of,
-        question,
-        agreed: None,
-    };
-    rounds(seams, history, ask, Some(asking))
+    let mut asking = Asking::new(yes, as_of, question);
+    match rounds(seams, history, ask, How::Whole, Some(&mut asking))? {
+        Came::Answered(answered) => Ok(answered),
+        _ => unreachable!("a whole apply is applied, declined or not"),
+    }
+}
+
+/// How far the steps of an apply go.
+#[derive(Clone, Copy)]
+pub(crate) enum How<'a> {
+    /// All of them, each record its own.
+    Whole,
+    /// Up to the installation and its channel, as the landed policy declares
+    /// them.
+    Found,
+    /// Up to the person's yes: every check that needs no key, and then the
+    /// question. No key is read, the target is not asked what it runs, no
+    /// tool is told and nothing is recorded. Absent with no question where the
+    /// installation does not follow this channel, which its start names.
+    Asked(&'a ChannelName),
+    /// Of an installation that runs its channel's version by the store: its
+    /// report attached where the registry lacks it, and a target that keeps
+    /// the version's moves handed them once this says that no run of the
+    /// installation goes on. Nothing is signed or applied, and no tool is told.
+    /// The target's programs run on this computer.
+    Kept(&'a dyn Fn() -> SeamResult<()>, &'a dyn Host),
+    /// All of them under a start, whose run's end is recorded with the report
+    /// or the refusal, and which ends itself an hour after its begin.
+    Run(&'a Under<'a>),
+}
+
+impl How<'_> {
+    /// Whether the apply is a deploy that its tools are told of.
+    fn tells(&self) -> bool {
+        matches!(self, How::Whole | How::Run(_))
+    }
+}
+
+/// What the steps of an apply came to.
+pub(crate) enum Came {
+    Answered(Answered),
+    /// The component and the channel of the installation ([`How::Found`]).
+    Found(ComponentName, ChannelName),
+    /// The index that the person said yes to ([`How::Asked`]).
+    Agreed(Digest),
+    /// The channel names this version, and the target runs another or none
+    /// ([`How::Kept`]).
+    Another(Version, SeamResult<Digest>),
 }
 
 /// A question, and what the last yes was given to.
-struct Asking<'a, 'q> {
+pub(crate) struct Asking<'a, 'q> {
     yes: Yes,
     /// As of when the policy of the last round is known.
     as_of: &'a mut Option<AsOf>,
@@ -326,21 +373,44 @@ struct Asking<'a, 'q> {
     agreed: Option<Agreed>,
 }
 
+impl<'a, 'q> Asking<'a, 'q> {
+    /// How the yes is given.
+    pub(crate) fn yes(&self) -> Yes {
+        self.yes
+    }
+
+    pub(crate) fn new(
+        yes: Yes,
+        as_of: &'a mut Option<AsOf>,
+        question: &'a mut Question<'q>,
+    ) -> Self {
+        Asking {
+            yes,
+            as_of,
+            question,
+            agreed: None,
+        }
+    }
+}
+
 /// What one round of an apply came to: its end, or, where what was shown
 /// moved before a yes given at that moment, a new round.
-enum Round {
-    Ended(Answered),
+pub(crate) enum Round {
+    Ended(Came),
     Moved(u64),
 }
 
-/// `ask` applied, each round from the branch's head on, until one ends; a
-/// refusal of a round is the answer, recorded.
-fn rounds(
+/// `ask` applied as far as `how` says, each round from the branch's head on,
+/// until one ends; a refusal of a round is the answer, recorded, under a start
+/// with the run's end. One met before a question is recorded by the run that
+/// meets it again.
+pub(crate) fn rounds(
     seams: &Seams,
     history: &History,
     ask: &ApplyAsk,
-    mut asking: Option<Asking<'_, '_>>,
-) -> SeamResult<Answered> {
+    how: How<'_>,
+    mut asking: Option<&mut Asking<'_, '_>>,
+) -> SeamResult<Came> {
     let mut ask = ask.clone();
     loop {
         let mut refusing = Refusing {
@@ -350,9 +420,15 @@ fn rounds(
             installation: Some(ask.installation.clone()),
             ..Refusing::of(Act::Apply, ask.at)
         };
-        let answer = applying(seams, history, &ask, &mut refusing, asking.as_mut());
-        match recorded(seams, answer, refusing)? {
-            Round::Ended(answered) => return Ok(answered),
+        let asking = asking.as_deref_mut();
+        let answer = applying(seams, history, &ask, how, &mut refusing, asking);
+        let answer = match how {
+            How::Run(under) => under.ended(seams, answer, refusing),
+            How::Asked(_) => answer,
+            How::Whole | How::Found | How::Kept(..) => recorded(seams, answer, refusing),
+        };
+        match answer? {
+            Round::Ended(came) => return Ok(came),
             Round::Moved(at) => ask.at = at,
         }
     }
@@ -514,6 +590,7 @@ fn applying(
     seams: &Seams,
     history: &History,
     ask: &ApplyAsk,
+    how: How<'_>,
     refusing: &mut Refusing,
     mut asking: Option<&mut Asking<'_, '_>>,
 ) -> SeamResult<Round> {
@@ -605,6 +682,20 @@ fn applying(
         };
         apart(seams, &governed, &at_head, asked, &read.installations)?;
     }
+    crate::carry::hand_known_roots(seams, history, &at_head)?;
+    if let How::Found = how {
+        let channel = declared_installation.channel.name;
+        return Ok(Round::Ended(Came::Found(component.name.clone(), channel)));
+    }
+    if let How::Run(under) = how {
+        under.is_of(&declared_installation.channel.name, &head)?;
+    }
+    if let How::Asked(channel) = how {
+        if declared_installation.channel.name != *channel {
+            let what = format!("channel {channel} of {} at {head}", ask.installation);
+            return Err(SeamError::absent(&policy(), what));
+        }
+    }
     let applied_by = declared_installation.applied_by;
     let (Some(table), Some(found), Some(installation)) =
         (declared_installation.target, found, handed)
@@ -617,7 +708,6 @@ fn applying(
     // 3: the chain's head, the target asked nothing where there is
     // none.
     refusing.channel = Some(installation.channel.name.clone());
-    crate::carry::hand_known_roots(seams, history, &at_head)?;
     let (head_move, chain) = head_of(seams, &installation.channel)?;
     let (version, index) = (
         head_move.promotion.to.version.clone(),
@@ -756,6 +846,7 @@ fn applying(
         seams,
         history,
         ask,
+        how,
         head: &head_claim,
         again: &again,
         chain: &chain,
@@ -792,9 +883,10 @@ fn applying(
     );
     let converged = converge(&judged, installation, &mut told, asking);
     match &converged {
-        Err(Unmade::Stopped(stopped)) => told.failed(stopped.step, &stopped.not),
         // No deploy started, so there is none to tell of.
-        Err(Unmade::Declined(_) | Unmade::Moved(_)) => {}
+        _ if !how.tells() => {}
+        Err(Unmade::Stopped(stopped)) => told.failed(stopped.step, &stopped.not),
+        Err(_) => {}
         Ok(Converged {
             recorded: Some(own),
             installation,
@@ -816,8 +908,14 @@ fn applying(
     } = match converged {
         Ok(converged) => converged,
         Err(Unmade::Stopped(stopped)) => return Err(stopped.not),
-        Err(Unmade::Declined(shown)) => return Ok(Round::Ended(Answered::Declined(shown))),
+        Err(Unmade::Declined(shown)) => {
+            return Ok(Round::Ended(Came::Answered(Answered::Declined(shown))))
+        }
         Err(Unmade::Moved(at)) => return Ok(Round::Moved(at)),
+        Err(Unmade::Agreed) => return Ok(Round::Ended(Came::Agreed(index))),
+        Err(Unmade::Another(runs)) => {
+            return Ok(Round::Ended(Came::Another(version, runs)));
+        }
     };
 
     let uncounted = match &reported {
@@ -827,7 +925,7 @@ fn applying(
         _ => None,
     };
     let report = reported.map(|report| report.claim);
-    Ok(Round::Ended(Answered::Applied(Box::new(Applied {
+    let applied = Applied {
         installation: installation.name,
         component: component.name.clone(),
         channel: installation.channel.name,
@@ -844,7 +942,10 @@ fn applying(
         waits,
         stands,
         unknown_keys,
-    }))))
+    };
+    Ok(Round::Ended(Came::Answered(Answered::Applied(Box::new(
+        applied,
+    )))))
 }
 
 /// An apply whose head's move and version are judged: what the steps after
@@ -853,6 +954,7 @@ struct Judged<'a> {
     seams: &'a Seams,
     history: &'a History,
     ask: &'a ApplyAsk,
+    how: How<'a>,
     /// The claim of the move at the channel's head.
     head: &'a Digest,
     /// The whole check of that move, made again.
@@ -897,12 +999,15 @@ struct Stopped {
 }
 
 /// Why an apply whose version was judged put nothing live, or did not end:
-/// a step stopped it, the person said no to what it showed, or what it
-/// showed moved before the yes given at that moment.
+/// a step stopped it, the person said no to what it showed, what it
+/// showed moved before the yes given at that moment, the yes was all that was
+/// asked for, or the target runs another version than the store says.
 enum Unmade {
     Stopped(Stopped),
     Declined(Box<ApplyShown>),
     Moved(u64),
+    Agreed,
+    Another(SeamResult<Digest>),
 }
 
 impl From<Stopped> for Unmade {
@@ -924,6 +1029,44 @@ impl Drop for Started<'_> {
 /// An answer that ends the apply at `step`.
 fn at(step: Step) -> impl Fn(SeamError) -> Stopped {
     move |not| Stopped { step, not }
+}
+
+impl Judged<'_> {
+    /// Unreadable naming the hour once a run under a start is over it.
+    fn in_time(&self) -> SeamResult<()> {
+        match self.how {
+            How::Run(under) => under.in_time(),
+            _ => Ok(()),
+        }
+    }
+
+    /// The folder of the version's own made, where the apply's computer makes one.
+    fn stands(&self) -> SeamResult<()> {
+        match self.how {
+            How::Run(under) => under.stands(),
+            How::Kept(_, host) => host.stands(),
+            How::Whole | How::Found | How::Asked(_) => Ok(()),
+        }
+    }
+
+    /// `not`, beside the hour once a run under a start is over it.
+    fn beside_the_hour(&self, not: SeamError) -> SeamError {
+        match self.how {
+            How::Run(under) => under.beside_the_hour(not),
+            _ => not,
+        }
+    }
+}
+
+/// Whether the drive store holds a report of `installation`, one that counts
+/// or not.
+fn has_run(judged: &Judged<'_>, installation: &Installation) -> Result<bool, Stopped> {
+    let drive_store = judged.seams.drive_store.as_ref();
+    match drive_store.reports(&installation.name, &judged.component.name) {
+        Ok(_) => Ok(true),
+        Err(SeamError::Absent(_)) => Ok(false),
+        Err(not) => Err(at(Step::Desired)(not)),
+    }
 }
 
 /// The steps of an apply after its version is judged, `told` told that the
@@ -988,6 +1131,20 @@ fn converge(
         .into());
     }
 
+    // A question before any start is asked by what needs no key
+    // (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    if let How::Asked(_) = judged.how {
+        let held = gathered.index(index).map_err(at(Step::Files))?;
+        handed
+            .held(&held, verified.store())
+            .map_err(at(Step::Files))?;
+        if let Some(asking) = asking {
+            let runs = has_run(judged, installation)?;
+            agreed(judged, installation, runs, asking)?;
+        }
+        return Err(Unmade::Agreed);
+    }
+
     // 7: the credentials the target names for the installation, each read
     // once, before the target's tool starts; where one is not read, nothing
     // after is asked
@@ -1001,6 +1158,9 @@ fn converge(
     // (a-repository-names-once-where-its-deploys-keys-are,
     // timber-gets-each-credential-through-secretspec).
     let names = target.credentials(installation).map_err(at(Step::Keys))?;
+    if let How::Run(under) = judged.how {
+        under.runs_its_programs();
+    }
     let given = if names.is_empty() {
         Ok(Given::none())
     } else {
@@ -1012,6 +1172,7 @@ fn converge(
             seams.credentials.read(installation, &place, &names)
         })
     }
+    .map_err(|not| judged.beside_the_hour(not))
     .map_err(at(Step::Keys))?;
     let given = match &judged.withheld {
         Some(names) => given.for_a_bolts_version(names.clone()),
@@ -1019,13 +1180,30 @@ fn converge(
     };
 
     // The version is judged, so the target may take its own files up to read
-    // what runs. What it makes for that goes away with this apply.
+    // what runs. What it makes for that goes away with this apply. The folder in
+    // which a bolt's version stands is made here too, after the begin of a run, so
+    // that one that can't be made ends the run with why.
+    judged.stands().map_err(at(Step::Apply))?;
     let _started = Started(*target);
     target
         .starts(installation, verified, &given)
         .map_err(at(Step::Apply))?;
     let current = target.current(installation, &given);
     let already = current.as_ref() == Ok(index);
+    if matches!(judged.how, How::Kept(..)) && !already {
+        return Err(match current {
+            Ok(_) | Err(SeamError::Absent(_)) => Unmade::Another(current),
+            // A target that does not say what it runs cannot be read, and that
+            // is no refusal of the version.
+            Err(SeamError::Refused(refused)) => at(Step::Apply)(SeamError::unreadable(
+                &refused.source,
+                format!("what {} runs", installation.name),
+                refused.said,
+            ))
+            .into(),
+            Err(not) => at(Step::Apply)(not).into(),
+        });
+    }
 
     let mut acted_at = judged.ask.at;
     let every_move = || proof::every_move(&installation.channel, judged.chain);
@@ -1058,13 +1236,21 @@ fn converge(
         let verified = verified.clone().with_proof(proof).with_moves(moves);
         told.carries(&verified);
         if let Some(asking) = asking {
-            let runs = !matches!(current, Err(SeamError::Absent(_)));
+            // Under a start, what was asked before it is asked no more.
+            let runs = match judged.how {
+                How::Run(_) => has_run(judged, installation)?,
+                _ => !matches!(current, Err(SeamError::Absent(_))),
+            };
             acted_at = agreed(judged, installation, runs, asking)?;
         }
+        judged.in_time().map_err(at(Step::Apply))?;
         told.started();
         seams.drive_store.let_go();
-        target
-            .apply(installation, &verified, &given)
+        let made = target.apply(installation, &verified, &given);
+        // A program that the hour ended is told of by the hour, beside its own
+        // words.
+        made.map_err(|not| judged.beside_the_hour(not))
+            .and_then(|_| judged.in_time())
             .map_err(at(Step::Apply))?;
     }
 
@@ -1091,6 +1277,9 @@ fn converge(
             );
             let verified = verified.clone().with_proof(proof);
             let verified = verified.with_moves(every_move()?);
+            if let How::Kept(still, _) = judged.how {
+                still()?;
+            }
             seams.drive_store.let_go();
             target.keep_moves(installation, &verified, &given)
         })
@@ -1115,6 +1304,12 @@ fn converge(
         &running,
         &mut recorded,
     );
+    // So too a program that the hour ended after the target's apply. A report
+    // that is held stands.
+    let reported = match &recorded {
+        Some(_) => reported,
+        None => reported.map_err(|not| judged.beside_the_hour(not)),
+    };
     Ok(Converged {
         installation: handed.installation,
         already,
@@ -1343,26 +1538,44 @@ fn reported(
         c.judged.governed.of_its_place(&mut reports, channel);
         // No target answers a roster, so the installation is no
         // machine's instance (126).
-        match newest_of(seams, &reporters, &reports, None) {
-            Ok(counted) if counted.newest.report.index == *index => {
-                let kept = reports
-                    .attached
-                    .iter()
-                    .find(|r| r.envelope.digest() == counted.newest.claim);
-                if let Some(kept) = kept {
-                    if !store.claims_of(index)?.contains(&kept.envelope) {
-                        store.attach(index, &kept.envelope)?;
-                    }
-                }
-                return Ok(Report {
-                    claim: counted.newest.claim,
-                    signed: false,
-                });
-            }
-            Ok(_) | Err(SeamError::Absent(_)) => {}
+        let counted = match newest_of(seams, &reporters, &reports, None) {
+            Ok(counted) if counted.newest.report.index == *index => Some(counted.newest.claim),
+            Ok(_) | Err(SeamError::Absent(_)) => None,
             Err(not) => return Err(not),
+        };
+        // With no run, none is signed: the newest that names the head stands,
+        // also where no signer that the policy names made it.
+        let newest = match (&counted, c.judged.how) {
+            (Some(claim), _) => reports
+                .attached
+                .iter()
+                .find(|r| r.envelope.digest() == *claim),
+            (None, How::Kept(..)) => {
+                let mut attached = reports.attached.iter();
+                let newest = attached.rfind(|r| r.report.index == *index);
+                Some(newest.ok_or_else(|| {
+                    SeamError::absent(
+                        &drive_store(),
+                        format!("report of {installation} that names {index}"),
+                    )
+                })?)
+            }
+            (None, _) => None,
+        };
+        if let Some(kept) = newest {
+            if !store.claims_of(index)?.contains(&kept.envelope) {
+                store.attach(index, &kept.envelope)?;
+            }
+        }
+        let claim = counted.or_else(|| newest.map(|kept| kept.envelope.digest()));
+        if let Some(claim) = claim {
+            return Ok(Report {
+                claim,
+                signed: false,
+            });
         }
     }
+    c.judged.in_time()?;
 
     // The revision the index names, which the claim names
     // (every-claim-names-its-revision-and-its-build,
@@ -1415,15 +1628,18 @@ fn reported(
     // Recorded before it is attached: a drive store that cannot record it
     // leaves it unattached, its words the report's answer
     // (timber-records-a-report-before-it-attaches-it).
-    seams
-        .drive_store
-        .record(&Record::Report(InstallationReport {
-            installation: installation.clone(),
-            component: component.name.clone(),
-            channel: c.installation.channel.name.clone(),
-            index: index.clone(),
-            envelope: envelope.clone(),
-        }))?;
+    let report = InstallationReport {
+        installation: installation.clone(),
+        component: component.name.clone(),
+        channel: c.installation.channel.name.clone(),
+        index: index.clone(),
+        envelope: envelope.clone(),
+    };
+    // Under a start the report and its run's end are one record.
+    match c.judged.how {
+        How::Run(under) => under.converged(seams, index, Some(report))?,
+        _ => seams.drive_store.record(&Record::Report(report))?,
+    }
     heads::after(seams);
     *recorded = Some(envelope.digest());
     store.attach(index, &envelope)?;

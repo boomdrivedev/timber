@@ -8,5 +8,5 @@ use timber_core::GitCommand;
 
 #[test]
 fn the_git_command_reaches_a_shared_history_as_the_suite_says() {
-    answers_as_git(&GitCommand);
+    answers_as_git(&GitCommand::default());
 }
