@@ -630,7 +630,9 @@ impl Target for Adapter {
     /// the reads are made there: in the checkout where it is at that revision and
     /// no tracked file of it holds a change, and otherwise in the worktree that the
     /// apply then runs in. Another revision's program may name another place, and
-    /// that place's answer is none of this installation's.
+    /// that place's answer is none of this installation's. A definition of the
+    /// repository's own that takes a key has each read made in the worktree, and a
+    /// checkout given in place of the bound one is held to the revision here.
     fn starts(
         &self,
         installation: &Installation,
@@ -639,22 +641,26 @@ impl Target for Adapter {
     ) -> SeamResult<()> {
         self.own.take();
         let reads = self.definition.read.is_some() || self.code.is_some();
-        let placed = self.checkout.instead.borrow().is_some();
-        if !self.definition.at_revision || !reads || placed {
+        if !self.definition.at_revision || !reads {
             return Ok(());
         }
         let store = self.reaching.stores.open(version.store())?;
         let index = file_artifact::index(store.as_ref(), version, &self.source)?;
-        let revision = self.revision_of(&index, version)?;
         let table = Table::read(&self.definition, installation, &self.source)?;
         let of = Of {
             table: &table,
             given,
         };
-        if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
-            return Ok(());
+        let placed = self.checkout.instead.borrow().is_some();
+        // A file that git does not track is none of the version's.
+        let holds_others = self.repositorys && self.definition.credentials.is_some();
+        if !placed && !holds_others {
+            let revision = self.revision_of(&index, version)?;
+            if self.head()? == revision.as_str() && !self.changed(&of.git(&self.git))? {
+                return Ok(());
+            }
         }
-        self.in_own(revision, of)
+        self.at_revision(&index, version, of)
     }
 
     /// The apply's worktree goes away.
@@ -905,8 +911,11 @@ impl Adapters for Made {
                 "{table} in {REPOSITORY} is no table of a definition: {e}"
             ))
         })?;
-        let definition =
+        let mut definition =
             definition::read(&written, name.as_str(), REPOSITORY).map_err(unreadable)?;
+        // The version's checks and its approval speak of the version's files alone,
+        // so no other file of the repository is handed the key.
+        definition.at_revision |= definition.credentials.is_some();
         let adapter = Adapter::new(
             definition,
             &self.checkout.bound,

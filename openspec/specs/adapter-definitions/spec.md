@@ -579,6 +579,29 @@ note, or after the words of the run that failed.
 - **WHEN** timber is killed after a run wrote state, and another apply makes a worktree
 - **THEN** the first worktree stays, until the state is moved away
 
+### Requirement: A repository's own adapter that takes a key runs at the version's revision
+
+An apply through a definition of the repository's own that names `credentials`
+SHALL be as one of `at_revision = true`, whatever the definition says. Each read
+of it, the first among them, SHALL be made in the apply's worktree and never in
+the checkout. An apply that cannot have the version's files SHALL be refused
+before the first read, so no other file of the repository is handed the key.
+
+#### Scenario: A definition that says otherwise
+
+- **WHEN** `[adapters.fly]` of the repository names `credentials = "value"` and `at_revision = false`, the version is of `r2`, and the checkout is at `r3`
+- **THEN** the read before the deploy, the deploy and the report run in a worktree at `r2`
+
+#### Scenario: A script that is not in git
+
+- **WHEN** the checkout is at `r2` and holds a script that git does not track, which the read names
+- **THEN** the script is not run, and the read fails
+
+#### Scenario: A version with no revision
+
+- **WHEN** the version's index names no revision
+- **THEN** the apply is refused naming the index, and no program is run
+
 ### Requirement: An apply's reads are made at the version's revision
 
 Where a definition names `at_revision = true`, the read before the deploy SHALL

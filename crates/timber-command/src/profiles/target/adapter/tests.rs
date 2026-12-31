@@ -1919,3 +1919,82 @@ fn a_checkout_in_place_of_the_bound_one_is_let_go_again() {
     checkout.run_in(None);
     assert_eq!(checkout.now(), Path::new("/work/checkout"));
 }
+
+// Requirement: A repository's own adapter that takes a key runs at the version's revision
+
+/// The repository's own definition `text`, made as an apply makes it, over a store
+/// that holds a version made at `revision`.
+fn repositorys_own(text: &str, revision: Option<&str>) -> (Box<dyn Target>, Verified) {
+    let store = FakeStore::new();
+    let version = publish(&store, revision, &[], &[]);
+    let made = Made::new(
+        Box::new(move || Ok(one_store(store.clone()))),
+        Path::new(CHECKOUT),
+        repository(),
+    );
+    let written: toml::Table = toml::from_str(text).unwrap();
+    let written = serde_json::to_value(written).unwrap();
+    let target = made.defined(&TargetProfile::new(NAME), &written).unwrap();
+    (target, version)
+}
+
+const KEYED: &str = "credentials = \"value\"\n";
+
+/// Whatever the definition says, and also where the checkout is at the version's
+/// revision, since a file there that git does not track is none of the version's.
+#[test]
+fn a_repositorys_own_adapter_that_takes_a_key_reads_and_runs_in_the_versions_files() {
+    let says = ["", "at_revision = false\n", "at_revision = true\n"];
+    for (text, head) in says
+        .into_iter()
+        .flat_map(|says| [(says, "r2"), (says, "r3")])
+    {
+        let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
+        let tool = reading(printed);
+        let _git = git_at(head, "");
+        let (target, version) = repositorys_own(&format!("{text}{KEYED}{READS}"), Some("r2"));
+        let none = Given::none();
+        target.starts(&production(), &version, &none).unwrap();
+        target.current(&production(), &none).unwrap();
+        target.apply(&production(), &version, &none).unwrap();
+        target.report(&production(), &none).unwrap();
+        let calls = tool.calls();
+        assert_eq!(calls.len(), 3);
+        for call in calls {
+            in_a_tree_of_its_own(call.dir.as_deref(), ".");
+        }
+    }
+}
+
+#[test]
+fn a_repositorys_own_adapter_that_takes_no_key_runs_where_its_definition_says() {
+    let tool = reading("{}".to_string());
+    let _git = git_at("r3", "");
+    let (target, version) = repositorys_own(READS, Some("r2"));
+    target
+        .starts(&production(), &version, &Given::none())
+        .unwrap();
+    target
+        .apply(&production(), &version, &Given::none())
+        .unwrap();
+    assert_eq!(tool.calls()[0].dir.as_deref(), Some(Path::new(CHECKOUT)));
+}
+
+/// Refused before the first read, which would be handed the key: a version that
+/// names no revision, and a checkout given for it that is at another.
+#[test]
+fn a_repositorys_own_adapter_reads_nothing_where_the_versions_files_are_not_there() {
+    for (revision, given, words) in [
+        (None, None, "names no revision"),
+        (Some("r2"), Some(Path::new("/work/given")), "is at r3"),
+    ] {
+        let tool = reading("{}".to_string());
+        let _git = git_at("r3", "");
+        let (target, version) = repositorys_own(&format!("{KEYED}{READS}"), revision);
+        target.run_in(given);
+        let started = target.starts(&production(), &version, &Given::none());
+        let said = refused(started);
+        assert!(said.contains(words), "{said}");
+        assert!(tool.calls().is_empty());
+    }
+}
