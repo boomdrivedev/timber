@@ -1,0 +1,6 @@
+---
+source: crates/timber-command/src/profiles/target/adapter/definition.rs
+expression: "timber_fakes::wrong::answers([(\"read\".to_string(), read)])"
+input_file: crates/timber-command/src/profiles/target/adapter/wrong/definitions/a-state-and-no-at-revision.toml
+---
+read: [adapters.fly] in the repository's .config/timber.toml names state and no at_revision = true: state is what a deploy in a worktree would lose, and its runs are made in the checkout

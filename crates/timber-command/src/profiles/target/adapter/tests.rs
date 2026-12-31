@@ -244,7 +244,7 @@ pub(super) fn git_at(head: &'static str, status: &'static str) -> StandIn {
                 copied(Path::new(args[1]), Path::new(made));
                 String::new()
             }
-            ["cat-file", ..] | ["worktree", "remove", ..] => String::new(),
+            ["cat-file" | "ls-tree", ..] | ["worktree", "remove", ..] => String::new(),
             ref other => panic!("git was asked {other:?}"),
         };
         Ok(Ran::exited(0, printed, ""))

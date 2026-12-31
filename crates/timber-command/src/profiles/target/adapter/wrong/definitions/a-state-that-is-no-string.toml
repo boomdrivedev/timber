@@ -1,0 +1,3 @@
+at_revision = true
+state = ["state"]
+apply = [["flyctl", "deploy"]]

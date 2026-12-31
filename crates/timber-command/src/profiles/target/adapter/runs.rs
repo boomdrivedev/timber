@@ -52,6 +52,7 @@ use timber_seams::{
 use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
+use super::packages::normal;
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
 use super::withheld;
@@ -82,6 +83,16 @@ pub struct Runs<'a> {
     pub repository: &'a SeamResult<RepositoryName>,
     pub given: &'a Given,
     pub source: &'a Source,
+}
+
+/// Where a definition's program keeps its state on a disk, each a folder by its
+/// path in the checkout.
+pub(super) struct StateAt {
+    /// That of what the installation deploys.
+    pub own: PathBuf,
+    /// The one that holds it, up to what a placeholder first names, and so also
+    /// the state that a program keeps under another name than the settings say.
+    pub any: PathBuf,
 }
 
 /// What an apply hands its runs beside the operation's own: the verified
@@ -187,6 +198,29 @@ impl<'a> Runs<'a> {
         let operation = self.with_none_held()?;
         operation.install()?;
         operation.holding()
+    }
+
+    /// Where the program keeps its state on a disk, as the definition says;
+    /// unreadable naming `folder` or `state` where either leaves the checkout.
+    pub(super) fn state(&self) -> SeamResult<Option<StateAt>> {
+        let Some(state) = &self.definition.state else {
+            return Ok(None);
+        };
+        let operation = self.with_none_held()?;
+        let values = operation.values(None);
+        let folder = operation.folder(&values)?;
+        let folder = folder.strip_prefix(&self.checkout).unwrap_or(&folder);
+        let own = filled(state, &values).expect("a state names nothing of the version");
+        operation.inside("state", &own)?;
+        let fixed = state.split("{{").next().unwrap_or_default();
+        let any = match fixed.rsplit_once('/') {
+            Some((any, _)) if fixed.len() < state.len() => any,
+            _ => own.as_str(),
+        };
+        Ok(Some(StateAt {
+            any: normal(&folder.join(any)),
+            own: normal(&folder.join(own)),
+        }))
     }
 
     /// The operation with its `{{scratch}}` alone.
@@ -305,18 +339,26 @@ impl Operation<'_> {
             return Ok(runs.checkout.clone());
         };
         let folder = filled(folder, values).expect("a folder names nothing of the version");
+        self.inside("folder", &folder)?;
+        Ok(runs.checkout.join(folder))
+    }
+
+    /// That `text`, which the definition's `key` fills to, is a path inside the
+    /// checkout; unreadable naming `key` where it is absolute or leaves it.
+    fn inside(&self, key: &str, text: &str) -> SeamResult<()> {
+        let runs = self.runs;
         let refused = |said: String| {
             SeamError::unreadable(
                 runs.source,
-                format!("the folder of {}", Named(runs.installation)),
+                format!("the {key} of {}", Named(runs.installation)),
                 Some(format!(
-                    "folder is {folder}, which {said}; folder is a path inside the checkout {}",
+                    "{key} is {text}, which {said}; {key} is a path inside the checkout {}",
                     runs.checkout.display()
                 )),
             )
         };
         let mut depth = 0usize;
-        for part in Path::new(&folder).components() {
+        for part in Path::new(text).components() {
             match part {
                 Component::Normal(_) => depth += 1,
                 Component::CurDir => {}
@@ -330,7 +372,7 @@ impl Operation<'_> {
                 }
             }
         }
-        Ok(runs.checkout.join(folder))
+        Ok(())
     }
 
     /// The variables of the host's a run does not see, each credential's

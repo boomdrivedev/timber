@@ -71,8 +71,9 @@ fn hooks(listed: &[u8]) -> BTreeSet<&[u8]> {
 #[cfg(test)]
 pub(crate) mod stand_in {
     use crate::profiles::run::Call;
+    use crate::profiles::worktree::WHOLE;
 
-    /// What a stand-in for git is asked by `call`, less what turns hooks and the monitor off;
+    /// What a stand-in for git is asked by `call`, less what turns hooks, the monitor and a sparse checkout off;
     /// none where it is asked which hooks the settings name.
     pub(crate) fn asked(call: &Call) -> Option<Vec<String>> {
         let mut args = call.args_text();
@@ -83,6 +84,9 @@ pub(crate) mod stand_in {
             args.drain(2..6);
         }
         args.retain(|arg| !arg.starts_with("--config-env=hook."));
+        if args.get(3).is_some_and(|arg| arg == WHOLE) {
+            args.drain(2..4);
+        }
         Some(args)
     }
 }

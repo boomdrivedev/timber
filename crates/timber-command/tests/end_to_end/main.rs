@@ -33,6 +33,7 @@ mod terminal;
 mod upstream;
 
 mod adapter;
+mod alchemy_script;
 mod bare_clone;
 mod build_moon;
 mod cargo_projection;

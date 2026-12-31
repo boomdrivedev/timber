@@ -261,10 +261,15 @@ impl Host {
         repo.write(POLICY_FILE, &at_revision);
     }
 
-    /// How many checkouts git lists of the repository, the person's among them.
-    fn checkouts(&self) -> usize {
+    /// The worktrees that git lists of an apply's previews, by their folder. A
+    /// build's own checkout, under `timber/builds`, stays for the next asking.
+    fn previews_trees(&self) -> Vec<String> {
         let listed = self.scratch.repo.git(&["worktree", "list", "--porcelain"]);
-        listed.matches("worktree ").count()
+        let trees = listed.lines().filter_map(|l| l.strip_prefix("worktree "));
+        trees
+            .filter(|at| at.contains("/.git/timber/previews/"))
+            .map(str::to_string)
+            .collect()
     }
 
     /// A merge into `bolt` that changes the site, published and followed: the
@@ -422,7 +427,7 @@ fn each_bolt_goes_out_from_its_own_revision_and_one_that_fails_stops_no_other() 
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), before);
     let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
     assert_eq!(left, writing);
-    assert_eq!(host.checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
 }
 
 /// The repository's hooks are the person's: one can hand the tree that git just
@@ -475,7 +480,7 @@ fn a_bolts_tree_is_written_with_no_hook_of_the_repository() {
 }
 
 /// timber is killed while a bolt's deploy runs, so nothing of it removes the
-/// bolt's tree. The next apply does, and git lists the person's checkout alone.
+/// bolt's tree. The next apply does, and git lists no tree of a preview.
 #[test]
 fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     let host = Host::new();
@@ -492,12 +497,12 @@ fn a_tree_that_a_killed_apply_left_is_removed_by_the_next() {
     let args = ["apply", "preview", "--json"];
     let killed = command(&host.scratch.path(), &repo.path, &args).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
-    assert_eq!(host.checkouts(), 2);
+    assert_eq!(host.previews_trees().len(), 1);
 
     let (code, json) = host.timber(&["apply", "preview"]);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.previewed("alpha/x"), Some(x));
-    assert_eq!(host.checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
     let kept = fs::read_dir(repo.path.join(".git/timber/previews")).unwrap();
     let names = kept.map(|each| each.unwrap().file_name().into_string().unwrap());
     let left: Vec<String> = names.filter(|name| name.starts_with("at-")).collect();
@@ -597,7 +602,7 @@ fn a_version_goes_live_by_its_own_commit_once_main_moved_on() {
     assert_eq!(repo.git(&["rev-parse", "HEAD"]), head);
     let left = fs::read_to_string(repo.path.join("deploy.sh")).unwrap();
     assert_eq!(left, writing);
-    assert_eq!(host.checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
 }
 
 /// A later merge names another Worker in the repository's own file, and that one
@@ -633,13 +638,133 @@ fn a_worker_renamed_by_a_later_merge_passes_no_deploy_over() {
         let (code, json) = host.timber(&["apply", "production"]);
         assert_eq!(code, Some(0), "{json}");
         assert_eq!(json["value"]["applied"], applied, "{json}");
-        assert_eq!(host.checkouts(), 1);
+        assert_eq!(host.previews_trees(), [""; 0]);
     }
     let shop = fs::read_to_string(state("shop")).unwrap();
     assert_eq!(shop.lines().next(), Some(index.as_str()));
     assert_eq!(fs::read_to_string(state("store")).unwrap(), other);
     // Before and after each of the two.
     assert_eq!(fs::read_to_string(asked).unwrap(), "shop\n".repeat(4));
+}
+
+// Requirement: The worktree of an apply holds every file of the version
+
+/// The person's checkout holds a part of the tree alone, by either way that git
+/// has, and the deploy has the whole of its version. The checkout stays sparse.
+#[test]
+fn a_deploy_out_of_a_sparse_checkout_has_every_file_of_its_version() {
+    let by_command: &[&[&str]] = &[&["sparse-checkout", "set", ".config"]];
+    let by_setting: &[&[&str]] = &[
+        &["config", "core.sparseCheckout", "true"],
+        &["read-tree", "-mu", "HEAD"],
+    ];
+    for sparse in [by_command, by_setting] {
+        let host = Host::new();
+        host.signs_as(STUDIO);
+        host.deploys_at_the_revision();
+        let repo = &host.scratch.repo;
+        repo.write("pages/one.txt", "a page");
+        let deploy = format!("{DEPLOY}cat pages/one.txt > \"$1.page\"\n");
+        repo.write("deploy.sh", &deploy);
+        let (version, index) = host.published(&host.land("feat: the site"));
+        let (code, json) = host.timber(&["follow", &version]);
+        assert_eq!(code, Some(0), "{json}");
+        fs::create_dir_all(repo.path.join(".git/info")).unwrap();
+        fs::write(
+            repo.path.join(".git/info/sparse-checkout"),
+            "/*\n!/pages/\n",
+        )
+        .unwrap();
+        for args in sparse {
+            repo.git(args);
+        }
+        assert!(!repo.path.join("pages").exists(), "the checkout is whole");
+
+        let (code, json) = host.timber(&["apply", "production"]);
+        assert_eq!(code, Some(0), "{json}");
+        assert_eq!(host.runs(), index);
+        let page = fs::read_to_string(host.folder.with_extension("page")).unwrap();
+        assert_eq!(page, "a page");
+        assert!(!repo.path.join("pages").exists(), "the checkout changed");
+        assert_eq!(host.previews_trees(), [""; 0]);
+    }
+}
+
+/// git makes a submodule's folder empty in a worktree, so a version that holds one
+/// is refused by name, and nothing of it goes out.
+#[test]
+fn a_version_that_holds_a_submodule_is_refused_naming_it() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.deploys_at_the_revision();
+    let repo = &host.scratch.repo;
+    let library = Repo {
+        path: repo.path.join("libraries/shared"),
+    };
+    library.write("lib.txt", "a library");
+    library.git(&["init", "-q"]);
+    library.commit("feat: a library");
+    let (version, _) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+
+    let (code, json) = host.timber(&["apply", "production"]);
+    assert_ne!(code, Some(0), "{json}");
+    assert_eq!(json["error"]["kind"], "refused", "{json}");
+    let said = json["error"]["said"].as_str().unwrap();
+    assert!(said.contains("the submodule libraries/shared"), "{said}");
+    assert!(!host.folder.exists(), "it went out");
+    assert_eq!(host.previews_trees(), [""; 0]);
+}
+
+// Requirement: A worktree in which a deploy left state is never removed
+
+/// timber is killed while a deploy that wrote its state in a folder goes on. No
+/// later apply takes that worktree away, and each is refused naming the state in
+/// it, until the state is moved.
+#[test]
+fn a_killed_deploys_state_is_never_removed_and_stops_the_next_deploy() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.deploys_at_the_revision();
+    let repo = &host.scratch.repo;
+    let policy = fs::read_to_string(repo.path.join(POLICY_FILE)).unwrap();
+    let line = "at_revision = true\n";
+    let state = format!("{line}state = \"state/{{{{installation}}}}\"\n");
+    repo.write(POLICY_FILE, &policy.replace(line, &state));
+    let wrote = host.scratch.path().join("wrote");
+    let wrote = wrote.display();
+    let deploy = format!(
+        "[ ! -f '{wrote}' ] || {{ {DEPLOY}exit 0; }}\n\
+         mkdir -p state/production\necho one > state/production/one\n\
+         pwd > '{wrote}'\nkill -9 $PPID\n"
+    );
+    repo.write("deploy.sh", &deploy);
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+
+    let args = ["apply", "production"];
+    let args_json = [&args[..], &["--json"]].concat();
+    let killed = command(&host.scratch.path(), &repo.path, &args_json).output();
+    assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
+    let tree = fs::read_to_string(host.scratch.path().join("wrote")).unwrap();
+    let left = Path::new(tree.trim()).join("state/production");
+    for _ in 0..2 {
+        let (code, json) = host.timber(&args);
+        assert_ne!(code, Some(0), "{json}");
+        assert_eq!(json["error"]["kind"], "refused", "{json}");
+        let said = json["error"]["said"].as_str().unwrap();
+        assert!(said.contains(&left.display().to_string()), "{said}");
+        assert!(left.join("one").is_file(), "the state is gone");
+        assert_eq!(host.previews_trees().len(), 1);
+    }
+
+    fs::remove_file(left.join("one")).unwrap();
+    let (code, json) = host.timber(&args);
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(host.runs(), index);
+    assert_eq!(host.previews_trees(), [""; 0]);
 }
 
 /// A deploy that fails leaves no worktree. One in which timber is killed leaves its
@@ -667,17 +792,17 @@ fn the_worktree_of_a_deploy_that_failed_or_was_killed_goes_away() {
     let args = ["apply", "production"];
     let (code, json) = host.timber(&args);
     assert_eq!(code, Some(3), "{json}");
-    assert_eq!(host.checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
 
     let args_json = [&args[..], &["--json"]].concat();
     let killed = command(&host.scratch.path(), &repo.path, &args_json).output();
     assert_eq!(killed.unwrap().status.code(), None, "timber was not killed");
-    assert_eq!(host.checkouts(), 2);
+    assert_eq!(host.previews_trees().len(), 1);
 
     let (code, json) = host.timber(&args);
     assert_eq!(code, Some(0), "{json}");
     assert_eq!(host.runs(), index);
-    assert_eq!(host.checkouts(), 1);
+    assert_eq!(host.previews_trees(), [""; 0]);
 }
 
 // Requirement: A CI job puts out no bolt's preview

@@ -28,14 +28,14 @@ the installation names.
 
 ### Requirement: The alchemy adapter deploys the program at the version's revision
 
-The adapter's apply SHALL run `alchemy deploy <program> --stage
-<stage>`, once, in a worktree at the revision the verified index names
+The adapter's apply SHALL run the program's own `alchemy deploy <program>
+--stage <stage>`, once, in a worktree at the revision the verified index names
 (`at_revision = true`), wherever the checkout is.
 
 #### Scenario: A stage deployed
 
 - **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, and timber runs with no terminal
-- **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, seeing `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and `TIMBER_PROOF`
+- **THEN** the program's own `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, seeing `TIMBER_INDEX`, `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and `TIMBER_PROOF`
 
 #### Scenario: A checkout at another revision
 
@@ -58,6 +58,36 @@ read, which loads the program too (`adapter-definitions`).
 - **WHEN** the install exits 1
 - **THEN** the apply answers unreadable in bun's last lines, and `alchemy deploy` is not run
 
+### Requirement: The alchemy adapter runs the Alchemy that the lockfile fixes
+
+Each run of `alchemy` SHALL be of the package that the program's own lockfile
+fixes, by `bun x --no-install --bun alchemy`, so a later merge changes nothing
+of how an older version deploys, and the host needs no `alchemy`. Where the
+program's packages hold none, a run before it SHALL fail saying to add it, and
+neither one on the `PATH` nor one of a folder above the version's own SHALL run.
+
+#### Scenario: Another Alchemy in the shell
+
+- **WHEN** the version's lockfile fixes one Alchemy, and the shell's `PATH` holds a newer one
+- **THEN** the read, the deploy and the report are each run by the lockfile's
+
+#### Scenario: A program without Alchemy in its packages
+
+- **WHEN** the lockfile holds no `alchemy`, and the shell's `PATH` holds one
+- **THEN** the apply answers unreadable saying to add `alchemy` and commit the lockfile, and none is run
+
+### Requirement: The alchemy adapter names Alchemy's own store on a disk
+
+The definition SHALL name `state = ".alchemy/state/{{stack}}/{{stage}}"`, where
+Alchemy's `localState` keeps a stage, so a deploy whose state is there is refused
+and a worktree in which one left some stays (`adapter-definitions`). What else
+Alchemy writes under `.alchemy`, such as its log, SHALL keep no worktree.
+
+#### Scenario: A program that keeps its state elsewhere
+
+- **WHEN** a deploy writes `.alchemy/log/` in its worktree and no `.alchemy/state/`
+- **THEN** the worktree goes away with the apply
+
 ### Requirement: The alchemy adapter's deploy asks in a terminal and is given yes in a job
 
 Where timber runs in a terminal, the deploy SHALL have it and SHALL be
@@ -69,7 +99,7 @@ the definition names `asking = { job = ["--yes"] }`.
 #### Scenario: A stage deployed from a terminal
 
 - **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, and timber runs in a terminal
-- **THEN** `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage` and `production`, with the terminal as its standard input and output, so Alchemy shows its plan and asks the person there
+- **THEN** the program's own `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage` and `production`, with the terminal as its standard input and output, so Alchemy shows its plan and asks the person there
 
 ### Requirement: No run of alchemy reads the host's own Alchemy or Cloudflare settings
 
@@ -86,7 +116,7 @@ set after (118, `timber-keeps-no-credential`).
 
 ### Requirement: The alchemy adapter reads the stack's output
 
-The adapter's read SHALL run `alchemy state read
+The adapter's read SHALL run the program's own `alchemy state read
 <stack>/<stage>/output --config <program>`, and take the index from
 `/timber/index` and the time from `/timber/at` of its answer. A program
 SHALL return `timber`, holding `TIMBER_INDEX` as `index` and

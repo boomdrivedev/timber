@@ -177,7 +177,7 @@ impl Operation<'_> {
 }
 
 /// `path` with no `.` and no `..`, by its text alone.
-fn normal(path: &Path) -> PathBuf {
+pub(super) fn normal(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
         match part {

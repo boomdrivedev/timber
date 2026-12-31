@@ -11,7 +11,7 @@ names an adapter and its settings and never a command line.
 ### Requirement: A definition holds its keys and no other
 
 A target's definition SHALL be a table of `settings`, `credentials`,
-`credential`, `drop`, `env`, `at_revision`, `folder`, `packages`, `apply`,
+`credential`, `drop`, `env`, `at_revision`, `folder`, `state`, `packages`, `apply`,
 `asking`, `read`, `code`, `runs` and `keys`, and, in timber's own, `programs`
 and `place`. It SHALL name `apply` where it names no `code` and no `place`. Any
 other key or form SHALL make it unreadable, naming its table, where it is
@@ -422,7 +422,8 @@ definition's runs SHALL be made in the checkout.
 ### Requirement: The worktree of an apply goes away with it
 
 The worktree SHALL be removed once the apply ends, whether it put the version
-live, failed, found it running or was declined. A worktree that a killed apply
+live, failed, found it running or was declined, but one that holds state. One
+that cannot be removed SHALL be said in one line. A worktree that a killed apply
 left SHALL be removed by the next that makes one, as `installation-apply` says of
 a preview's, and both SHALL be made in one way and under one folder.
 
@@ -434,12 +435,77 @@ a preview's, and both SHALL be made in one way and under one folder.
 #### Scenario: A deploy that fails
 
 - **WHEN** a run of the apply exits 1
-- **THEN** the apply answers in its words, and `git worktree list` names the person's checkout alone
+- **THEN** the apply answers in its words, and `git worktree list` names no worktree of an apply
 
 #### Scenario: A kill
 
 - **WHEN** timber is killed while the deploy runs, and the same apply runs again
-- **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+- **THEN** the version goes out, and `git worktree list` names no worktree of an apply
+
+### Requirement: The worktree of an apply holds every file of the version
+
+The worktree SHALL hold every file that the version's commit holds, whatever
+part of the tree the checkout is set to hold. A version whose commit holds a
+submodule, whose files timber does not fetch, SHALL be refused naming the
+submodule, with no worktree made and no program run.
+
+#### Scenario: A sparse checkout
+
+- **WHEN** the checkout is a sparse one without `pages/`, and the version's commit holds `pages/one.txt`
+- **THEN** the apply's runs find `pages/one.txt`, and the checkout stays without it
+
+#### Scenario: A submodule
+
+- **WHEN** the version's commit holds the submodule `libraries/shared`
+- **THEN** the apply is refused naming `libraries/shared`, and nothing goes out
+
+### Requirement: A definition names where its program keeps state on a disk
+
+A definition with `at_revision = true` MAY name `state`, a folder inside the one
+that its runs run in, which names nothing of the version. `state` that is no
+string, stands beside no `at_revision = true`, or names the version SHALL make
+the definition unreadable. One that fills to an absolute path, or that leaves
+the checkout, SHALL answer the apply unreadable naming `state`.
+
+#### Scenario: State without a worktree
+
+- **WHEN** a definition names `state = "state"` and no `at_revision`
+- **THEN** it is unreadable naming `state` and `at_revision`
+
+### Requirement: A deploy whose state is in a folder is refused
+
+Before a run or an install, an apply SHALL look for a file in the definition's
+`state`, filled for the installation: in the version's commit, in the checkout,
+and in each worktree that an earlier deploy left. Where one is there, it SHALL
+be refused naming the place, and saying to keep the state in a store that the
+program reaches from anywhere. State of another stage SHALL stop nothing.
+
+#### Scenario: State in the checkout
+
+- **WHEN** `state` fills to `.alchemy/state/web/production`, and that folder of the checkout holds a file
+- **THEN** the apply is refused naming that folder, and no program is run
+
+#### Scenario: A person's own stage
+
+- **WHEN** the checkout holds `.alchemy/state/web/dev` alone, and `production` is applied
+- **THEN** the version goes out
+
+### Requirement: A worktree in which a deploy left state is never removed
+
+A worktree SHALL stay for as long as the folder that `state` names, up to its
+first placeholder, holds a file that a run wrote, whether the deploy went well,
+failed or was killed. The apply SHALL name the state's path: in its report's
+note, or after the words of the run that failed.
+
+#### Scenario: A deploy that writes state
+
+- **WHEN** a deploy goes well and writes `.alchemy/state/web/production/one.json` in its worktree
+- **THEN** the apply answers the version live with a note naming that folder, the file stays, and the next apply is refused naming it
+
+#### Scenario: A kill
+
+- **WHEN** timber is killed after a run wrote state, and another apply makes a worktree
+- **THEN** the first worktree stays, until the state is moved away
 
 ### Requirement: An apply's reads are made at the version's revision
 

@@ -38,6 +38,11 @@
 //! program its runs run, from the program's own lockfile, before any run of
 //! its apply or its read ([`super::packages`]).
 //!
+//! One whose runs are made in a worktree at the version's revision may name
+//! `state`, the folder in which its program can keep state of its own, which a
+//! worktree would lose: a deploy whose state is in such a folder is refused, and a
+//! worktree in which one left some stays ([`super::Adapter`]).
+//!
 //! A definition may name `code`, a code of timber's own that reads its
 //! system where one run does not say enough ([`super::code`]). It then
 //! names, under `runs`, each run that code asks for by its role, and no
@@ -305,6 +310,9 @@ pub struct Definition {
     pub origin: String,
     pub at_revision: bool,
     pub folder: Option<String>,
+    /// The folder, inside the one that its runs run in, where its program keeps
+    /// the state of what it deployed, where it keeps that on a disk.
+    pub state: Option<String>,
     /// What installs its program's packages before its runs, where it
     /// names one.
     pub packages: Option<Installer>,
@@ -385,8 +393,8 @@ enum Place {
     /// An apply's run: what `Apply` names, and `{{asking}}` as a whole
     /// argument.
     Run,
-    /// A read's run or `folder`: the settings and what timber gives every
-    /// run, nothing of the version.
+    /// A read's run, `folder` or `state`: the settings and what timber gives
+    /// every run, nothing of the version.
     Unversioned,
     /// A setting's default: the component and the installation alone.
     Default,
@@ -598,6 +606,31 @@ impl Reader<'_> {
                  runs run in",
             )),
         }
+    }
+
+    /// The folder of state that `value` names, for a definition whose runs are made
+    /// `at_revision`, none of whose worktrees outlives its apply.
+    fn state(
+        &self,
+        value: Option<&toml::Value>,
+        at_revision: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let Some(state) = value.as_str() else {
+            return Err(self.no(
+                "names state, which is no string: state is the path, inside the folder its runs \
+                 run in, where its program keeps its state",
+            ));
+        };
+        if !at_revision {
+            return Err(self.no(
+                "names state and no at_revision = true: state is what a deploy in a worktree \
+                 would lose, and its runs are made in the checkout",
+            ));
+        }
+        Ok(Some(state.to_string()))
     }
 
     fn packages(&self, value: Option<&toml::Value>) -> Result<Option<Installer>, String> {
@@ -976,6 +1009,7 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
     let env = reader.env(table.get("env"))?;
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
+    let state = reader.state(table.get("state"), at_revision)?;
     let packages = reader.packages(table.get("packages"))?;
     let code = reader.code(table.get("code"))?;
     let asking = reader.asking(table.get(ASKING))?;
@@ -1030,6 +1064,9 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
     if let Some(folder) = &folder {
         reader.placeholders(folder, "folder", Place::Unversioned, &settings)?;
     }
+    if let Some(state) = &state {
+        reader.placeholders(state, "state", Place::Unversioned, &settings)?;
+    }
     if apply.iter().any(|run| run[0] == braced(ASKING)) {
         return Err(reader.no(format!(
             "names {} as the program of a run in apply, and it stands for arguments alone",
@@ -1064,6 +1101,7 @@ fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<D
         origin: origin.to_string(),
         at_revision,
         folder,
+        state,
         packages,
         credentials,
         credential,
@@ -1087,7 +1125,8 @@ impl Definition {
     }
 
     /// Every string of the definition a placeholder may stand in: each
-    /// run's, `asking`'s, its read's, each role's, `env`'s and `folder`'s.
+    /// run's, `asking`'s, its read's, each role's, `env`'s, `folder`'s and
+    /// `state`'s.
     fn texts(&self) -> impl Iterator<Item = &String> {
         self.apply
             .iter()
@@ -1097,6 +1136,7 @@ impl Definition {
             .chain(self.runs.values().flatten())
             .chain(self.env.values())
             .chain(self.folder.iter())
+            .chain(self.state.iter())
     }
 
     /// Whether any string of the definition names one of `placeholders`.
@@ -1184,6 +1224,7 @@ mod tests {
                 r#"
                 at_revision = true
                 folder = "{{folder}}"
+                state = ".alchemy/state/{{stack}}/{{stage}}"
                 packages = "bun"
                 credentials = "value"
                 credential = "CLOUDFLARE_API_TOKEN"
@@ -1222,6 +1263,7 @@ mod tests {
                 origin: ORIGIN.into(),
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
+                state: Some(".alchemy/state/{{stack}}/{{stage}}".into()),
                 packages: Some(Installer::Bun),
                 credentials: Some(Handed::Value),
                 credential: Some("CLOUDFLARE_API_TOKEN".into()),

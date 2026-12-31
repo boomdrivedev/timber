@@ -63,10 +63,10 @@ use crate::profiles::target::file_artifact::{self, Words};
 use crate::profiles::target::Reaching;
 use crate::profiles::tree::git_with_no_hook;
 use crate::profiles::workflow::github;
-use crate::profiles::worktree::Worktree;
+use crate::profiles::worktree::{self, holds_a_file, state_of_another, Worktree};
 use code::{Applied, Code, Handed, Roles};
 use definition::Definition;
-use runs::{Applying, Runs};
+use runs::{Applying, Runs, StateAt};
 use table::{Named, Table};
 
 /// The variables, each as a definition's `drop` names it, by which a job or the
@@ -331,7 +331,38 @@ impl Adapter {
         Ok((read, answer))
     }
 
-    /// `undone`, one line of what the code did not do for `version`, none where
+    /// The version of `applying`, whose index is `index`, applied through `runs`: by
+    /// the definition's runs, its program's packages installed first, or by its
+    /// code, which answers what it did not do.
+    fn applied(
+        &self,
+        runs: &Runs<'_>,
+        applying: &Applying<'_>,
+        index: &IndexMeta,
+    ) -> SeamResult<Option<String>> {
+        let Some(code) = &self.code else {
+            let operation = runs.begin_installed()?;
+            operation.run(&self.definition.apply, Some(applying))?;
+            return Ok(None);
+        };
+        let operation = runs.begin()?;
+        let handed = Handed {
+            table: runs.table,
+            installation: runs.installation,
+            reach: self.reaching.reach(),
+            repository: self.repository.as_ref().map_err(Clone::clone)?,
+            source: &self.source,
+            roles: Roles::new(&operation, Some(applying)),
+        };
+        let applied = Applied {
+            version: applying.version,
+            index,
+            files: applying.files,
+        };
+        code.apply(&handed, &applied)
+    }
+
+    /// `undone`, one line of what the apply did not do for `version`, none where
     /// it did all, kept in place of an earlier one for the report that follows.
     fn kept(&self, installation: &Installation, version: &Verified, undone: Option<String>) {
         let mut kept = self.undone.borrow_mut();
@@ -383,6 +414,34 @@ impl Adapter {
             converged_at,
             note: None,
         })
+    }
+
+    /// That `state`, where the program keeps the state of `installation`, holds none
+    /// where timber finds it: in the version's own commit, in `runs`' worktree at
+    /// it; in the checkout; or in a worktree that an earlier deploy left. Refused
+    /// naming the place otherwise, since a deploy in a worktree of its own would not
+    /// find that state, and would lose what it writes.
+    fn holds_no_state(&self, runs: &Runs<'_>, state: &StateAt) -> SeamResult<()> {
+        let committed = holds_a_file(&runs.checkout.join(&state.own));
+        let committed =
+            committed.then(|| format!("{} of the version's commit", state.own.display()));
+        let checkout = || Some(self.checkout.bound.join(&state.own)).filter(|at| holds_a_file(at));
+        let found = committed.or_else(|| {
+            let found = checkout().or_else(|| state_of_another(&runs.checkout, &state.own));
+            found.map(|at| at.display().to_string())
+        });
+        let Some(found) = found else {
+            return Ok(());
+        };
+        Err(self.refused(format!(
+            "the state of {} is in {found}, and the {} adapter deploys in a checkout of the \
+             version's commit made for that deploy alone, which would not carry it on, so \
+             everything would be made anew: have the program keep its state in a store that it \
+             reaches from anywhere, move this state there, and publish a version of that commit; \
+             where the program does so already, remove that folder",
+            Named(runs.installation),
+            self.definition.name
+        )))
     }
 
     fn refused(&self, said: String) -> SeamError {
@@ -674,9 +733,11 @@ impl Target for Adapter {
     /// the definition names them, and each output a setting
     /// names found among its files, each before any program runs; then a worktree
     /// made at the version's revision where the definition says so and the read
-    /// before made none, its program's packages installed there where it names
-    /// `packages`, and the credentials held. The files, the notes and the proof are removed once the apply ends,
-    /// and the worktree by [`ended`](Target::ended). Its code,
+    /// before made none, refused where the program's `state` is in a folder, its
+    /// program's packages installed there where it names `packages`, and the
+    /// credentials held. The files, the notes and the proof are removed once the apply ends,
+    /// and the worktree by [`ended`](Target::ended), but one in which the program
+    /// left state, which the answer names. Its code,
     /// where it names one, applies the version through its runs by role.
     fn apply(
         &self,
@@ -704,34 +765,39 @@ impl Target for Adapter {
             self.at_revision(&index, version, given)?;
         }
         let runs = self.runs(&table, installation, given);
+        if let Some(state) = runs.state()? {
+            self.holds_no_state(&runs, &state)?;
+            // The commit can hold the state of something else, which stays in git.
+            let holds = holds_a_file(&runs.checkout.join(&state.any));
+            let kept = if holds { &state.own } else { &state.any };
+            worktree::keep_for(&runs.checkout, kept)?;
+        }
         let applying = Applying {
             version,
             files: files.path(),
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
             proof: proof.file(),
         };
-        let Some(code) = &self.code else {
-            let operation = runs.begin_installed()?;
-            operation.run(&self.definition.apply, Some(&applying))?;
-            return Ok(());
-        };
-        let operation = runs.begin()?;
-        let handed = Handed {
-            table: &table,
-            installation,
-            reach: self.reaching.reach(),
-            repository: self.repository.as_ref().map_err(Clone::clone)?,
-            source: &self.source,
-            roles: Roles::new(&operation, Some(&applying)),
-        };
-        let applied = Applied {
-            version,
-            index: &index,
-            files: files.path(),
-        };
-        let undone = code.apply(&handed, &applied)?;
-        self.kept(installation, version, undone);
-        Ok(())
+        let applied = self.applied(&runs, &applying, &index);
+        let left = worktree::state_left(&runs.checkout).map(|at| {
+            format!(
+                "the state that this deploy wrote is in {} alone, which timber keeps: move it to a \
+                 store that the program reaches from anywhere before the next deploy",
+                at.display()
+            )
+        });
+        match applied {
+            Ok(undone) => {
+                let said: Vec<String> = undone.into_iter().chain(left).collect();
+                let said = (!said.is_empty()).then(|| said.join("; "));
+                self.kept(installation, version, said);
+                Ok(())
+            }
+            Err(not) => Err(match left {
+                Some(left) => saying(not, &left),
+                None => not,
+            }),
+        }
     }
 
     /// Where its code keeps them for the installation's table.
@@ -789,20 +855,34 @@ impl Target for Adapter {
     /// The index and the moment the definition's read finds, or its code
     /// answers, with what the apply before it did not do for that index.
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
-        if let Some(code) = &self.code {
-            let running = self.coded(code.as_ref(), installation, given, |code, handed| {
+        let running = match &self.code {
+            Some(code) => self.coded(code.as_ref(), installation, given, |code, handed| {
                 code.report(handed)
-            })?;
-            let undone = self.undone.borrow();
-            let undone = undone.get(&installation.name);
-            let undone = undone.filter(|(of, _)| *of == running.digest);
-            let note = running
-                .note
-                .or_else(|| undone.map(|(_, said)| said.clone()));
-            return Ok(Running { note, ..running });
-        }
-        self.running(installation, given)
+            }),
+            None => self.running(installation, given),
+        }?;
+        let undone = self.undone.borrow();
+        let undone = undone.get(&installation.name);
+        let undone = undone.filter(|(of, _)| *of == running.digest);
+        let note = running
+            .note
+            .or_else(|| undone.map(|(_, said)| said.clone()));
+        Ok(Running { note, ..running })
     }
+}
+
+/// `not` with `said` on a line of its own after the words that it gave.
+fn saying(mut not: SeamError, said: &str) -> SeamError {
+    let words = match &mut not {
+        SeamError::Absent(_) => return not,
+        SeamError::Refused(r) => &mut r.said,
+        SeamError::Unreadable(u) => &mut u.said,
+    };
+    *words = Some(match words.take() {
+        Some(gave) => format!("{}\n{said}", gave.trim_end()),
+        None => said.to_string(),
+    });
+    not
 }
 
 /// Where a definition the repository writes is written, as an answer names

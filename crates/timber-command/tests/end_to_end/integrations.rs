@@ -254,8 +254,7 @@ const ENCODED: &str = "dG9rXzFmMmUzZA==";
 
 /// The programs of timber's own targets, each saying the key that it is
 /// handed, but an install of packages, whose variables are kept, and `tar`, and GitHub's deployments, whose statuses are kept.
-const PROGRAMS: [(&str, &str); 6] = [
-    ("alchemy", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+const PROGRAMS: [(&str, &str); 5] = [
     (
         "bun",
         "[ \"$1\" != install ] || { env >> 'SCRATCH/installer'; exit 0; }

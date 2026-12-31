@@ -3,18 +3,20 @@
 //! where timber was killed first. An adapter whose definition asks for the
 //! version's revision deploys from one, since the person's checkout can be at any
 //! other, and an apply of every open bolt puts each version out from one
-//! (each-bolt-moves-an-alpha-channel-of-its-own). It holds what the revision
+//! (each-bolt-moves-an-alpha-channel-of-its-own). It holds all that the revision
 //! holds and nothing that git does not track, and the checkout it is made of
-//! stays as it is.
+//! stays as it is. One in which a program left state of its own, in the folder
+//! that [`keep_for`] was told of, is never removed, since nothing else holds that.
 
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source};
+use timber_seams::{Revision, Seam, SeamError, SeamResult, Seams, Source, Why};
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
 use crate::profiles::tree::git_with_no_hook;
@@ -41,13 +43,26 @@ const HELD: &str = "held";
 /// The worktree in it.
 const CHECKOUT: &str = "checkout";
 
+/// The file beside the worktree that names the folder of it in which its
+/// program keeps state, where [`keep_for`] was told of one.
+const STATE: &str = "state";
+
+/// The setting by which git writes every file of the tree. It would otherwise
+/// leave out what the person's sparse checkout does, whose patterns it copies.
+pub(crate) const WHOLE: &str = "core.sparseCheckout=false";
+
+/// The mode of a submodule in a tree of git's.
+const SUBMODULE: &str = "160000 ";
+
 impl Worktree {
     /// The worktree of `revision`, of the repository whose checkout is at `of`;
     /// unreadable, with git's words, where git makes none, and saying how to get
-    /// the commit where the repository lacks it. git, and so each filter that the
-    /// tree's attributes pick, sees no variable that `withheld` names.
+    /// the commit where the repository lacks it; refused where the revision holds a
+    /// submodule. git, and so each filter that the tree's attributes pick, sees no
+    /// variable that `withheld` names.
     pub fn of(of: &Path, revision: &Revision, withheld: &[&str]) -> SeamResult<Worktree> {
         held(of, revision)?;
+        with_no_submodule(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let common = git(of, &asked.map(OsStr::new))?;
         let kept = Path::new(&common).join("timber").join("previews");
@@ -74,6 +89,8 @@ impl Worktree {
             &tool(),
             of,
             &[
+                OsStr::new("-c"),
+                OsStr::new(WHOLE),
                 OsStr::new("worktree"),
                 OsStr::new("add"),
                 OsStr::new("--quiet"),
@@ -121,11 +138,83 @@ fn run_in(seams: &Seams, checkout: Option<&Path>) {
 }
 
 impl Drop for Worktree {
-    /// git forgets the worktree, and its folder goes with it. One that git will
-    /// not remove changes no answer of the act that is over: git forgets it at
-    /// its next prune, once its folder is gone.
+    /// git forgets the worktree, and its folder goes with it. One that cannot be
+    /// removed is said and changes no answer of the act that is over. One that
+    /// holds state stays.
     fn drop(&mut self) {
-        forget(&self.of, &self.path());
+        match kept_for(self.folder.path()) {
+            Some(_) => self.folder.disable_cleanup(true),
+            None => removed(&self.of, self.folder.path()),
+        }
+    }
+}
+
+/// Has the worktree that `checkout` is stay for as long as `state`, a folder in it,
+/// holds a file, also where timber is killed first. Does nothing where `checkout` is
+/// no worktree of timber's.
+pub fn keep_for(checkout: &Path, state: &Path) -> SeamResult<()> {
+    let Some(folder) = folder_of(checkout) else {
+        return Ok(());
+    };
+    std::fs::write(folder.join(STATE), state.as_os_str().as_bytes()).map_err(|e| {
+        let what = format!("a file in {} that names its state", folder.display());
+        SeamError::unreadable(&source(), what, Some(e.to_string()))
+    })
+}
+
+/// The folder of state for which the worktree that `checkout` is stays, where it
+/// does.
+pub fn state_left(checkout: &Path) -> Option<PathBuf> {
+    kept_for(folder_of(checkout)?)
+}
+
+/// The folder `state` of another act's worktree than the one that `checkout` is,
+/// where one holds a file.
+pub fn state_of_another(checkout: &Path, state: &Path) -> Option<PathBuf> {
+    let own = folder_of(checkout)?;
+    let entries = std::fs::read_dir(own.parent()?).ok()?.flatten();
+    entries
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with(EACH))
+        .map(|entry| entry.path())
+        .filter(|folder| folder != own)
+        .map(|folder| folder.join(CHECKOUT).join(state))
+        .find(|state| holds_a_file(state))
+}
+
+/// Whether `folder` holds a file, at any depth. One that is there and cannot be
+/// read may.
+pub fn holds_a_file(folder: &Path) -> bool {
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(e) => {
+            let none = [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory];
+            return !none.contains(&e.kind());
+        }
+    };
+    entries.into_iter().any(|entry| {
+        entry.map_or(true, |entry| match entry.file_type() {
+            Ok(kind) if kind.is_dir() => holds_a_file(&entry.path()),
+            _ => true,
+        })
+    })
+}
+
+/// The act's folder whose worktree `checkout` is, where it is one of timber's.
+fn folder_of(checkout: &Path) -> Option<&Path> {
+    checkout.parent().filter(|at| at.join(HELD).is_file())
+}
+
+/// The state for which `folder`, an act's, stays, where it does: what its file
+/// names, where that holds a file, and the whole worktree where that file cannot
+/// be read.
+fn kept_for(folder: &Path) -> Option<PathBuf> {
+    let checkout = folder.join(CHECKOUT);
+    match std::fs::read(folder.join(STATE)) {
+        Ok(state) => {
+            Some(checkout.join(OsStr::from_bytes(&state))).filter(|state| holds_a_file(state))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(_) => Some(checkout),
     }
 }
 
@@ -147,6 +236,38 @@ fn held(of: &Path, revision: &Revision) -> SeamResult<()> {
     );
     let what = format!("the commit {revision}");
     Err(SeamError::unreadable(&source(), what, Some(said)))
+}
+
+/// That the commit `revision` holds no submodule, whose folder git leaves empty in
+/// a worktree; refused naming the first otherwise.
+fn with_no_submodule(of: &Path, revision: &Revision) -> SeamResult<()> {
+    let asked = ["ls-tree", "-r", "-z", "--full-tree", revision.as_str()];
+    let listed = git(of, &asked.map(OsStr::new))?;
+    let mut entries = listed.split('\0');
+    let Some(submodule) = entries.find(|entry| entry.starts_with(SUBMODULE)) else {
+        return Ok(());
+    };
+    let at = submodule.split_once('\t').map_or(submodule, |(_, at)| at);
+    let said = format!(
+        "the commit {revision} holds the submodule {at}, whose files timber does not fetch, so a \
+         deploy would go out without them: put the files themselves in the repository, or in an \
+         output of the build, and publish a version of that commit"
+    );
+    Err(SeamError::refused(&source(), Why::Said, Some(said)))
+}
+
+/// The folder of an act that is over removed, and its worktree forgotten; said in
+/// one line where it cannot be, since the next act tries again and no answer turns
+/// on it.
+fn removed(of: &Path, folder: &Path) {
+    forget(of, &folder.join(CHECKOUT));
+    match std::fs::remove_dir_all(folder) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => eprintln!(
+            "timber: {}, which a deploy ran in, could not be removed: {e}",
+            folder.display()
+        ),
+        _ => {}
+    }
 }
 
 /// Has git forget the worktree at `path`, one that it was still making too.
@@ -190,8 +311,8 @@ fn may_be_held(folder: &Path) -> bool {
 }
 
 /// Each folder in `kept` that no act holds removed, and its worktree forgotten,
-/// as an act that was killed leaves one. Only under [`MAKING`], since a folder has
-/// no lock for a moment as it is made. One that stays changes no answer.
+/// as an act that was killed leaves one, but one that holds state. Only under
+/// [`MAKING`], since a folder has no lock for a moment as it is made.
 fn sweep(of: &Path, kept: &Path) {
     let Ok(entries) = std::fs::read_dir(kept) else {
         return;
@@ -201,9 +322,8 @@ fn sweep(of: &Path, kept: &Path) {
             continue;
         }
         let folder = entry.path();
-        if !may_be_held(&folder) {
-            forget(of, &folder.join(CHECKOUT));
-            let _ = std::fs::remove_dir_all(&folder);
+        if !may_be_held(&folder) && kept_for(&folder).is_none() {
+            removed(of, &folder);
         }
     }
 }
@@ -290,5 +410,31 @@ mod tests {
         assert_eq!(left(), ["at-held", "other"]);
         drop(held);
         assert_eq!(left(), ["other"]);
+    }
+
+    /// A killed act's folder whose program left state stays until that state is
+    /// moved away. One that was to be kept for state, and holds none, goes.
+    #[test]
+    fn a_folder_that_holds_state_is_not_swept_until_it_is_moved_away() {
+        let _git = StandIn::quiet("git");
+        let kept = tempfile::tempdir().unwrap();
+        let checkout = |name: &str| {
+            let folder = kept.path().join(name);
+            let checkout = folder.join(CHECKOUT);
+            std::fs::create_dir_all(checkout.join("app/state/live")).unwrap();
+            drop(locked(&folder.join(HELD)).unwrap());
+            keep_for(&checkout, Path::new("app/state")).unwrap();
+            checkout
+        };
+        let (holds, empty) = (checkout("at-holds"), checkout("at-empty"));
+        let state = holds.join("app/state/live/one.json");
+        std::fs::write(&state, "{}").unwrap();
+        sweep(Path::new("."), kept.path());
+        assert!(state.is_file() && !empty.exists());
+        assert_eq!(state_left(&holds), Some(holds.join("app/state")));
+
+        std::fs::remove_file(&state).unwrap();
+        sweep(Path::new("."), kept.path());
+        assert!(!holds.exists());
     }
 }

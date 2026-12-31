@@ -1,0 +1,2 @@
+state = "state"
+apply = [["flyctl", "deploy"]]
