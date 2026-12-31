@@ -3,9 +3,10 @@
 //! and bound on every host by its name: a site deployed to a Worker with
 //! static files, in the site's folder of a worktree at the version's
 //! revision, once the site's packages are installed from its own lockfile
-//! ([`super::packages`]). Its apply unpacks the
+//! ([`super::packages`]). Its apply and its read first refuse a site whose
+//! packages hold no wrangler, and run no other. The apply unpacks the
 //! version's archive into a folder of the operation's own, and runs
-//! `bun x --bun wrangler deploy --assets <folder> --tag <version>
+//! `bun x --no-install --bun wrangler deploy --assets <folder> --tag <version>
 //! --message <index>`; the site's Wrangler configuration names the Worker
 //! and its custom domains. Its last run marks the deploy finished, with a
 //! deployment whose message is `converged <index>`, since wrangler
@@ -311,7 +312,8 @@ mod tests {
         assert_eq!(definition.packages, Some(Installer::Bun));
         assert!(definition.code.is_none());
         let read = definition.read.expect("the definition names a read");
-        assert_eq!(read.run.len(), 1);
+        assert!(checks(script(&read.run[0])));
+        assert_eq!(read.run.len(), 2);
         assert_eq!((read.index.as_str(), read.at.as_str()), ("/index", "/at"));
     }
 
@@ -366,6 +368,12 @@ mod tests {
     /// When the stand-in's mark was made, as Cloudflare writes it.
     const MARKED: &str = "2026-12-22T21:09:00.5Z";
 
+    /// Whether `script` is the one that refuses a site whose lockfile holds no
+    /// wrangler.
+    fn checks(script: &str) -> bool {
+        script.contains("lockfile holds no wrangler")
+    }
+
     /// A site as a stand-in `bun` keeps it: the mark's script, handed the
     /// index, keeps it, and the read's, handed nothing, prints it with
     /// [`MARKED`], or the read's words where there is none.
@@ -379,6 +387,7 @@ mod tests {
                     *mark.borrow_mut() = Some(index.to_string());
                     Ran::exited(0, "", "")
                 }
+                ["-e", script] if checks(script) => Ran::exited(0, "", ""),
                 ["-e", _] => match &*mark.borrow() {
                     Some(index) => {
                         Ran::exited(0, json!({ "index": index, "at": MARKED }).to_string(), "")
@@ -394,6 +403,20 @@ mod tests {
     fn script(run: &[String]) -> &str {
         assert_eq!(&run[..2], ["bun", "-e"]);
         &run[2]
+    }
+
+    // Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+    /// The runs that ask wrangler themselves too, in a script.
+    #[test]
+    fn no_run_has_bun_get_a_wrangler() {
+        let definition = definition();
+        let read = definition.read.unwrap();
+        let runs = definition.apply.iter().chain(&read.run).flatten();
+        let words: Vec<&str> = runs.map(String::as_str).collect();
+        let text = words.join(" ").replace(['"', ','], "");
+        assert_eq!(text.matches("--bun wrangler").count(), 3);
+        assert_eq!(text.matches("x --no-install --bun wrangler").count(), 3);
     }
 
     #[test]
@@ -428,13 +451,17 @@ mod tests {
         );
         let buns: Vec<Vec<String>> = bun.calls().iter().map(Call::args_text).collect();
         let index = version.index().to_string();
-        let mark = script(target.definition().apply.last().unwrap());
+        let apply = &target.definition().apply;
+        let (check, mark) = (script(&apply[0]), script(apply.last().unwrap()));
+        assert!(checks(check), "{check}");
         assert_eq!(
             buns,
             [
                 vec!["install", "--frozen-lockfile", "--ignore-scripts"],
+                vec!["-e", check],
                 vec![
                     "x",
+                    "--no-install",
                     "--bun",
                     "wrangler",
                     "deploy",
@@ -550,7 +577,7 @@ mod tests {
             .iter()
             .map(|c| c.args_text()[0].clone())
             .collect();
-        assert_eq!(first, ["install", "x"]);
+        assert_eq!(first, ["install", "-e", "x"]);
     }
 
     #[test]
@@ -624,7 +651,7 @@ mod tests {
                 .unwrap();
             target.current(&live(site_table()), &given()).unwrap();
         });
-        assert_eq!(bun.calls().len(), 5);
+        assert_eq!(bun.calls().len(), 7);
         for call in bun.calls() {
             assert_eq!(call.var("CLOUDFLARE_ACCOUNT_ID"), None);
             assert_eq!(call.var("CF_API_TOKEN"), None);
@@ -675,6 +702,7 @@ mod tests {
         let asked = [
             vec!["install", "--frozen-lockfile", "--ignore-scripts"],
             vec!["-e", script(&read.run[0])],
+            vec!["-e", script(&read.run[1])],
         ];
         let calls = bun.calls();
         let reads: Vec<Vec<String>> = calls[applied..].iter().map(Call::args_text).collect();

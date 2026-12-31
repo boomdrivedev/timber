@@ -596,6 +596,10 @@ program's `.npmrc` names a registry's token, name its variable in the installati
 `pass_env`. Name `PROTO_HOME` there too where `bun` is proto's and its folder is
 another than `~/.proto`.
 
+The Alchemy or the Wrangler that runs is the one of that lockfile, by `bun x
+--no-install`. Where the lockfile holds none, the apply is refused and no other one,
+such as the host's own, is run: add it to the program's packages.
+
 ### A Worker's settings build nothing
 
 `cloudflare_workers` deploys the files of the version, which were built and signed
@@ -608,8 +612,8 @@ site/wrangler.jsonc names build.command, and a deploy builds nothing: the versio
 
 timber reads the file that Wrangler would: `wrangler.json`, `wrangler.jsonc` or
 `wrangler.toml` in `folder` or the nearest folder above it, and the one that a build
-tool points to in `.wrangler/deploy/config.json`. A definition of your own named
-`cloudflare_workers` is not checked.
+tool points to in `.wrangler/deploy/config.json`. A definition of your own is not
+checked, neither one named `cloudflare_workers` nor a copy of timber's.
 
 ### What a run sees
 

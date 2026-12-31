@@ -3,7 +3,9 @@
 # site's folder, where its lockfile and its Wrangler configuration are
 # (timber-ships-an-adapter-for-each-place-a-site-is-served). The
 # site's packages are installed from the lockfile before the apply and
-# before the read, so wrangler is the version the lockfile fixes. The
+# before the read, and each run is of the wrangler that the lockfile fixes,
+# by `bun x` with no install. A run before the others refuses a site whose
+# packages hold none, since `bun x` would take one from the PATH. The
 # apply unpacks the version's archive, the file of
 # the one output that `archive` names, into a folder of the operation's
 # own; and deploys it with the version as the tag and the index as the
@@ -52,6 +54,21 @@ pass_env = [
 env = { XDG_CONFIG_HOME = "{{scratch}}/config", WRANGLER_SEND_METRICS = "false" }
 apply = [
   [
+    "bun",
+    "-e",
+    '''
+const { existsSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+
+for (let at = process.cwd(); ; at = dirname(at)) {
+  if (existsSync(join(at, "node_modules/.bin/wrangler"))) process.exit(0);
+  if (existsSync(join(at, ".git")) || at === dirname(at)) break;
+}
+console.error("cloudflare_workers: the site's lockfile holds no wrangler, and it is deployed with its own alone: run bun add --dev wrangler in its folder, commit package.json and the lockfile, and publish a version of that commit");
+process.exit(2);
+''',
+  ],
+  [
     "mkdir",
     "{{scratch}}/site",
   ],
@@ -65,6 +82,7 @@ apply = [
   [
     "bun",
     "x",
+    "--no-install",
     "--bun",
     "wrangler",
     "deploy",
@@ -87,7 +105,7 @@ function refuse(words) {
 }
 
 function wrangler(...args) {
-  const ran = Bun.spawnSync([process.execPath, "x", "--bun", "wrangler", ...args], {
+  const ran = Bun.spawnSync([process.execPath, "x", "--no-install", "--bun", "wrangler", ...args], {
     stdin: "ignore",
     stdout: "pipe",
     stderr: "inherit",
@@ -210,13 +228,28 @@ run = [
     "bun",
     "-e",
     '''
+const { existsSync } = require("node:fs");
+const { dirname, join } = require("node:path");
+
+for (let at = process.cwd(); ; at = dirname(at)) {
+  if (existsSync(join(at, "node_modules/.bin/wrangler"))) process.exit(0);
+  if (existsSync(join(at, ".git")) || at === dirname(at)) break;
+}
+console.error("cloudflare_workers: the site's lockfile holds no wrangler, and it is deployed with its own alone: run bun add --dev wrangler in its folder, commit package.json and the lockfile, and publish a version of that commit");
+process.exit(2);
+''',
+  ],
+  [
+    "bun",
+    "-e",
+    '''
 function refuse(words) {
   console.error(`cloudflare_workers: ${words}`);
   process.exit(2);
 }
 
 const args = ["deployments", "status", "--json"];
-const ran = Bun.spawnSync([process.execPath, "x", "--bun", "wrangler", ...args], {
+const ran = Bun.spawnSync([process.execPath, "x", "--no-install", "--bun", "wrangler", ...args], {
   stdin: "ignore",
   stdout: "pipe",
   stderr: "inherit",

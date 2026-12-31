@@ -99,6 +99,14 @@ if (args[0] === "deploy") {
 }
 "#;
 
+/// The lockfile of a site with no package.
+const EMPTY_LOCK: &str = r#"{
+  "lockfileVersion": 1,
+  "workspaces": { "": { "name": "a-site" } },
+  "packages": {}
+}
+"#;
+
 /// A test's own world: a scratch repository holding the site at one
 /// commit, and the stand-in's folder.
 struct World {
@@ -402,6 +410,30 @@ fn a_version_whose_settings_build_is_refused_before_wrangler_is_run() {
     world.target.ended();
     let applied = world.apply(&version).unwrap_err();
     assert!(applied.to_string().contains(words), "{applied}");
+    assert!(world.asked().is_empty(), "wrangler was run");
+}
+
+// Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+/// The host's `PATH` can hold another, which bun would run in its place.
+#[test]
+fn a_site_with_no_wrangler_in_its_packages_runs_no_other() {
+    let mut world = World::new();
+    let site = world.checkout.path.join("site");
+    let none = json!({ "name": "a-site", "private": true }).to_string();
+    world.checkout.write("site/package.json", &none);
+    let ran = Command::new(on_path("bun"))
+        .args(["install", "--lockfile-only", "--ignore-scripts"])
+        .current_dir(&site)
+        .status();
+    assert!(ran.unwrap().success());
+    if !site.join("bun.lock").exists() {
+        // bun writes none for no package at all.
+        world.checkout.write("site/bun.lock", EMPTY_LOCK);
+    }
+    world.revision = world.checkout.commit("feat: no wrangler");
+    let said = unread(world.apply(&world.publish("one")));
+    assert!(said.contains("run bun add --dev wrangler"), "{said}");
     assert!(world.asked().is_empty(), "wrangler was run");
 }
 

@@ -45,16 +45,16 @@ by value, each in the variable the installation names, such as
 
 The definition SHALL name `packages = "bun"`, for the wrangler the
 lockfile fixes. Its apply SHALL then run, in order, at the index's
-revision: `mkdir <scratch>/site`; `tar -xzf <files>/<archive> -C
-<scratch>/site`; `bun x --bun wrangler deploy --assets <scratch>/site
---tag <version> --message <index>`; and the run that marks the deploy
+revision: the check that the packages hold a wrangler; `mkdir <scratch>/site`;
+`tar -xzf <files>/<archive> -C <scratch>/site`; `bun x --no-install --bun
+wrangler deploy --assets <scratch>/site --tag <version> --message <index>`; and the run that marks the deploy
 finished. The site's Wrangler configuration names the Worker and its
 domains. The apply SHALL stop at the first run that fails.
 
 #### Scenario: A site deployed
 
 - **WHEN** the version `0.2.0` of `site`, at index `sha256:<i2>`, whose file artifact `site.tar.gz` holds the built site, is applied
-- **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
+- **THEN** `bun` is run with `install`, `--frozen-lockfile` and `--ignore-scripts`, `tar` unpacks `site.tar.gz` into a folder of the operation's own, and `bun` runs `x`, `--no-install`, `--bun`, `wrangler`, `deploy`, `--assets` that folder, `--tag`, `0.2.0`, `--message` and `sha256:<i2>`, and then runs the script that marks the deploy finished, handed `sha256:<i2>`
 
 #### Scenario: A lockfile that does not match
 
@@ -65,6 +65,19 @@ domains. The apply SHALL stop at the first run that fails.
 
 - **WHEN** the checkout's head is not the revision the index names
 - **THEN** the site goes out by the lockfile and the Wrangler configuration of the index's revision, and the checkout stays as it is
+
+### Requirement: The cloudflare_workers adapter runs the wrangler of the lockfile alone
+
+Each run of wrangler SHALL be `bun x --no-install --bun wrangler`, so none is
+fetched. The first run of the apply and of the read SHALL look for wrangler among
+the site's packages, from `folder` up to the repository's root. Where there is
+none, it SHALL exit other than zero, saying to add wrangler to the site and to
+publish a version of that commit, and no other run SHALL be made.
+
+#### Scenario: A lockfile with no wrangler
+
+- **WHEN** the site's lockfile names no wrangler, and the host's `PATH` holds one
+- **THEN** the apply is refused saying to run `bun add --dev wrangler`, and no wrangler is run
 
 ### Requirement: The cloudflare_workers adapter builds nothing
 
