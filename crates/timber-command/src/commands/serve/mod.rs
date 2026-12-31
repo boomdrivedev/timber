@@ -7,6 +7,12 @@
 //! --managed`, stays up while nothing asks it, and takes the place of one
 //! that a command started (the-service-manager-starts-each-resident).
 //!
+//! A computer has one such address and can have a process for each of its
+//! users. One that finds the address taken stays up, leads its stores and
+//! answers its own commands on its socket, says who holds the address in its
+//! `hello`, and takes the address once it is free, never from what listens
+//! there.
+//!
 //! Each request is answered anew from the one core and written nothing for
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 //! every-surface-renders-the-one-cores-answer): `/serving.json` names the
@@ -49,6 +55,7 @@ use timber_core::{
 use timber_seams::{
     no_serving, Branch, Ecosystem, Layout, Pinned, Request, Seam, SeamError, SeamResult, Source,
 };
+use tokio::net::TcpSocket;
 
 use crate::bindings::For;
 use crate::commands::now;
@@ -69,7 +76,7 @@ pub mod versions;
 use crate::profiles::domain::telling;
 use crate::profiles::drive_store::drive::job::TIMBER_CLOUD;
 use crate::profiles::drive_store::drive::open::Accounts;
-use crate::profiles::drive_store::drive::protocol::SOCKET;
+use crate::profiles::drive_store::drive::protocol::{Holder, SOCKET};
 use crate::profiles::drive_store::drive::reach;
 use drive_store::Leading;
 use host::{Host, Serving};
@@ -83,10 +90,17 @@ pub const IDLE: Duration = Duration::from_secs(600);
 /// How often the process looks for a connection while none waits.
 const POLL: Duration = Duration::from_millis(25);
 
+/// How often the process tries for an address that another holds.
+const TRY: Duration = Duration::from_secs(1);
+
 /// How long the process, as it ends, waits for the asks and the requests in
 /// progress. A service manager may kill it 20 seconds after it asks it to
 /// stop, and the stores shut after this.
 const ENDING: Duration = Duration::from_secs(10);
+
+/// How many connections wait at the address to be taken, as the standard
+/// library's listener has it.
+const BACKLOG: u32 = 128;
 
 /// The most of a request's head the process reads.
 const HEAD: u64 = 64 * 1024;
@@ -127,15 +141,25 @@ pub enum Served {
 /// anything else, since an installer may replace the file while it runs.
 pub fn run(args: &ServeArgs, out: &mut dyn Write) -> i32 {
     let started = Started::by(args, |setting| std::env::var(setting).ok());
-    let answer = Host::of_environment().and_then(|host| serve_on(address(), &host, IDLE, &started));
+    let host = Host::of_environment();
+    let answer = host
+        .as_ref()
+        .map_err(SeamError::clone)
+        .and_then(|host| serve_on(address(), host, IDLE, &started));
     match answer {
         Ok(Served::Idle | Served::Ended(_)) => render::OK,
         Ok(Served::Held { cannot_end }) => {
-            let _ = writeln!(
-                out,
-                "the host's timber serve answers at http://{}",
-                address()
-            );
+            let warning = host
+                .ok()
+                .and_then(|host| host::address_warning(&host.state));
+            let _ = match warning {
+                Some(warning) => writeln!(out, "the host's timber serve runs. {warning}"),
+                None => writeln!(
+                    out,
+                    "the host's timber serve answers at http://{}",
+                    address()
+                ),
+            };
             if cannot_end {
                 let _ = writeln!(out, "{}", reach::cannot_end());
             }
@@ -197,8 +221,10 @@ impl Started {
 /// for an error, which the last line of its log names
 /// ([`resident::Resident`]). It takes the host's serving lock before it
 /// binds the address ([`lock::take`]), and answers [`Served::Held`] where
-/// another keeps it; an address that cannot be bound is unreadable naming it
-/// with the system's words (absent-refused-and-unreadable-are-three-answers).
+/// another keeps it. It serves without an address that another holds, which
+/// it takes once that is free ([`Listening`]); one that cannot be bound for
+/// any other reason is unreadable naming it with the system's words
+/// (absent-refused-and-unreadable-are-three-answers).
 /// The lock is let go as it returns.
 pub fn serve_on(
     address: SocketAddr,
@@ -255,7 +281,7 @@ pub fn serve_with(
     };
     let leading = leading(host, &resident, started).map_err(ended)?;
     let failed = match Listening::on(address, host) {
-        Ok(listening) => {
+        Ok(mut listening) => {
             lead_waiting(&leading, waiting);
             let failed = listening.serve(host, idle, &leading, &bind).err();
             if let Some(not) = &failed {
@@ -320,11 +346,77 @@ fn lead_waiting(leading: &Arc<Leading>, waiting: Vec<String>) {
     });
 }
 
-/// The process's address and its stores' socket, listened on until it is
-/// dropped, which removes the socket and then closes both.
+/// `address` listened on, or who holds it. The first bind fails where any
+/// socket has the address or every address of its port, so no other program
+/// loses it: macOS lets a bind that reuses an address, as the standard
+/// library's does, take the one address from a listener on all of them. It
+/// fails too while a connection of a process before is still closing, so
+/// where nothing listens there an address is reused.
+fn bound(address: SocketAddr) -> io::Result<Result<TcpListener, Holder>> {
+    let free = |bound: io::Result<TcpListener>| match bound {
+        Ok(listener) => Ok(Some(listener)),
+        Err(e) if e.kind() == io::ErrorKind::AddrInUse => Ok(None),
+        Err(e) => Err(e),
+    };
+    if let Some(listener) = free(bound_alone(address))? {
+        return Ok(Ok(listener));
+    }
+    if let Some(holder) = host::holder(address) {
+        return Ok(Err(holder));
+    }
+    Ok(free(TcpListener::bind(address))?.ok_or(Holder::Program))
+}
+
+/// What a bind gave, whose listener's accept waits for nothing.
+fn unblocked(bound: Result<TcpListener, Holder>) -> io::Result<Result<TcpListener, Holder>> {
+    if let Ok(listener) = &bound {
+        listener.set_nonblocking(true)?;
+    }
+    Ok(bound)
+}
+
+/// [`bound`] tried again where `holder` had `address`. What listens there is
+/// asked nothing, since a connection starts the idle time of a timber again.
+/// A timber listens on the one address, so once a bind that reuses it goes
+/// through, that timber has ended and only its last connections still close:
+/// then [`bound`] looks at what listens there now.
+fn bound_after(address: SocketAddr, holder: Holder) -> io::Result<Result<TcpListener, Holder>> {
+    match bound_alone(address) {
+        Ok(listener) => Ok(Ok(listener)),
+        Err(_) if holder == Holder::Timber && socket(address, true).is_ok() => bound(address),
+        Err(_) => Ok(Err(holder)),
+    }
+}
+
+/// `address` listened on by a bind that reuses none.
+fn bound_alone(address: SocketAddr) -> io::Result<TcpListener> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    let _on = runtime.enter();
+    socket(address, false)?.listen(BACKLOG)?.into_std()
+}
+
+/// A socket bound to `address`, which listens to nothing yet.
+fn socket(address: SocketAddr, reuses: bool) -> io::Result<TcpSocket> {
+    let socket = match address {
+        SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    socket.set_reuseaddr(reuses)?;
+    socket.bind(address)?;
+    Ok(socket)
+}
+
+/// The process's address, where no other holds it, and its stores' socket,
+/// listened on until it is dropped, which removes the socket and then closes
+/// both.
 struct Listening {
     address: SocketAddr,
-    listener: TcpListener,
+    /// The listener at the address, or who holds the address.
+    listener: Result<TcpListener, Holder>,
+    /// When the address was last tried for.
+    tried: Instant,
     socket: PathBuf,
     drive_stores: UnixListener,
 }
@@ -359,8 +451,8 @@ impl Listening {
     /// whatever the process's umask, and a connection that came before its
     /// mode was set is told by its user ([`Leading::serve`]).
     fn on(address: SocketAddr, host: &Host) -> SeamResult<Listening> {
-        let listener = TcpListener::bind(address)
-            .and_then(|listener| listener.set_nonblocking(true).map(|()| listener))
+        let listener = bound(address)
+            .and_then(unblocked)
             .map_err(|e| unbound(address, &e))?;
         host::private(&host.state)?;
         let socket = host.state.join(SOCKET);
@@ -374,15 +466,39 @@ impl Listening {
         Ok(Listening {
             address,
             listener,
+            tried: Instant::now(),
             socket,
             drive_stores,
         })
     }
 
+    /// The next connection at the address, none while none waits or while
+    /// another holds the address, which is tried for each [`TRY`]
+    /// ([`bound_after`]).
+    fn client(&mut self, resident: &Resident) -> io::Result<Option<TcpStream>> {
+        let holder = match &self.listener {
+            Ok(listener) => return Ok(accepted(listener.accept())?.map(|(stream, _)| stream)),
+            Err(holder) => *holder,
+        };
+        if self.tried.elapsed() < TRY {
+            return Ok(None);
+        }
+        self.tried = Instant::now();
+        // A try that fails for another reason is made again too.
+        self.listener = bound_after(self.address, holder)
+            .and_then(unblocked)
+            .unwrap_or(Err(holder));
+        resident.set_address_taken(self.listener.as_ref().err().copied());
+        if self.listener.is_ok() {
+            eprintln!("timber serve: it answers at http://{} now", self.address);
+        }
+        Ok(None)
+    }
+
     /// Each connection served on a thread of its own, until the process
     /// ends.
     fn serve(
-        &self,
+        &mut self,
         host: &Host,
         idle: Duration,
         leading: &Arc<Leading>,
@@ -390,6 +506,11 @@ impl Listening {
     ) -> SeamResult<()> {
         let resident = leading.resident();
         let ending = resident.ending();
+        if let Err(holder) = self.listener {
+            resident.set_address_taken(Some(holder));
+            let words = host::taken_words(self.address, holder);
+            eprintln!("timber serve: {words}");
+        }
         while !ending.is_set() {
             let asker = accepted(self.drive_stores.accept());
             if let Some((stream, _)) = asker.map_err(|e| unsocketed(&self.socket, &e))? {
@@ -402,8 +523,8 @@ impl Listening {
                 }
                 continue;
             }
-            let client = accepted(self.listener.accept());
-            if let Some((stream, _)) = client.map_err(|e| unbound(self.address, &e))? {
+            let client = self.client(resident);
+            if let Some(stream) = client.map_err(|e| unbound(self.address, &e))? {
                 let (address, host, bind) = (self.address, host.clone(), Arc::clone(bind));
                 let resident = Arc::clone(resident);
                 thread::spawn(move || {
@@ -696,6 +817,16 @@ fn layout(
         |not: SeamError| Response::text(status_of(&Err::<(), _>(not.clone())), format!("{not}\n"));
     let checkout = match host::checkout_of(host, repository) {
         Ok(checkout) => checkout,
+        // A package manager of another home on this computer asks here too.
+        Err(not @ SeamError::Absent(_)) => {
+            return Response::text(
+                404,
+                format!(
+                    "{not}\nWhere you synced it, the timber that answers here is of another user \
+                     or home on this computer: run `timber status`.\n"
+                ),
+            )
+        }
         Err(not) => return words(not),
     };
     let binding = match bind(&checkout, For::Sync) {

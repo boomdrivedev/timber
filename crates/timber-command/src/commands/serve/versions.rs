@@ -533,6 +533,7 @@ mod tests {
                     opened: checkout.opened.clone(),
                 });
                 Ok(Binding {
+                    state: None,
                     drive: drive.clone(),
                     seams,
                     store: Source::new(Seam::Store, "fake"),

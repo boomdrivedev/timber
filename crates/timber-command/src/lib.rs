@@ -322,6 +322,9 @@ pub struct Binding {
     /// or, for a page, the one its repository's entry names
     /// (timber-takes-the-named-drive-else-its-repositorys-else-the-default).
     pub drive: weir_resident::store::DriveId,
+    /// timber's state folder, whose serving process status asks whether it
+    /// has the core's address; none in a test over fakes.
+    pub state: Option<std::path::PathBuf>,
     pub store: Source,
     pub signer: Option<SignerId>,
     pub trust: Vec<NamedSigner>,

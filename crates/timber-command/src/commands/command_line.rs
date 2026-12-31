@@ -123,6 +123,7 @@ impl Host {
             crate::profiles::signer::person_key::PersonKey::new(Box::new(self.fakes.keys.clone())),
         ));
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
             store: store(),
@@ -2053,6 +2054,7 @@ fn run_as_studio(host: &Host, domain: &Digest, args: &[&str]) -> (i32, String) {
     host.fakes.signer.hold(&studio);
     host.fakes.policy.pins("acme", domain.clone());
     let binding = Binding {
+        state: None,
         signer: Some(studio),
         ..host.binding()
     };

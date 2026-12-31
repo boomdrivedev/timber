@@ -2190,6 +2190,7 @@ kinds = [\"verdict\"]
         let origin =
             git2::Repository::open(s.at()).is_ok_and(|repo| repo.find_remote("origin").is_ok());
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
             store: Source::new(Seam::Store, "layout /srv/timber/layout"),
