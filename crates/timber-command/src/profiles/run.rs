@@ -33,11 +33,18 @@ pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
 /// is each variable that it begins. The page on targets says for each why it is
 /// here, and `pass_env` names any other
 /// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
-pub(crate) const SEEN: [&str; 23] = [
+pub(crate) const SEEN: [&str; 25] = [
     // Where programs, the person's files and a program's own files are.
     "PATH",
     "HOME",
     "TMPDIR",
+    // The folder of proto's tools, which a setup of timber's action makes for its run:
+    // a program that proto starts is found by it alone. And the registry that proto's
+    // plugins were fetched from, by whose name it finds each in that folder. The setups
+    // nix and devenv give theirs on PATH, and what else they set names the checkout or a
+    // person's settings.
+    "PROTO_HOME",
+    "PROTO_BUILTIN_REGISTRY_NAMESPACE",
     // The locale: how text is read, sorted and shown.
     "LANG",
     "LANGUAGE",
@@ -61,6 +68,21 @@ pub(crate) const SEEN: [&str; 23] = [
     "https_proxy",
     "all_proxy",
     "no_proxy",
+];
+
+/// Those that each terminal or login sets and that no deploy turns on: how a program
+/// shows its words, and whose session it is. A run sees one that somebody named, and
+/// timber says nothing of one that it held back.
+pub(crate) const SESSIONS: [&str; 9] = [
+    "TERM",
+    "COLORTERM",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "USER",
+    "LOGNAME",
+    "SHELL",
 ];
 
 /// A program a profile runs, and the source its answers name: the seam
@@ -555,9 +577,24 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
     ) -> Result<Ran, String> {
+        let ran = self.limited(limit, dir, args, env_drop, env_set);
+        ran.map_err(|e| e.to_string())
+    }
+
+    /// [`within`](Tool::within), whose error keeps its kind: `TimedOut` where the
+    /// run was ended at the limit, and else the operating system's.
+    pub fn limited<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+    ) -> std::io::Result<Ran> {
         let mut call = self.call(Some(dir), args, env_drop, env_set);
         call.limit = Some(limit);
-        started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
+        started(&call)
+            .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", self.program.display())))
     }
 
     /// The tool run where timber runs for at most `limit`, as

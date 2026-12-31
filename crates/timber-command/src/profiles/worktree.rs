@@ -75,7 +75,7 @@ impl Worktree {
         with_no_submodule(of, revision)?;
         let asked = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
         let common = git(of, &asked.map(OsStr::new))?;
-        let kept = kept_of(Path::new(&common))?;
+        let kept = kept_of(of, Path::new(&common))?;
         let (folder, held) = std::fs::create_dir_all(&kept)
             .and_then(|()| {
                 let _making = locked(&kept.join(MAKING))?;
@@ -168,38 +168,83 @@ impl Drop for Worktree {
 
 /// The folder that holds the acts' folders of the repository whose common git
 /// directory is `common`, in timber's state folder: one for each repository, since an
-/// act sweeps what a killed one left there, which its own git forgets.
-fn kept_of(common: &Path) -> SeamResult<PathBuf> {
+/// act sweeps what a killed one left there, which its own git forgets. Refused where
+/// timber's is inside the checkout at `of`, with nothing made in it.
+fn kept_of(of: &Path, common: &Path) -> SeamResult<PathBuf> {
     let common = std::fs::canonicalize(common).unwrap_or_else(|_| common.to_path_buf());
     let repository = Digest::of(common.as_os_str().as_bytes());
     let state = state().ok_or_else(|| {
         let said = "neither XDG_STATE_HOME nor HOME is set, one of which places timber's state \
                     folder, where a version's files are written for its deploy";
         SeamError::unreadable(&source(), "a folder for a worktree", Some(said.into()))
-    })??;
+    })?;
+    outside(&state, of, &common)?;
+    host::private(&state)?;
     Ok(state.join(WORKTREES).join(&repository.hex()[..16]))
 }
 
-/// timber's state folder, this user's alone; none where nothing places it.
+/// That `state`, timber's state folder, lies neither in the checkout at `of` nor in the
+/// main one, whose git folder is `common`: a worktree in it would have that checkout's
+/// packages and settings above it again.
+fn outside(state: &Path, of: &Path, common: &Path) -> SeamResult<()> {
+    let main = common.parent().filter(|_| common.ends_with(".git"));
+    let at = real(state);
+    let around = [Some(of), main].into_iter().flatten();
+    let Some(checkout) = around.map(real).find(|checkout| at.starts_with(checkout)) else {
+        return Ok(());
+    };
+    let said = format!(
+        "timber's state folder {} is inside the checkout {}, and a version's files written there \
+         would be deployed with the checkout's packages and settings: set XDG_STATE_HOME to a \
+         folder outside the checkout",
+        state.display(),
+        checkout.display()
+    );
+    Err(SeamError::refused(&source(), Why::Said, Some(said)))
+}
+
+/// `path` with each link of the part of it that is there followed.
+fn real(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let is_there = |at: &Path| Some((std::fs::canonicalize(at).ok()?, path.strip_prefix(at).ok()?));
+    match path.ancestors().find_map(is_there) {
+        Some((there, rest)) => there.join(rest),
+        None => path,
+    }
+}
+
+/// Where timber's state folder is; none where nothing places it.
 #[cfg(not(test))]
-fn state() -> Option<SeamResult<PathBuf>> {
+fn state() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let state = host::state(
+    host::state(
         std::env::var_os("XDG_STATE_HOME").as_deref(),
         home.as_deref(),
-    )?;
-    Some(host::private(&state).map(|()| state))
+    )
+}
+
+#[cfg(test)]
+thread_local! {
+    static HOSTS: TempDir = TempDir::new().expect("a temporary folder");
+    static PLACED: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// A folder of the test's own thread, since a unit test writes nothing in the state
-/// folder of the host.
+/// folder of the host; or the one of [`placing_state`].
 #[cfg(test)]
-fn state() -> Option<SeamResult<PathBuf>> {
-    thread_local! {
-        static STATE: TempDir = TempDir::new().expect("a temporary folder");
-    }
-    let state = STATE.with(|state| host::state(Some(state.path().as_os_str()), None))?;
-    Some(host::private(&state).map(|()| state))
+fn state() -> Option<PathBuf> {
+    let placed = PLACED.with(|placed| placed.borrow().clone());
+    let state = placed.unwrap_or_else(|| HOSTS.with(|state| state.path().to_path_buf()));
+    host::state(Some(state.as_os_str()), None)
+}
+
+/// What `f` answers on this thread with `XDG_STATE_HOME` as `at`.
+#[cfg(test)]
+fn placing_state<T>(at: &Path, f: impl FnOnce() -> T) -> T {
+    PLACED.with(|placed| placed.replace(Some(at.to_path_buf())));
+    let answer = f();
+    PLACED.with(|placed| placed.replace(None));
+    answer
 }
 
 /// Has the worktree that `checkout` is stay for as long as `state`, a folder in it,
@@ -250,6 +295,11 @@ pub fn holds_a_file(folder: &Path) -> bool {
             _ => true,
         })
     })
+}
+
+/// Whether `checkout` is a worktree of timber's, which holds a version's files alone.
+pub fn is_one(checkout: &Path) -> bool {
+    folder_of(checkout).is_some()
 }
 
 /// The act's folder whose worktree `checkout` is, where it is one of timber's.
@@ -449,6 +499,34 @@ mod tests {
         assert_eq!(packages.expect("a folder of packages").count(), 0);
         // Each repository's are in a folder of its own, which one act sweeps.
         assert_ne!(act(&of_one).parent(), act(&of_other).parent());
+    }
+
+    /// Where `XDG_STATE_HOME` names a folder in the checkout, or in the main one of a
+    /// linked worktree, the version's program would find that checkout's packages and
+    /// settings again. So no tree is written, and no folder made there.
+    #[test]
+    fn a_state_folder_inside_the_checkout_is_refused_and_nothing_is_made_there() {
+        let (around, linked) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let git_folder = around.path().join(".git");
+        std::fs::create_dir(&git_folder).unwrap();
+        let printed = git_folder.display().to_string();
+        let git = StandIn::new("git", move |_| Ok(Ran::exited(0, printed.clone(), "")));
+        let inside = around.path().join("not/there/yet");
+        for checkout in [around.path(), linked.path()] {
+            let made = placing_state(&inside, || {
+                Worktree::of(checkout, &Revision::new("r2"), &tool())
+            });
+            let Err(SeamError::Refused(not)) = made else {
+                panic!("a worktree was made in the checkout")
+            };
+            let said = not.said.unwrap();
+            for words in ["XDG_STATE_HOME", &inside.display().to_string()] {
+                assert!(said.contains(words), "{words}: {said}");
+            }
+        }
+        assert!(!around.path().join("not").exists());
+        let added = |call: &crate::profiles::run::Call| call.args_text().iter().any(|a| a == "add");
+        assert!(!git.calls().iter().any(added));
     }
 
     /// A lock that cannot be read says nothing of who holds it, as another person's

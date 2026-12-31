@@ -238,8 +238,6 @@ impl World {
                 "folder": "site",
                 "archive": ARCHIVE,
                 "credentials": { "CLOUDFLARE_API_TOKEN": CREDENTIAL },
-                // The shell's bun can be proto's, which finds its versions there.
-                "pass_env": ["PROTO_HOME"],
             }),
         }
     }

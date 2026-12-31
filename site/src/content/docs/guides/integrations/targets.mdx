@@ -522,7 +522,9 @@ since. timber makes the worktree in its state folder, `$XDG_STATE_HOME/timber` o
 `~/.local/state/timber`, once the version is judged and removes it when the apply
 ends; where timber is killed first, the next such apply does. It stands outside your
 checkout, since a program looks for its packages and settings in the folders above
-its own too, and those of your checkout can be another commit's. What runs before the deploy and after
+its own too, and those of your checkout can be another commit's. So where timber's
+state folder lies in your checkout, the apply is refused: name another in
+`XDG_STATE_HOME`. What runs before the deploy and after
 it is read there too, so a merge that renames a Worker or a stack does not have
 timber ask about the wrong one. Where your checkout is at the version's
 revision with no change to a tracked file, the first read runs in the checkout.
@@ -593,8 +595,7 @@ that fails applies nothing, and the answer is bun's own last lines, with
 each secret that timber knows of hidden. The installer sees [what a run
 sees](#what-a-run-sees) but none of the installation's credentials: where the
 program's `.npmrc` names a registry's token, name its variable in the installation's
-`pass_env`. Name `PROTO_HOME` there too where `bun` is proto's and its folder is
-another than `~/.proto`.
+`pass_env`.
 
 The Alchemy or the Wrangler that runs is the one of that lockfile, by `bun x
 --no-install`. Where the lockfile holds none, the apply is refused and no other one,
@@ -627,6 +628,8 @@ timber's own among them, and for every version, the default branch's and a bolt'
 | `PATH` | a run's programs are found on it |
 | `HOME` | programs keep their settings and files in it |
 | `TMPDIR` | where a program writes its passing files |
+| `PROTO_HOME` | the folder of the tools that proto installed, by which a program that proto starts, such as `bun`, is found |
+| `PROTO_BUILTIN_REGISTRY_NAMESPACE` | the registry of proto's own plugins, by whose name proto finds them in that folder |
 | `LANG`, `LANGUAGE`, `LC_*` | how a program reads and prints text |
 | `LOCALE_ARCHIVE` | where a program that Nix built finds its locales |
 | `SSL_CERT_FILE`, `SSL_CERT_DIR` | the certificates that OpenSSL and most programs trust |
@@ -674,6 +677,8 @@ A definition serves the live installation and every preview alike, so a name in 
 own `pass_env` passes nothing: it says what the adapter's programs may need. Where
 one of those is set on this computer and the installation doesn't name it, timber says
 in one line that it held it back, by name and never by value, and where to name it.
+It says nothing of what each terminal or login sets, such as `TERM`, `NO_COLOR` and
+`USER`, since no deploy turns on them. You can still name one.
 That holds for timber's own adapters too, so a stack that needs an AWS profile says so:
 
 ```toml
@@ -706,7 +711,9 @@ names, and no `credentials` does.
 Where a deploy's program fails, timber's answer names `pass_env` and this page after
 the program's own words. That is a reminder and no finding: the program's words say
 what went wrong. Where a read's program fails, the answer names what timber held back
-from it, if anything.
+from it, if anything. Where a program of your own definition fails, the answer also
+says what [the version's folder](#where-a-run-runs) holds, since a file that git
+ignores and a package that you installed are not there.
 
 This bounds the variables of a run and no more: a program can still read what the
 user that runs it can.
@@ -1576,7 +1583,8 @@ the program runs once more, for the version before. Each run has no shell and no
 terminal, whether a job, a host or a person makes the deploy. It runs in a folder that
 holds the files of the deployed version's commit, wherever your checkout is, so a
 script of yours that it names is that version's. The folder holds what git tracks
-alone: no `node_modules`, and nothing that git ignores. The program sees
+alone: no `node_modules`, and nothing that git ignores, and where the program fails,
+the run says so after its last words. The program sees
 [what an apply's run sees](#what-a-run-sees) but `TIMBER_CHANNEL_SLUG`, with these beside
 `TIMBER_VERSION` and the others there:
 

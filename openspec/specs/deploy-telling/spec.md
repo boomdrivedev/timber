@@ -393,6 +393,18 @@ the program SHALL NOT be run, and the run SHALL say why; the deploy goes on.
 - **WHEN** the index of the version names no revision
 - **THEN** the program is not run, the run names `tracker` and the index, and the deploy succeeds
 
+### Requirement: A tell's program that fails is said with what its folder holds
+
+Where a tell's program ran and failed, or a script of the version's folder cannot
+start, what the run says SHALL hold after the program's last words that the folder
+holds what git tracks alone: no installed package, and no file that git ignores. It
+SHALL claim no cause. One that was ended at its limit SHALL be said without it.
+
+#### Scenario: A package that a tell imports
+
+- **WHEN** `tracker.ts` imports the package `left-pad`, which the checkout has installed, and fails since the version's folder has none
+- **THEN** the run says that `tracker` was not told, its last words, and that no installed package is in the folder
+
 ### Requirement: A tool's program gets the version's issues
 
 A tell's program SHALL see `TIMBER_ISSUES`, the keys of the version's issues

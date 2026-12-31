@@ -267,6 +267,29 @@ defines it, and whichever branch wrote the version (`an-adapter-definitions-runs
 - **WHEN** the table of `production` names `pass_env = ["SITE_REGION"]`, and that of `staging` names none
 - **THEN** each run of `production` sees `SITE_REGION`, and no run of `staging` does
 
+### Requirement: A run sees where a setup keeps its tools
+
+A run SHALL see, unnamed, `PROTO_HOME`, the folder in which the setup `proto` keeps
+its tools, and `PROTO_BUILTIN_REGISTRY_NAMESPACE`, by which proto finds its plugins
+there. It SHALL see no other variable of a setup's: `nix` and `devenv` give their
+tools on `PATH`, and `DEVENV_ROOT` names the checkout. With the few alone, a deploy
+SHALL find the tools of each setup that timber's action installs.
+
+#### Scenario: A proto folder of the run's own
+
+- **WHEN** a job's `PROTO_HOME` names a folder of that run's, the program is started by proto from there, and nobody names the variable
+- **THEN** the deploy finds the program, and timber says nothing of `PROTO_HOME`
+
+#### Scenario: Each setup
+
+- **WHEN** a site is deployed with nothing but the few set, and with the tools of `proto`, of `nix` or of `devenv` in a folder of the run's own
+- **THEN** its deploy finds that setup's tool
+
+#### Scenario: A version that a variable gives proto
+
+- **WHEN** `PROTO_BUN_VERSION` is set where timber runs
+- **THEN** no run sees it, and proto takes the version that the commit's `.prototools` pins
+
 ### Requirement: pass_env names whole variables
 
 `pass_env` SHALL be a list of variables, each by its whole name, in a definition,
@@ -345,6 +368,19 @@ in the policy, SHALL NOT be in it.
 - **WHEN** `[adapters.folder]` names `AWS_ROLE_ARN`, `ACME_MADE_UP` and `AWS_PROFILE`, the first two are set, and `site/preview` is applied for `bolt/x`
 - **THEN** standard error holds one line that names the two, `pass_env` and `[installations.site.preview.target.folder]`, and no `AWS_PROFILE`
 
+### Requirement: What each terminal sets is held back with no word
+
+The line SHALL stand only where a variable can matter to a deploy. So one that each
+terminal or login sets SHALL NOT be in it, whoever names it in a definition: `TERM`,
+`COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `NO_COLOR`, `FORCE_COLOR`,
+`USER`, `LOGNAME` and `SHELL`. No definition that timber ships and that deploys SHALL
+name `CI`, which each job sets. An installation MAY name each of them.
+
+#### Scenario: A deploy from a terminal
+
+- **WHEN** `live` is applied through `cloudflare_workers` where `TERM` and `USER` alone are set of what it names
+- **THEN** timber says nothing of what it held back
+
 ### Requirement: A deploy's program that fails is answered with pass_env beside it
 
 Where a program of an apply, its installer among them, ran and failed, the answer
@@ -361,13 +397,30 @@ cause. This SHALL hold for each adapter, `clan` and `dash0` among them.
 
 Where a program of a read ran and failed, and a variable was held back from it, the
 answer SHALL hold after the program's words the line that names each and where to
-name it, as an apply's does. Where none was, the answer SHALL hold the program's
-words alone.
+name it, as an apply's does. Where none was, it SHALL hold no such line.
 
 #### Scenario: A read with no profile
 
 - **WHEN** `[adapters.folder]` names `AWS_PROFILE`, it is set, the installation does not name it, and the read exits 1 printing `no such stage`
 - **THEN** the answer holds `no such stage`, then a line that names `AWS_PROFILE` and `pass_env`
+
+### Requirement: A repository's own program that fails is answered with what its folder holds
+
+Where a program of the repository's own definition fails in the version's folder, or
+a script there cannot start, in an apply or a read of it, the answer SHALL hold after
+the program's words one line that says what the folder holds: what git tracks alone,
+and so no file that git ignores. Where the definition names no `packages`, the line
+SHALL name `packages = "bun"`. It SHALL claim no cause.
+
+#### Scenario: A file that git ignores
+
+- **WHEN** the program of `[adapters.fly]` reads `.env`, which git ignores, and exits 1 printing `no .env here`
+- **THEN** the answer holds `no .env here`, then the line that says that no file that git ignores is in the folder
+
+#### Scenario: A program that no PATH has
+
+- **WHEN** the definition's program is `flyctl`, and the host has none
+- **THEN** the answer says that it cannot start, and nothing of the folder
 
 ### Requirement: Each of timber's own adapters names what it may need
 
@@ -519,6 +572,18 @@ its registry. Where neither variable is set, the apply SHALL be unreadable.
 
 - **WHEN** a version holds `wrangler.toml` at its root, and the checkout, at a later commit, holds `wrangler.json` there
 - **THEN** the version goes out by its own `wrangler.toml`
+
+### Requirement: A state folder inside the checkout is refused
+
+Where timber's state folder lies in the checkout, or in the main checkout of a linked
+one, a worktree in it would have that checkout above it. So an apply that makes one
+SHALL be refused, naming the folder, the checkout and `XDG_STATE_HOME`, with no
+folder made there and no program run.
+
+#### Scenario: A state folder of the repository's
+
+- **WHEN** `XDG_STATE_HOME` names `.state` of the checkout, and an apply would make a worktree
+- **THEN** it is refused saying to name a folder outside the checkout, and `.state` is not made
 
 ### Requirement: The worktree of an apply goes away with it
 

@@ -51,13 +51,11 @@ pass_env = [
   "DOCKER_HOST",
   "DOCKER_CONFIG",
   "DOCKER_CONTEXT",
-  # How a person's terminal is, and whether one is there.
+  # How a person's terminal is.
   "TERM",
   "NO_COLOR",
   "FORCE_COLOR",
-  "CI",
-  # Where bun, and a proto that starts it, keep their files and find packages.
-  "PROTO_HOME",
+  # Where bun keeps its files and finds packages.
   "BUN_INSTALL",
   "BUN_INSTALL_CACHE_DIR",
   "BUN_CONFIG_REGISTRY",

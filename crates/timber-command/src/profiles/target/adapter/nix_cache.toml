@@ -36,10 +36,9 @@ pass_env = [
   "XDG_DATA_HOME",
   "XDG_STATE_HOME",
   "XDG_RUNTIME_DIR",
-  # How a person's terminal is, and whether one is there.
+  # How a person's terminal is.
   "TERM",
   "NO_COLOR",
-  "CI",
 ]
 apply = [
   [

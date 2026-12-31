@@ -59,9 +59,14 @@ use super::held_back::{self, HeldBack};
 use super::packages::normal;
 use super::proof::PROOF;
 use super::table::{Named, Table, TIMBER};
+use super::REPOSITORY;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
 use crate::profiles::run::{in_terminal, Ran, Tool};
+use crate::profiles::worktree;
+
+/// The part of the reference that says where a run runs.
+const RUNS_IN: &str = "https://timber.dev/guides/integrations/targets/#where-a-run-runs";
 
 /// The variables of the host's an adapter's run never sees, whoever names
 /// them: timber's own, which only an apply sets.
@@ -170,13 +175,16 @@ pub(crate) struct Answer {
     pub ran: Ran,
     tool: Tool,
     args: Vec<String>,
+    /// What its folder holds, where a failure is answered with that.
+    folder: Option<String>,
 }
 
 impl Answer {
     /// Unreadable naming the command run, carrying its standard error,
-    /// trimmed, or its exit where it printed nothing.
+    /// trimmed, or its exit where it printed nothing, and what its folder holds
+    /// where that is said.
     pub fn failed(&self) -> SeamError {
-        self.tool.failed(&self.args, &self.ran)
+        beside(self.folder.clone(), self.tool.failed(&self.args, &self.ran))
     }
 
     /// Unreadable naming `what` of the run, for `said`, as the operation's
@@ -184,6 +192,16 @@ impl Answer {
     pub fn unreadable(&self, what: impl Into<String>, said: String) -> SeamError {
         SeamError::unreadable(self.tool.source(), what, Some(said))
     }
+}
+
+/// `not`, of a program that failed, with `folder`, what its folder holds, on a line
+/// after the program's own words.
+fn beside(folder: Option<String>, mut not: SeamError) -> SeamError {
+    if let (Some(folder), SeamError::Unreadable(u)) = (folder, &mut not) {
+        let words = u.said.take().map_or_else(String::new, |said| said + "\n");
+        u.said = Some(words + &folder);
+    }
+    not
 }
 
 impl<'a> Runs<'a> {
@@ -398,6 +416,36 @@ impl Operation<'_> {
         Ok(())
     }
 
+    /// What the folder of the runs holds, where they are a definition's of the
+    /// repository's own in the version's folder; none elsewhere. A file that git
+    /// ignores, or a package installed beside the program, is not there, and a program
+    /// that reads one seldom says so.
+    fn holds(&self) -> Option<String> {
+        let runs = self.runs;
+        if runs.definition.origin != REPOSITORY || !worktree::is_one(&runs.checkout) {
+            return None;
+        }
+        let packages = match runs.definition.packages {
+            Some(_) => "",
+            None => ", and name packages = \"bun\" in the definition where it needs packages",
+        };
+        Some(format!(
+            "the program ran in a folder of the version's commit, which holds what git tracks \
+             alone, and so no file that git ignores: have it read none, hand it a secret as a \
+             credential{packages}: {RUNS_IN}"
+        ))
+    }
+
+    /// `not`, why a run of `program` did not end well, with what its folder holds
+    /// where it ran and failed, or is a script there that cannot start.
+    fn beside_its_folder(&self, program: &str, not: SeamError) -> SeamError {
+        let ran = matches!(&not, SeamError::Unreadable(u) if u.ended.is_some());
+        match ran || program.contains('/') {
+            true => beside(self.holds(), not),
+            false => not,
+        }
+    }
+
     /// `program`, whose runs see of the host's variables the few that every
     /// program sees and those named for it.
     pub(super) fn tool(&self, program: impl Into<PathBuf>) -> Tool {
@@ -500,11 +548,12 @@ impl Operation<'_> {
                 .next()
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
-            let tool = self.tool(program);
+            let tool = self.tool(&program);
             let ran = match terminal {
-                true => tool.attended(Some(&dir), &args, &drop, &set, &[0])?,
-                false => tool.output(Some(&dir), &args, &drop, &set, &[0])?,
+                true => tool.attended(Some(&dir), &args, &drop, &set, &[0]),
+                false => tool.output(Some(&dir), &args, &drop, &set, &[0]),
             };
+            let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
             last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
@@ -582,9 +631,15 @@ impl Operation<'_> {
             .next()
             .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
         let args: Vec<String> = filled_run.collect();
-        let tool = self.tool(program);
-        let ran = tool.ran(Some(&dir), &args, &drop, &set)?;
-        Ok(Answer { ran, tool, args })
+        let tool = self.tool(&program);
+        let ran = tool.ran(Some(&dir), &args, &drop, &set);
+        let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+        Ok(Answer {
+            ran,
+            tool,
+            args,
+            folder: self.holds(),
+        })
     }
 }
 

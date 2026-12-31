@@ -107,8 +107,7 @@ fn applied(package: &str) -> (Result<(), SeamError>, String) {
         name: InstallationName::new("live"),
         channel: ChannelId::new(Some(ComponentName::new("app")), ChannelName::new("beta")),
         waits: false,
-        // The shell's bun can be proto's, which finds its versions there.
-        settings: json!({ "stage": "live", "pass_env": ["PROTO_HOME"] }),
+        settings: json!({ "stage": "live" }),
     };
     let file = at.join("page.txt");
     fs::write(&file, "a page").unwrap();

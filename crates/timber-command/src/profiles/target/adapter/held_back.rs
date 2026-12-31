@@ -20,7 +20,7 @@ use std::io::Write;
 use timber_seams::{CredentialName, Given, Installation, SeamError};
 use timber_verify::policy::PASS_ENV;
 
-use crate::profiles::run::{names, Tool, SEEN};
+use crate::profiles::run::{names, Tool, SEEN, SESSIONS};
 
 /// The part of the reference that says what a run sees.
 pub(crate) const PAGE: &str = "https://timber.dev/guides/integrations/targets/#what-a-run-sees";
@@ -69,8 +69,8 @@ impl<'a> HeldBack<'a> {
     }
 
     /// Those of `by_it`, which the adapter names, that `table` does not. One that
-    /// every program sees or that timber sets itself, as `is_set` says, is not among
-    /// them, nor, for a bolt's version, a credential's name, which `pass_env` passes
+    /// every program sees, that each terminal sets ([`SESSIONS`]) or that timber sets
+    /// itself, as `is_set` says, is not among them, nor, for a bolt's version, a credential's name, which `pass_env` passes
     /// to none.
     pub fn of(
         self,
@@ -82,6 +82,7 @@ impl<'a> HeldBack<'a> {
         let credentials = given.withheld();
         let is_held = |name: &&str| {
             !SEEN.iter().any(|seen| names(seen, name))
+                && !SESSIONS.contains(name)
                 && !table.iter().any(|named| named == name)
                 && !credentials.is_some_and(|names| is_in(names, name))
                 && !is_set(name)

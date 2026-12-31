@@ -12,6 +12,7 @@
 
 use std::cell::OnceCell;
 use std::ffi::{OsStr, OsString};
+use std::io::ErrorKind;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -38,6 +39,12 @@ const RUN: &str = "TIMBER_RUN";
 const WHY: &str = "TIMBER_WHY";
 const ISSUES: &str = "TIMBER_ISSUES";
 const FILES: &str = "TIMBER_FILES";
+
+/// What is said after the last words of a program that failed: a package that it
+/// imports, or a file that it reads, may be in the checkout alone, and the last line
+/// of a program that found none seldom says so.
+const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
+                      alone, so no installed package is there and no file that git ignores";
 
 const WORDS: Words = Words {
     file: "file",
@@ -77,6 +84,8 @@ pub(super) struct Program<'a> {
     integration: IntegrationName,
     deploy: Deploy,
     tool: Tool,
+    /// Whether the program is named by a path, and so one of its folder's own.
+    is_a_path: bool,
     args: Vec<String>,
     /// The variable that the key is handed in, and the key.
     key: Option<(String, Held)>,
@@ -137,6 +146,7 @@ impl<'a> Program<'a> {
             bound,
             integration: told.integration.clone(),
             deploy: deploy.clone(),
+            is_a_path: program.contains('/'),
             tool: Tool::new(program, source.clone()).seeing(&pass_env),
             pass_env,
             folder: None,
@@ -333,7 +343,15 @@ impl Told for Program<'_> {
         let drop: Vec<&str> = self.dropped.iter().map(String::as_str).collect();
         let ran = self
             .tool
-            .within(left(), &folder.at, &self.args, &drop, &set)?;
-        exited(ran).map(|_| ())
+            .limited(left(), &folder.at, &self.args, &drop, &set);
+        let ran = ran.map_err(|e| {
+            // One that no PATH has is missing from no folder of the version's.
+            let of_the_folder = e.kind() == ErrorKind::NotFound && self.is_a_path;
+            let folder = if of_the_folder { FOLDER } else { "" };
+            format!("{e}{folder}")
+        })?;
+        exited(ran)
+            .map(|_| ())
+            .map_err(|last| format!("{last}{FOLDER}"))
     }
 }

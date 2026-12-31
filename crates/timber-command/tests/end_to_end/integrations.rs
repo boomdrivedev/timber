@@ -337,10 +337,10 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         assert_ne!(code, Some(0), "{answered}");
         let answer = answered["error"]["said"].as_str().unwrap_or_default();
         let whole = format!("\u{1b}[31mrefused\u{1b}[0m {VALUE}\r{ENCODED}\nand a trace");
-        // timber's one line on `pass_env` follows a program's words.
-        let (words, _) = answer.rsplit_once('\n').unwrap_or_default();
+        // timber's lines on the folder and on `pass_env` follow a program's words.
+        let timbers = answer.strip_prefix(&whole);
         assert!(
-            [answer, words].contains(&whole.as_str()),
+            timbers.is_some_and(|after| after.is_empty() || after.starts_with('\n')),
             "{name}: {answered}{said}"
         );
         let failed = told(&world, "failed").unwrap_or_else(|| panic!("{name}: not told: {said}"));

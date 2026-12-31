@@ -1877,6 +1877,43 @@ fn a_version_sees_none_of_what_a_definition_names_but_by_its_installations_table
     assert!(line.contains(&rest), "{line}");
 }
 
+// Requirement: A run sees a few of the host's variables and those that are named
+
+/// A setup of proto's keeps its tools in a folder that this names, and nothing else
+/// says where. A version that proto is told of by a variable is no pin of the
+/// version's own.
+#[test]
+fn a_run_sees_the_folder_of_protos_tools_and_no_other_word_to_proto() {
+    let bolts = Given::none().for_a_bolts_version(BTreeSet::new());
+    let host = [
+        "PROTO_HOME",
+        "PROTO_BUILTIN_REGISTRY_NAMESPACE",
+        "PROTO_BUN_VERSION",
+        "DEVENV_ROOT",
+    ];
+    for given in [Given::none(), bolts] {
+        let none = json!({ "state": "a" });
+        let (saw, _) = run_seeing(&definition(READS), &none, &given, host);
+        assert_eq!(saw, [true, true, false, false]);
+    }
+}
+
+// Requirement: timber says what it held back from a deploy's program
+
+/// Each terminal sets them, so a line of them would stand beside every deploy.
+#[test]
+fn what_every_terminal_sets_is_held_back_with_no_word() {
+    const TERMINALS: [&str; 5] = ["TERM", "COLORTERM", "NO_COLOR", "USER", "ACME_MADE_UP"];
+    let named = |names: &[&str]| definition(&format!("pass_env = {}\n{READS}", json!(names)));
+    let none = json!({ "state": "a" });
+    let says = |names: &[&str]| run_seeing(&named(names), &none, &Given::none(), TERMINALS);
+    assert_eq!(says(&TERMINALS[..4]), ([false; 5], None));
+    let (saw, line) = says(&TERMINALS);
+    assert_eq!(saw, [false; 5]);
+    let line = line.unwrap();
+    assert!(line.contains("held back ACME_MADE_UP from"), "{line}");
+}
+
 /// The tree's attributes pick the filters that git runs, so git sees of a bolt's
 /// version what its programs see, and of the default branch's what it did, where it
 /// writes the version's tree and where it reads the status of one it is handed.
@@ -2059,5 +2096,47 @@ fn a_repositorys_own_adapter_reads_nothing_where_the_versions_files_are_not_ther
         let said = refused(started);
         assert!(said.contains(words), "{said}");
         assert!(tool.calls().is_empty());
+    }
+}
+
+/// Its program may have read a file that git ignores, or a package installed beside
+/// it, neither of which is in the version's folder: so each failure there says what
+/// the folder holds, before the deploy as at it. The words come after the program's.
+#[test]
+fn a_repositorys_own_program_that_fails_is_answered_with_what_its_folder_holds() {
+    let _tool = StandIn::new("tool", |_| Ok(Ran::exited(1, "", "no .env here\n")));
+    let _git = git_at("r2", "");
+    let (target, version) = repositorys_own(READS, Some("r2"));
+    let (production, none) = (production(), Given::none());
+    target.starts(&production, &version, &none).unwrap();
+    let read = unread(target.current(&production, &none)).1;
+    let applied = unread(target.apply(&production, &version, &none)).1;
+    for said in [read, applied] {
+        let mut lines = said.lines();
+        assert_eq!(lines.next(), Some("no .env here"));
+        let folder = lines.next().unwrap_or_default();
+        for words in ["what git tracks alone", "git ignores", "packages = \"bun\""] {
+            assert!(folder.contains(words), "{words}: {said}");
+        }
+    }
+    // Another's definition runs in no folder of the version's.
+    let world = World::new(READS);
+    let read = world.target.current(&production, &none);
+    assert_eq!(unread(read).1, "no .env here");
+}
+
+/// A script that git ignores cannot start there. A program that no `PATH` has is
+/// missing from no folder of the version's.
+#[test]
+fn a_repositorys_own_script_that_is_not_there_is_answered_with_what_its_folder_holds() {
+    for (program, says) in [("./ship", true), ("ship", false)] {
+        let _missing = StandIn::missing(program);
+        let _git = git_at("r2", "");
+        let (target, version) =
+            repositorys_own(&format!("apply = [[\"{program}\"]]\n"), Some("r2"));
+        let applied = target.apply(&installation(json!({})), &version, &Given::none());
+        let said = unread(applied).1;
+        assert!(said.starts_with("No such file"), "{said}");
+        assert_eq!(said.contains("git ignores"), says, "{said}");
     }
 }

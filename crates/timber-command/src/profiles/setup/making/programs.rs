@@ -39,10 +39,8 @@ const BETWEEN: Duration = Duration::from_secs(2);
 
 const NPM: &str = "npm";
 
-/// The shell's variables that npm needs: where it, and a proto that starts it,
-/// keep their files and find packages.
-const NPM_NEEDS: [&str; 7] = [
-    "PROTO_HOME",
+/// The shell's variables that npm needs: where it keeps its files and finds packages.
+const NPM_NEEDS: [&str; 6] = [
     "NPM_CONFIG_REGISTRY",
     "NPM_CONFIG_USERCONFIG",
     "NPM_CONFIG_CACHE",

@@ -27,6 +27,11 @@ use crate::profiles::run::stand_in::{at_terminal, StandIn};
 use crate::profiles::run::{under_env, Ran};
 use crate::profiles::target::adapter::proof::proven;
 
+/// What follows the last words of a program that failed: neither an installed package
+/// nor a file that git ignores is in its folder.
+const FOLDER: &str = "; it ran in a folder of the version's commit, which holds what git tracks \
+                      alone, so no installed package is there and no file that git ignores";
+
 /// A clock that runs only as it is waited on, or as a test moves it.
 #[derive(Clone, Default)]
 pub(crate) struct Paused {
@@ -271,7 +276,8 @@ fn tries_of_one_state_not_taken_leave_the_next_its_own_minute() {
     let mut telling = tools
         .open(&tool, &deploy(&store), &|| Ok(Given::none()))
         .unwrap();
-    assert_eq!(telling.tell(&DeployState::Started), Err("503".into()));
+    let said = telling.tell(&DeployState::Started);
+    assert_eq!(said, Err(format!("503{FOLDER}")));
     assert_eq!(telling.tell(&DeployState::Succeeded), Ok(()));
     assert_eq!(program.calls().len(), 7);
     let limits: Vec<Option<u64>> = program
@@ -377,11 +383,11 @@ fn files_that_are_refused_are_read_again_within_their_minute() {
 #[test]
 fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
     let store = FakeStore::new();
-    let still = "503; it still shows the deploy as started";
+    let still = "; it still shows the deploy as started";
     for (takes, end, words) in [
         (1, DeployState::Succeeded, still),
         (1, failed(), still),
-        (0, DeployState::Succeeded, "503"),
+        (0, DeployState::Succeeded, ""),
     ] {
         let (tools, ..) = tellers(&store);
         let ran = Cell::new(0);
@@ -396,7 +402,7 @@ fn untold_end_says_that_the_tool_still_shows_the_deploy_as_started() {
         let none = || Ok(Given::none());
         let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
         assert_eq!(telling.tell(&DeployState::Started).is_ok(), takes == 1);
-        assert_eq!(telling.tell(&end), Err(words.into()));
+        assert_eq!(telling.tell(&end), Err(format!("503{FOLDER}{words}")));
     }
 }
 
@@ -427,7 +433,8 @@ fn untold_words_hold_no_line_of_a_key_of_three_lines() {
                 "credential": "TRACKER_TOKEN",
             }));
             let mut telling = tools.open(&tool, &deploy(&store), &key).unwrap();
-            assert_eq!(telling.tell(&DeployState::Started), Err(shown.into()));
+            let said = telling.tell(&DeployState::Started);
+            assert_eq!(said, Err(format!("{shown}{FOLDER}")));
         }
     }
 }
@@ -731,21 +738,28 @@ fn program_that_fails_answers_its_last_words_without_its_key() {
             "credential": "TRACKER_TOKEN",
         }));
         let mut telling = tools.open(&tool, &deploy(&store), &|| Ok(key())).unwrap();
-        assert_eq!(telling.tell(&DeployState::Started), Err(words.into()));
+        let said = telling.tell(&DeployState::Started);
+        assert_eq!(said, Err(format!("{words}{FOLDER}")));
     }
 }
 
+/// A script that git ignores is not in the version's folder, and a program that no
+/// `PATH` has is missing from no folder.
 #[test]
 fn program_that_is_not_there_answers_so() {
-    let store = FakeStore::new();
-    let (tools, ..) = tellers(&store);
-    let _missing = StandIn::missing("tracker");
-    let tool = tracker(json!({ "program": ["tracker"] }));
-    let mut telling = tools
-        .open(&tool, &deploy(&store), &|| Ok(Given::none()))
-        .unwrap();
-    let why = telling.tell(&DeployState::Started).unwrap_err();
-    assert!(why.starts_with("tracker: No such file"), "{why}");
+    for (program, says) in [("tracker", false), ("./tracker", true)] {
+        let store = FakeStore::new();
+        let (tools, ..) = tellers(&store);
+        let _missing = StandIn::missing(program);
+        let tool = tracker(json!({ "program": [program] }));
+        let mut telling = tools
+            .open(&tool, &deploy(&store), &|| Ok(Given::none()))
+            .unwrap();
+        let why = telling.tell(&DeployState::Started).unwrap_err();
+        let start = format!("{program}: No such file");
+        assert!(why.starts_with(&start), "{why}");
+        assert_eq!(why.contains("git ignores"), says, "{why}");
+    }
 }
 
 #[test]
@@ -1059,7 +1073,7 @@ fn program_inactive_that_is_not_taken_is_said_with_the_version_before() {
     telling.tell(&DeployState::Started).unwrap();
     telling.tell(&DeployState::Succeeded).unwrap();
     let state = inactive(Ok(vec![]));
-    assert_eq!(telling.tell(&state), Err("503".into()));
+    assert_eq!(telling.tell(&state), Err(format!("503{FOLDER}")));
     assert_eq!(clock.waited(), [1, 2, 4, 8, 16], "it had no minute");
     let untold = |state, why: &str| Untold {
         integration: tool.integration.clone(),
