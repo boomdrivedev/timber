@@ -1176,6 +1176,7 @@ mod tests {
             credential: Some(CredentialName::of("TRACKER").unwrap()),
             definition: Some(json!({ "program": ["tracker"] })),
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId {
                 component: None,
                 name: InstallationName::new("live"),

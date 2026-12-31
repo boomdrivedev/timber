@@ -280,7 +280,9 @@ fn unseen(at: &Path) -> Vec<String> {
         let stated = PolicyFile::new(&root).stated_in(&root).ok()?;
         let installations = stated.installations.unwrap_or_default();
         let adapters = file.get("adapters")?.as_table()?;
-        let mut warned = variables::unseen(adapters, &installations);
+        let integrations = file.get("integrations").and_then(toml::Value::as_table);
+        let integrations = integrations.cloned().unwrap_or_default();
+        let mut warned = variables::unseen(adapters, &installations, &integrations);
         warned.extend(variables::stateless(adapters));
         Some(warned)
     };

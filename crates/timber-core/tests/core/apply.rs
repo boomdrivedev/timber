@@ -3670,6 +3670,7 @@ fn tool(name: &str) -> ToolTold {
         credential: None,
         definition: Some(json!({ "program": [name] })),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![InstallationId {
             component: Some(ComponentName::new("lib")),
             name: cache(),
@@ -6118,6 +6119,26 @@ fn a_bolts_programs_are_told_to_see_no_credential_that_the_policy_names() {
 
     applied_over(world, &world.fakes.seams(), &ask()).unwrap();
     assert_eq!(bolt.it.target.withheld(), None);
+}
+
+/// The program that tells of the preview's deploy is the bolt's too.
+#[test]
+fn a_bolts_tell_is_told_to_see_no_credential_that_the_policy_names() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let tracker = ToolTold {
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new("lib")),
+            name: preview(),
+        }],
+        ..tool("tracker")
+    };
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    keyed(world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert!(bolt.applied(preview()).unwrap().applied);
+    assert_eq!(told(world), ["started", "succeeded"]);
+    let names = std::collections::BTreeSet::from([CredentialName::of("CACHIX").unwrap()]);
+    assert_eq!(world.fakes.tools.withheld("tracker"), Some(names));
 }
 
 // Requirement: A CI job puts out no bolt's preview

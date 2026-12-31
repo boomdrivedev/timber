@@ -349,6 +349,7 @@ fn actions_what_a_run_gives_the_target_and_the_tools_is_apart() {
         credential: CredentialName::of("TRACKER").ok(),
         definition: None,
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![InstallationId::of(&declared.channel, &declared.name)],
     });
     let seams = world.fakes.seams();

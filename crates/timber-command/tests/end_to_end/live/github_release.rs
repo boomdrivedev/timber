@@ -1169,6 +1169,7 @@ impl Shown<'_> {
             credential: None,
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![],
         };
         let deploy = Deploy {

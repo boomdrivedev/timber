@@ -5,7 +5,8 @@
 //! in variables: an apply's own, [`PROOF`] among them, and [`DRIVE`] to
 //! [`ISSUES`], each unset where it has no value, and none of them the host's. Of the host's
 //! it sees the few that every program of an adapter sees and those that the
-//! definition names in `pass_env`.
+//! integration's own table names in `pass_env`, less, for a version that a bolt
+//! wrote, each credential that the policy names. A definition passes nothing.
 //! At `inactive` those of the version are the ones of the version before, with
 //! no file and no proof.
 
@@ -23,6 +24,7 @@ use timber_seams::{
 use super::{exited, key_of, said, Bound, Folder, Told};
 use crate::profiles::run::Tool;
 use crate::profiles::target::adapter::definition::Handed;
+use crate::profiles::target::adapter::held_back;
 use crate::profiles::target::adapter::proof::{Written, PROOF};
 use crate::profiles::target::adapter::runs::{now, Held, DROPPED};
 use crate::profiles::target::file_artifact::{index, written, Words};
@@ -51,8 +53,6 @@ struct Tell {
     credentials: Option<How>,
     #[serde(default)]
     credential: Option<String>,
-    #[serde(default)]
-    pass_env: Vec<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -80,10 +80,11 @@ pub(super) struct Program<'a> {
     args: Vec<String>,
     /// The variable that the key is handed in, and the key.
     key: Option<(String, Held)>,
-    /// The key's own name, a variable that the program does not see.
-    named: Option<String>,
+    /// The variables that the program does not see, whoever names them: timber's own,
+    /// the key's own name and, for a bolt's version, each credential of the policy.
+    dropped: Vec<String>,
     source: Source,
-    /// The definition's `pass_env`.
+    /// Those of the integration's `pass_env` that the version may see.
     pass_env: Vec<String>,
     /// The version's folder, which the program runs in, made before its first run.
     folder: Option<Folder>,
@@ -111,7 +112,16 @@ impl<'a> Program<'a> {
         let mut run = tell.program.into_iter();
         let program = run.next().ok_or("its definition names no program")?;
         let source = Source::new(Seam::Target, program.clone());
-        let mut named = None;
+        let mut dropped = vec![DROPPED.to_string()];
+        dropped.extend(
+            given
+                .withheld()
+                .into_iter()
+                .flatten()
+                .map(ToString::to_string),
+        );
+        let pass_env = held_back::passed(&told.pass_env, &given);
+        let pass_env: Vec<String> = pass_env.into_iter().map(str::to_string).collect();
         let mut key = None;
         if let (Some(how), Some(variable)) = (tell.credentials, tell.credential) {
             let (name, _) = key_of(&given).ok_or("its program takes a key, and it has none")?;
@@ -121,19 +131,19 @@ impl<'a> Program<'a> {
             };
             let held = Held::of(how, &given, name, &deploy.installation, &source);
             key = Some((variable, held.map_err(|not| said(&not))?));
-            named = Some(name.to_string());
+            dropped.push(name.to_string());
         }
         Ok(Program {
             bound,
             integration: told.integration.clone(),
             deploy: deploy.clone(),
-            tool: Tool::new(program, source.clone()).seeing(&tell.pass_env),
-            pass_env: tell.pass_env,
+            tool: Tool::new(program, source.clone()).seeing(&pass_env),
+            pass_env,
             folder: None,
             index: OnceCell::new(),
             args: run.collect(),
             key,
-            named,
+            dropped,
             source,
             files: None,
             proof: None,
@@ -320,8 +330,7 @@ impl Told for Program<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
-        let mut drop = vec![DROPPED];
-        drop.extend(self.named.as_deref());
+        let drop: Vec<&str> = self.dropped.iter().map(String::as_str).collect();
         let ran = self
             .tool
             .within(left(), &folder.at, &self.args, &drop, &set)?;

@@ -781,6 +781,7 @@ fn applying(
         judged.secrets,
         installation.clone(),
         judged.applied_by,
+        judged.withheld.as_ref(),
         Deploy {
             installation: InstallationId::of(&installation.channel, &installation.name),
             channel: installation.channel.name.clone(),

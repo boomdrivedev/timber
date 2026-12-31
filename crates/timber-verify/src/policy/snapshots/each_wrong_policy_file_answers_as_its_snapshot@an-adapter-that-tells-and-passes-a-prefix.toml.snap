@@ -5,4 +5,4 @@ input_file: crates/timber-verify/src/policy/wrong/an-adapter-that-tells-and-pass
 ---
 acceptance: the policy (policy file) holds no policy for acceptance in .config/timber.toml
 layout, upstream packages, cache, declarations, domains: answered
-channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [adapters.tracker.tells.deployment] names "TRACKER_*" in pass_env, and pass_env names variables, each by its whole name
+channels, the channel beta, installations: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: [adapters.tracker.tells.deployment] names pass_env, and a definition passes nothing of the host's to its program: write pass_env = ["<variable>"] in [integrations.tracker] in its place

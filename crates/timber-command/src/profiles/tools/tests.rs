@@ -2,6 +2,7 @@
 //! of one never taken, over stand-ins and a clock that only waits move.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::path::Path;
 use std::rc::Rc;
@@ -174,6 +175,7 @@ pub(crate) fn tracker(tell: serde_json::Value) -> ToolTold {
         credential: None,
         definition: Some(tell),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![],
     }
 }
@@ -468,7 +470,10 @@ fn program_runs_in_one_folder_of_the_versions_for_each_state() {
     });
     let tools = Tellers::new(Bound { folders, ..bound });
     let program = StandIn::quiet("tracker");
-    let tool = tracker(json!({ "program": ["tracker"], "pass_env": ["TRACKER_SITE"] }));
+    let tool = ToolTold {
+        pass_env: vec!["TRACKER_SITE".into()],
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
     let none = || Ok(Given::none());
     let mut telling = tools.open(&tool, &deploy(&store), &none).unwrap();
     for state in [
@@ -569,11 +574,14 @@ fn program_sees_the_deploy_and_none_of_the_hosts_own_timber_variables() {
 }
 
 #[test]
-fn program_sees_of_the_hosts_the_few_and_what_pass_env_names() {
+fn program_sees_of_the_hosts_the_few_and_what_its_integration_names() {
     let store = FakeStore::new();
     let (tools, ..) = tellers(&store);
     let program = StandIn::quiet("tracker");
-    let tool = tracker(json!({ "program": ["tracker"], "pass_env": ["TRACKER_SITE"] }));
+    let tool = ToolTold {
+        pass_env: vec!["TRACKER_SITE".into()],
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
     let host = [("TRACKER_SITE", "acme"), ("TRACKER_OTHER", "theirs")];
     under_env(&host, || {
         let deploy = deploy(&store);
@@ -584,6 +592,44 @@ fn program_sees_of_the_hosts_the_few_and_what_pass_env_names() {
     assert!(call.var("PATH").is_some() && call.var("HOME").is_some());
     assert_eq!(call.var("TRACKER_SITE"), Some(OsStr::new("acme")));
     assert_eq!(call.var("TRACKER_OTHER"), None);
+}
+
+/// The version's own files are the bolt's, so neither its program nor the git that
+/// writes them sees a credential that the policy names for something else.
+#[test]
+fn program_of_a_bolts_version_sees_no_credential_that_its_integration_names() {
+    let store = FakeStore::new();
+    let (bound, ..) = bound(&store);
+    let made = Rc::new(RefCell::new(Vec::new()));
+    let asked = made.clone();
+    let folders: Folders = Box::new(move |_, named| {
+        asked.borrow_mut().push(named.to_vec());
+        Ok(Folder {
+            at: "/work/trees/r2".into(),
+            made: None,
+        })
+    });
+    let tools = Tellers::new(Bound { folders, ..bound });
+    let program = StandIn::quiet("tracker");
+    let names = ["TRACKER_SITE", "FLAKE_RELEASES"];
+    let tool = ToolTold {
+        pass_env: names.map(String::from).to_vec(),
+        ..tracker(json!({ "program": ["tracker"] }))
+    };
+    let others = BTreeSet::from([CredentialName::of("FLAKE_RELEASES").unwrap()]);
+    let bolts = Given::none().for_a_bolts_version(others);
+    for (given, sees) in [(Given::none(), [true, true]), (bolts, [true, false])] {
+        under_env(&names.map(|name| (name, "the host's")), || {
+            let deploy = deploy(&store);
+            let mut telling = tools.open(&tool, &deploy, &|| Ok(given.clone())).unwrap();
+            telling.tell(&DeployState::Started).unwrap();
+        });
+        let call = program.calls().pop().unwrap();
+        assert_eq!(names.map(|name| call.var(name).is_some()), sees);
+        let passed = made.take().pop().unwrap();
+        let passed = names.map(|name| passed.iter().any(|it| it == name));
+        assert_eq!(passed, sees, "git's");
+    }
 }
 
 #[test]

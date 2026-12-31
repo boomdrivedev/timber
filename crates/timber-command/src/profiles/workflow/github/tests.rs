@@ -693,6 +693,7 @@ fn told(integration: &str, credential: Option<&str>, definition: Option<Value>) 
         credential: credential.map(|name| CredentialName::of(name).unwrap()),
         definition,
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![installation("production"), installation("staging")],
     }
 }

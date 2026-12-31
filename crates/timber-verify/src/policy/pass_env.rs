@@ -1,6 +1,6 @@
 //! `pass_env`, the host's variables that somebody names for a program that
 //! timber runs, beside the few that each run sees: one reading of it for a
-//! definition, an installation's table and `tells.deployment`
+//! definition, an installation's table and an integration's
 //! (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@7ae9f7b3580e).
 
 use super::tell::TIMBER_VARIABLES;

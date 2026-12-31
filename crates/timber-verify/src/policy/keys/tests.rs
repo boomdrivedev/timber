@@ -295,7 +295,7 @@ fn unknown_key_is_refused_in_words_that_say_what_to_write() {
         (
             "[adapters.linear.tells.deployment]\nrun = [\"linear\"]\n",
             "[adapters.linear.tells.deployment] names run, which timber does not know: \
-             [adapters.linear.tells.deployment] holds program, credentials, credential and pass_env".into(),
+             [adapters.linear.tells.deployment] holds program, credentials and credential".into(),
         ),
         (
             "[secrets]\ntoken = \"SECRET\"\n",

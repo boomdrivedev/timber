@@ -269,8 +269,8 @@ defines it, and whichever branch wrote the version (`an-adapter-definitions-runs
 
 ### Requirement: pass_env names whole variables
 
-`pass_env` SHALL be a list of variables, each by its whole name, in a definition
-and in each installation's table. A prefix ending `*`, a name beginning
+`pass_env` SHALL be a list of variables, each by its whole name, in a definition,
+in each installation's table and in an integration's that names it for a tell. A prefix ending `*`, a name beginning
 `TIMBER_` and a value that is no list of strings SHALL be unreadable. A
 definition that names `drop` SHALL be unreadable, saying to write `pass_env`.
 
@@ -1145,6 +1145,17 @@ the policy unreadable naming the table and the key.
 
 - **WHEN** the table names `credentials = "value"` and `credential = "TIMBER_TOKEN"`, or a `credential` and no `credentials`
 - **THEN** the policy is unreadable naming the table and `credential`
+
+### Requirement: A definition of a tell passes nothing of the host's
+
+`pass_env` in `[adapters.<name>.tells.deployment]` SHALL make the policy
+unreadable. The refusal SHALL hold the line to write and the table of each
+integration that names the adapter, or `[integrations.<name>]` where none does.
+
+#### Scenario: A tell that names pass_env
+
+- **WHEN** `[adapters.tracker.tells.deployment]` names `pass_env = ["TRACKER_SITE"]`, and `[integrations.alerts]` names `adapter = "tracker"`
+- **THEN** the policy is unreadable, and says to write `pass_env = ["TRACKER_SITE"]` in `[integrations.alerts]`
 
 ### Requirement: An apply hands its runs the version's proof
 

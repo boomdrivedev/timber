@@ -246,12 +246,17 @@ Where a command line of a definition of the repository's mentions a variable, as
 `$NAME`, `${NAME}` or `env.NAME`, that a run of it does not see, since not each
 installation that deploys by it names it, `timber check` SHALL warn, naming the
 definition, the variable and the `pass_env` line to write in the installation's
-table. The warning SHALL refuse nothing and change no exit.
+table, or, for the program of its tell, in the integration's. The warning SHALL refuse nothing and change no exit.
 
 #### Scenario: A variable that nobody names
 
 - **WHEN** `[adapters.fly]` runs `sh -c 'flyctl deploy --region $FLY_REGION'` and names no `pass_env`
 - **THEN** it exits 0, and a line begins `warning: ` and holds `[adapters.fly]` and `pass_env = ["FLY_REGION"]`
+
+#### Scenario: A variable of a tell
+
+- **WHEN** the program of `[adapters.tracker.tells.deployment]` mentions `$TRACKER_SITE`, and `[integrations.tracker]` names no `pass_env`
+- **THEN** a line holds `pass_env = ["TRACKER_SITE"]` and `[integrations.tracker]`
 
 #### Scenario: A variable that a run sees
 

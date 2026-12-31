@@ -1584,6 +1584,7 @@ mod tests {
                 credential: None,
                 definition: Some(json!({ "program": ["tracker"] })),
                 settings: Default::default(),
+                pass_env: Vec::new(),
                 installations: vec![timber_seams::InstallationId::of(
                     &of("beta"),
                     &InstallationName::new("cache"),
@@ -1632,6 +1633,7 @@ mod tests {
             credential: credential.map(|name| timber_seams::CredentialName::of(name).unwrap()),
             definition: None,
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1662,6 +1664,7 @@ mod tests {
             credential: None,
             definition: Some(json!({ "program": [name] })),
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![timber_seams::InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),
@@ -1791,6 +1794,7 @@ mod tests {
             credential: CredentialName::of(deploys).ok(),
             definition: None,
             settings: [("site".to_string(), at)].into(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId::of(
                 &of("beta"),
                 &InstallationName::new("cache"),

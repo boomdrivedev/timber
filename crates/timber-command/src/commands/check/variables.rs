@@ -25,8 +25,13 @@ const LINES: [&str; 4] = ["apply", "read", "runs", "asking"];
 
 /// A warning for each definition of `adapters`, the policy's own table, whose
 /// command lines mention variables that no run of it sees: those that not each of
-/// the `installations` that deploy by it names.
-pub fn unseen(adapters: &toml::Table, installations: &[DeclaredInstallation]) -> Vec<String> {
+/// the `installations` that deploy by it names, and, of its tell, those that not each
+/// of the `integrations` that tell by it names.
+pub fn unseen(
+    adapters: &toml::Table,
+    installations: &[DeclaredInstallation],
+    integrations: &toml::Table,
+) -> Vec<String> {
     let mut warned = Vec::new();
     for (name, definition) in adapters {
         let Ok(definition) = serde_json::to_value(definition) else {
@@ -45,24 +50,44 @@ pub fn unseen(adapters: &toml::Table, installations: &[DeclaredInstallation]) ->
                     .collect()
             })
             .collect();
-        let by_each = |it: &str| !handed.is_empty() && handed.iter().all(|by| by.contains(it));
         let lines = LINES.iter().filter_map(|key| definition.get(key));
         warned.extend(warning(
             &format!("[adapters.{name}]"),
             &definition,
             lines.flat_map(strings).collect(),
-            by_each,
-            By::Installations(name),
+            &handed,
+            &format!("the target.{name} table of each installation that needs it"),
         ));
         let tell = definition.pointer("/tells/deployment");
         if let Some((tell, program)) = tell.and_then(|it| Some((it, it.get("program")?))) {
-            let table = format!("[adapters.{name}.tells.deployment]");
+            let by: Vec<_> = integrations
+                .iter()
+                .filter(|(own, it)| {
+                    let named = it.get("adapter").and_then(toml::Value::as_str);
+                    named.unwrap_or(own) == name
+                })
+                .collect();
+            let handed: Vec<BTreeSet<&str>> = by
+                .iter()
+                .map(|(_, it)| {
+                    let named = it.get(PASS_ENV).and_then(toml::Value::as_array);
+                    let named = named.into_iter().flatten();
+                    named.filter_map(toml::Value::as_str).collect()
+                })
+                .collect();
+            let tables: Vec<String> = match by.is_empty() {
+                true => vec![format!("[integrations.{name}]")],
+                false => by
+                    .iter()
+                    .map(|(own, _)| format!("[integrations.{own}]"))
+                    .collect(),
+            };
             warned.extend(warning(
-                &table,
+                &format!("[adapters.{name}.tells.deployment]"),
                 tell,
                 strings(program),
-                |_| false,
-                By::Itself,
+                &handed,
+                &tables.join(" and in "),
             ));
         }
     }
@@ -92,43 +117,25 @@ pub fn stateless(adapters: &toml::Table) -> Vec<String> {
         .collect()
 }
 
-/// Whose `pass_env` passes a variable to a run.
-enum By<'a> {
-    /// The table's own, as a tell's does.
-    Itself,
-    /// That of each installation that deploys by the adapter named, since a
-    /// definition's own passes none.
-    Installations(&'a str),
-}
-
 /// The warning of `table`, which holds `definition` and runs `lines`, where they
-/// mention a variable that it does not name and that is not `handed` otherwise.
+/// mention a variable that nothing hands a run: neither the definition nor each of
+/// those that use it, what each names being in `handed`. A definition's own
+/// `pass_env` hands none. `place` is where to name one.
 fn warning(
     table: &str,
     definition: &Value,
     lines: Vec<&str>,
-    handed: impl Fn(&str) -> bool,
-    by: By<'_>,
+    handed: &[BTreeSet<&str>],
+    place: &str,
 ) -> Option<String> {
-    let named = match by {
-        By::Itself => listed(definition.get(PASS_ENV)),
-        By::Installations(_) => Vec::new(),
-    };
-    let place = match by {
-        By::Itself => table.to_string(),
-        By::Installations(name) => {
-            format!("the target.{name} table of each installation that needs it")
-        }
-    };
     let env = definition.get("env").and_then(Value::as_object);
     let is_given = |name: &str| {
         name.starts_with("TIMBER_")
             || SHELLS_OWN.contains(&name)
             || SEEN.iter().any(|seen| names(seen, name))
-            || named.contains(&name)
             || env.is_some_and(|env| env.contains_key(name))
             || definition.get("credential").and_then(Value::as_str) == Some(name)
-            || handed(name)
+            || (!handed.is_empty() && handed.iter().all(|by| by.contains(name)))
     };
     let mut missing: Vec<&str> = Vec::new();
     for line in &lines {
@@ -141,8 +148,7 @@ fn warning(
     if missing.is_empty() {
         return None;
     }
-    let all = named.iter().chain(&missing);
-    let all: Vec<String> = all.map(|name| format!("\"{name}\"")).collect();
+    let all: Vec<String> = missing.iter().map(|name| format!("\"{name}\"")).collect();
     Some(format!(
         "{table} in {POLICY_FILE} mentions {} on its command line, and its run does not see {}, \
          since nothing names {}. Write {PASS_ENV} = [{}] in {place}, or hand a secret as a \
@@ -220,7 +226,9 @@ mod tests {
     /// What is warned of the definition `text` of `fly`, with no installation.
     fn warned(text: &str) -> Vec<String> {
         let adapters: toml::Table = toml::from_str(text).unwrap();
-        unseen(adapters["adapters"].as_table().unwrap(), &[])
+        let of = |key: &str| adapters.get(key).and_then(toml::Value::as_table).cloned();
+        let integrations = of("integrations").unwrap_or_default();
+        unseen(&of("adapters").unwrap(), &[], &integrations)
     }
 
     #[test]
@@ -275,8 +283,27 @@ mod tests {
             "{said:?}"
         );
         assert!(
-            said[1].contains("pass_env = [\"TRACKER_SITE\"]"),
+            said[1].contains("pass_env = [\"TRACKER_SITE\"] in [integrations.tracker]"),
             "{said:?}"
         );
+    }
+
+    /// A tell serves each integration that names its adapter, and the table of each
+    /// passes what it names.
+    #[test]
+    fn a_tells_variable_is_named_by_the_table_of_each_integration() {
+        const TELL: &str = "[adapters.tracker.tells.deployment]\n\
+                            program = [\"sh\", \"-c\", \"$TRACKER_SITE\"]\n";
+        const NAMES: &str = "pass_env = [\"TRACKER_SITE\"]\n";
+        let two = |other: &str| {
+            warned(&format!(
+                "{TELL}[integrations.tracker]\n{NAMES}[integrations.alerts]\n\
+                 adapter = \"tracker\"\n{other}"
+            ))
+        };
+        assert_eq!(two(NAMES), [""; 0]);
+        let said = two("");
+        let tables = "in [integrations.alerts] and in [integrations.tracker]";
+        assert!(said.len() == 1 && said[0].contains(tables), "{said:?}");
     }
 }

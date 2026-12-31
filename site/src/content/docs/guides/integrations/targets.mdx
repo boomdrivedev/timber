@@ -1544,7 +1544,12 @@ credential = "TRACKER"             # the key's name in the installation's place
 | `program` | the program, found on `PATH`, and its arguments, each given as written: `{{` is no placeholder there |
 | `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
 | `credential` | where the program takes a key: the variable that the key is handed in |
-| `pass_env` | variables of the host's that the program needs beside the few that every run sees |
+
+A variable of the host's that the program needs beside [the few that every run
+sees](#what-a-run-sees) is named in the integration's own table, such as
+`pass_env = ["TRACKER_SITE"]` in `[integrations.tracker]`. The definition can't name
+one: timber refuses it and says which line to write where. For a bolt's version, a
+credential that the policy names passes in no way.
 
 A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
@@ -2612,6 +2617,7 @@ The integration's own table, `[integrations.<name>]`, is optional. It holds:
 | `runs` | optional: what runs each of its releases that names no `runs`; for `github`, `{ ci = "github-actions" }` where neither names one |
 | `deployments` | optional: which deploys the tool is told of, `true` for each installation of the file that is no release, or `{ only = ["<component>/<installation>", …] }` for those alone |
 | `credential` | beside `deployments`: the name of the key that tells the tool, which each such installation's place holds; for `github` in GitHub Actions, the job's own token is taken in its place |
+| `pass_env` | beside `deployments`, where [a program of yours](#a-program-that-tells-a-tool-of-a-deploy) tells the tool: the host's variables that it needs; each release takes it too, as any setting |
 | any setting of a release | taken by each of its releases that does not name that setting |
 
 So a second table of one tool, whose release a host makes with a token of

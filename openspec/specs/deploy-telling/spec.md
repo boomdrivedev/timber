@@ -333,7 +333,7 @@ with no key read.
 ### Requirement: A tool's program gets the deploy in variables
 
 A tell's program SHALL be run as written, with no shell and no terminal. It SHALL see what an apply's run sees, of the host's the few and
-those that the tell's `pass_env` names, and `TIMBER_DRIVE`,
+those that `pass_env` of its integration's table names, and `TIMBER_DRIVE`,
 `TIMBER_INSTALLATION` as `<component>/<installation>`, `TIMBER_CHANNEL`,
 `TIMBER_STATE` as `started`, `succeeded`, `failed` or `inactive`, `TIMBER_ADDRESS`,
 `TIMBER_RUN`, the address of the run, and `TIMBER_WHY`, why it failed. One
@@ -344,9 +344,9 @@ that has no value SHALL be unset.
 - **WHEN** a job of GitHub Actions deploys `1.2.0` of `site`, whose channel is `stable`, to `production` at `https://acme.example`
 - **THEN** the program sees `TIMBER_VERSION=1.2.0`, `TIMBER_INSTALLATION=site/production`, `TIMBER_CHANNEL=stable`, `TIMBER_STATE=succeeded`, `TIMBER_ADDRESS=https://acme.example`, the drive, and in `TIMBER_RUN` the address of that job's run
 
-#### Scenario: A variable that the tell names
+#### Scenario: A variable that the integration names
 
-- **WHEN** the tell names `pass_env = ["TRACKER_SITE"]`, and timber runs with `TRACKER_SITE` and `TRACKER_REGION` set
+- **WHEN** `[integrations.tracker]` names `pass_env = ["TRACKER_SITE"]`, and timber runs with `TRACKER_SITE` and `TRACKER_REGION` set
 - **THEN** the program sees `TRACKER_SITE` and no `TRACKER_REGION`
 
 #### Scenario: A host with no address to give
@@ -363,6 +363,17 @@ that has no value SHALL be unset.
 
 - **WHEN** a tell names `program = ["tracker", "{{version}}"]`
 - **THEN** the program is given `{{version}}` as written
+
+### Requirement: A tool's program of a bolt's version sees no credential of the policy
+
+For a version that a bolt wrote, neither a tell's program nor the git that writes
+its folder SHALL see a variable of the name of a credential that the policy
+names, whoever names it in `pass_env` (`timber-keeps-no-credential`).
+
+#### Scenario: A preview that a tool is told of
+
+- **WHEN** `flake` names the credential `FLAKE_RELEASES`, `[integrations.tracker]` names `pass_env = ["TRACKER_SITE", "FLAKE_RELEASES"]`, both are set, and the preview of `bolt/x` is deployed
+- **THEN** the program sees `TRACKER_SITE` and no `FLAKE_RELEASES`
 
 ### Requirement: A tool's program runs in the version's folder
 

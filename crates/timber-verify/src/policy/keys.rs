@@ -359,7 +359,7 @@ pub(super) const RELEASE: &str = "release";
 pub(super) const TELLS: &str = "tells";
 
 /// The keys that a definition's `tells.deployment` holds.
-pub(super) const TELL_KEYS: [&str; 4] = ["program", "credentials", "credential", PASS_ENV];
+pub(super) const TELL_KEYS: [&str; 3] = ["program", "credentials", "credential"];
 
 /// The keys a definition in the policy holds: a target's, and an
 /// integration's `release` and `tells`.
@@ -396,7 +396,14 @@ const DEFINITION_KEY: Keys = Keys {
     also: "",
 };
 const DEFINITION_TELLS: Keys = Keys::of(&["deployment"]);
-const DEFINITION_TELL: Keys = Keys::of(&TELL_KEYS);
+/// The tell's reader refuses `pass_env`, saying which integration's table holds it.
+const DEFINITION_TELL: Keys = Keys {
+    read: &TELL_KEYS,
+    refused: &[PASS_ENV],
+    renamed: &[],
+    not_yet: &[],
+    also: "",
+};
 const DEFINITION_READ: Keys = Keys::of(&DEFINITION_READ_KEYS);
 const DEFINITION_ASKING: Keys = Keys::of(&DEFINITION_ASKING_KEYS);
 const DEFINITION_SETTING: Keys = Keys::of(&DEFINITION_SETTING_KEYS);

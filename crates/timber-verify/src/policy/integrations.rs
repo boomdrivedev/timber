@@ -31,7 +31,8 @@
 //! `tells.deployment` of its adapter's definition ([`super::tell`]), and
 //! `credential` the key that tells it. A tell of timber's own may take
 //! settings of the integration's table too, which are read there where it is
-//! told of deploys. What the file says of each tool so
+//! told of deploys, and one by a program of the repository's own `pass_env`, the
+//! host's variables that the program sees beside the few. What the file says of each tool so
 //! told is [`Turned::tools`].
 //!
 //! An integration with `on = false` declares nothing. The names that its
@@ -46,6 +47,7 @@ use timber_seams::{
 };
 use toml::{Table, Value};
 
+use super::pass_env::{pass_env, PASS_ENV};
 use super::tell::{tell_of, Tell};
 use super::{
     applied_by_of, keys, listed, site_host, File, InstallationTable, POLICY_FILE, SITE_FORM,
@@ -68,10 +70,22 @@ struct Definition {
 }
 
 impl Definition {
+    /// The settings of the integration's table that its tell takes.
+    fn taken(&self) -> impl Iterator<Item = &str> {
+        let settings = self.tells.iter().flat_map(|tell| &tell.settings);
+        let passes = self.tells_by_a_program().then_some(PASS_ENV);
+        settings.map(String::as_str).chain(passes)
+    }
+
     /// Whether its tell takes the setting `key` of the integration's table.
     fn takes(&self, key: &str) -> bool {
-        let tell = self.tells.as_ref();
-        tell.is_some_and(|tell| tell.settings.iter().any(|taken| taken == key))
+        self.taken().any(|taken| taken == key)
+    }
+
+    fn tells_by_a_program(&self) -> bool {
+        self.tells
+            .as_ref()
+            .is_some_and(|tell| tell.written.is_some())
     }
 }
 
@@ -195,10 +209,22 @@ fn definitions(file: &File) -> Result<BTreeMap<String, Definition>, String> {
     let mut read = BTreeMap::new();
     for (adapters, own) in [(own.get("adapters"), true), (file.adapters.as_ref(), false)] {
         for (name, definition) in adapters.and_then(Value::as_table).into_iter().flatten() {
-            read.insert(name.clone(), definition_of(name, definition, own)?);
+            let by = told_by(file, name);
+            read.insert(name.clone(), definition_of(name, definition, own, &by)?);
         }
     }
     Ok(read)
+}
+
+/// The integrations of `file` whose adapter is `adapter`, by name.
+fn told_by<'a>(file: &'a File, adapter: &str) -> Vec<&'a str> {
+    let integrations = file.integrations.as_ref().and_then(Value::as_table);
+    let integrations = integrations.into_iter().flatten();
+    let named = integrations.filter(|(name, table)| {
+        let named = table.get("adapter").and_then(Value::as_str);
+        named.unwrap_or(name) == adapter
+    });
+    named.map(|(name, _)| name.as_str()).collect()
 }
 
 /// The adapters that timber gives integrations, by name.
@@ -219,10 +245,15 @@ pub fn no_such_adapter(table: &str, adapter: &str) -> String {
 }
 
 /// What the definition of the adapter `name` gives an integration, one of
-/// timber's where `own`. One with neither `release` nor `tells` is a
+/// timber's where `own`, which the integrations `by` name. One with neither `release` nor `tells` is a
 /// target's, which its target reads, and gives nothing here. Any other holds
 /// those two and, beside `release`, `runs` in the form of an installation's.
-fn definition_of(name: &str, definition: &Value, own: bool) -> Result<Definition, String> {
+fn definition_of(
+    name: &str,
+    definition: &Value,
+    own: bool,
+    by: &[&str],
+) -> Result<Definition, String> {
     let table = format!("[adapters.{name}]");
     let (release, tells) = (definition.get(keys::RELEASE), definition.get(keys::TELLS));
     let marked = match (release, tells) {
@@ -257,7 +288,9 @@ fn definition_of(name: &str, definition: &Value, own: bool) -> Result<Definition
         })
         .transpose()?;
     applied_by_of(&table, &runs)?;
-    let tells = tells.map(|tells| tell_of(name, tells, own)).transpose()?;
+    let tells = tells
+        .map(|tells| tell_of(name, tells, own, by))
+        .transpose()?;
     Ok(Definition {
         release,
         runs,
@@ -407,14 +440,17 @@ impl<'a> Integration<'a> {
                 only
             }
         };
-        let settings = self.tell_settings(self.definition(adapters)?)?;
-        let tells = self.definition(adapters)?.tells.as_ref();
+        let definition = self.definition(adapters)?;
+        let settings = self.tell_settings(definition)?;
+        let pass_env = self.passed(definition)?;
+        let tells = definition.tells.as_ref();
         Ok(Some(ToolTold {
             integration: IntegrationName::new(self.name),
             adapter: TargetProfile::new(self.adapter),
             credential: self.credential,
             definition: tells.and_then(|tell| tell.written.clone()),
             settings,
+            pass_env,
             installations,
         }))
     }
@@ -573,6 +609,7 @@ impl<'a> Integration<'a> {
                 return Err(self.untaken(key, definition));
             }
         }
+        self.passed(definition)?;
         self.tell_settings(definition).map(drop)
     }
 
@@ -606,6 +643,20 @@ impl<'a> Integration<'a> {
             .collect()
     }
 
+    /// The host's variables that the table names for the program that tells its tool;
+    /// none where no program of the repository's own does, or where the tool is told
+    /// of no deploy.
+    fn passed(&self, definition: &Definition) -> Result<Vec<String>, String> {
+        let names = self.keys.get(PASS_ENV);
+        let names = names.filter(|_| self.told_any() && definition.tells_by_a_program());
+        let Some(names) = names else {
+            return Ok(Vec::new());
+        };
+        let items = names.as_array();
+        let items = items.map(|items| items.iter().map(Value::as_str));
+        pass_env(items).map_err(|why| format!("{} {why}", self.table))
+    }
+
     /// The table of an integration that is off keeps its settings, whatever
     /// its adapter; a key close to one of the integration's own is that key
     /// misspelled where no release's table would take it.
@@ -631,10 +682,9 @@ impl<'a> Integration<'a> {
                 self.table
             );
         }
-        let tell = definition.tells.iter().flat_map(|tell| &tell.settings);
         let instead = keys::INTEGRATION
             .closest(key)
-            .or_else(|| keys::closest(key, tell.map(String::as_str)));
+            .or_else(|| keys::closest(key, definition.taken()));
         let instead = match instead {
             Some(instead) => format!("write {instead} in its place, or "),
             None => String::new(),
