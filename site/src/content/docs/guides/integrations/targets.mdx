@@ -367,7 +367,7 @@ and its settings, never a command line.
 ```toml
 [adapters.fly]
 credentials = "value"
-drop = ["FLY_*"]
+pass_env = ["FLY_REGION"]
 apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}", "--image-label", "{{version}}"]]
 
 [adapters.fly.settings]
@@ -387,7 +387,7 @@ at = "/timber/at"
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
-| `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
+| `pass_env` | variables of the host's that the runs see beside [the few that every run sees](#what-a-run-sees), each by its whole name |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
 | `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
@@ -468,7 +468,8 @@ credentials = { FLY_API_TOKEN = "FLY_PRODUCTION" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
-of its type, and, where the definition takes credentials, `credentials`:
+of its type, `pass_env`, the variables of the host's that [this installation's
+runs need](#what-a-run-sees), where they need any, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the credential's
 SecretSpec name in the installation's store. A boolean is `true` or
 `false`, an `output` setting one output's name, and an `outputs` setting
@@ -536,17 +537,56 @@ too, and the host needs `bun`. With no `bun.lock`, or with one that does
 not fit `package.json`, the apply is refused: run `bun install` in the folder that the answer names,
 commit the lockfile, and publish a version of that commit. An install
 that fails applies nothing, and the answer is bun's own last lines, with
-each secret that timber knows of hidden. The installer sees none of the
-installation's credentials.
+each secret that timber knows of hidden. The installer sees [what a run
+sees](#what-a-run-sees) but none of the installation's credentials: where the
+program's `.npmrc` names a registry's token, name its variable in `pass_env`.
 
 ### What a run sees
 
-Each run sees the host's variables less those `drop` names, less every
-`TIMBER_*` of the host's, and less each variable named as one of the
-installation's credentials; then `env`; then the credentials; then
+Of the host's variables, or the job's, each run sees the few in this table, those
+that somebody named for it, and no other. That holds for every adapter, timber's
+own among them, and for every version:
+
+| variable | why it is there |
+|---|---|
+| `PATH` | a run's programs are found on it |
+| `HOME` | programs keep their settings and files in it |
+| `TMPDIR` | where a program writes its passing files |
+| `LANG`, `LANGUAGE`, `LC_*` | how a program reads and prints text |
+| `LOCALE_ARCHIVE` | where a program that Nix built finds its locales |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | the certificates that OpenSSL and most programs trust |
+| `NIX_SSL_CERT_FILE` | those that Nix and its programs trust |
+| `NODE_EXTRA_CA_CERTS` | those that Node.js and bun trust beside their own |
+| `CURL_CA_BUNDLE` | those that curl trusts |
+| `REQUESTS_CA_BUNDLE` | those that a Python program trusts |
+| `GIT_SSL_CAINFO` | those that git trusts |
+| `AWS_CA_BUNDLE` | those that AWS's tools trust |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | the proxy that leads out of the network, in capitals or small letters |
+| `NO_PROXY` | the hosts that are reached without it, in capitals or small letters |
+
+Name any other that a run needs in `pass_env`, a list of whole names: in the
+definition, where every installation of the adapter needs it, or in one
+installation's table.
+
+```toml
+[adapters.fly]
+pass_env = ["FLY_REGION"]
+
+[installations.web.production.target.fly]
+app = "acme-web"
+pass_env = ["SITE_REGION"]
+```
+
+`timber check` warns of each variable that a command line of your definition
+mentions and that no run sees, with the line to add. It doesn't open a script that
+the command line names. Hand a secret as a [credential](#an-installations-table),
+which timber reads from its store, and not by `pass_env`.
+
+Then the run sees `env`; then the installation's credentials; then
 `TIMBER_CHANNEL`, the channel that the installation follows, and
 `TIMBER_CHANNEL_SLUG`, [the same without a slash](#the-channel-without-a-slash); then,
-for an apply, the verified version:
+for an apply, the verified version. No run sees a `TIMBER_*` of the host's, nor a
+variable that the installation names as a credential's name in its store.
 
 | variable | what |
 |---|---|
@@ -558,13 +598,12 @@ for an apply, the verified version:
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
 
 Where the version is a bolt's, the program that runs is the bolt's too, so its runs
-and the installer of its packages see less, whoever defines the adapter:
+and the installer of its packages see less:
 
-- nothing that proves who runs them: the identity token and the inputs of a GitHub
-  Actions job (`ACTIONS_*`, `INPUT_*`), its `GITHUB_TOKEN`, the credentials of an
-  AWS role or profile, `AZURE_*`, a key store's token and `SSH_AUTH_SOCK`.
-  `nix_cache` keeps `SSH_AUTH_SOCK` and `NIX_CONFIG`, by which Nix fetches a private
-  input of a flake;
+- of the names that timber's own definition gives, none that proves who runs them,
+  such as those of an AWS role or profile. `nix_cache` keeps `SSH_AUTH_SOCK` and
+  `NIX_CONFIG`, by which Nix fetches a private input of a flake. One that the
+  installation, or a definition of your own, names in `pass_env` is seen;
 - no variable of the name of a credential that the policy gives another
   installation, or a tool that is told of deploys. timber cannot ask an
   installation whose adapter this computer lacks, so it does not know those names.
@@ -572,11 +611,11 @@ and the installer of its packages see less, whoever defines the adapter:
 A deploy of a bolt that needs such a credential names it in the preview's
 `credentials`. The installer sees none of those. So where a bolt's packages come
 from a private registry, give the registry's token a variable of its own, such as
-`NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names and no `credentials` does.
+`NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names, the preview's `pass_env`
+names, and no `credentials` does.
 
 This bounds the variables of a run and no more: a program can still read what the
-user that runs it can. The default branch's own version sees every variable that
-its adapter does not drop, such as those of an AWS role.
+user that runs it can.
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
@@ -1327,10 +1366,15 @@ runs in both places, and only the asking differs:
 [adapters.pulumi]
 apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
 asking = { job = ["--yes"] }
+credentials = "value"
+pass_env = ["PULUMI_BACKEND_URL"]
 
 [adapters.pulumi.settings]
 stack = {}
 ```
+
+An installation of it hands Pulumi its token, and its cloud's key, in
+`credentials`, such as `{ PULUMI_ACCESS_TOKEN = "PULUMI" }`.
 
 ### The read
 
@@ -1413,6 +1457,7 @@ credential = "TRACKER"             # the key's name in the installation's place
 | `program` | the program, found on `PATH`, and its arguments, each given as written: `{{` is no placeholder there |
 | `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
 | `credential` | where the program takes a key: the variable that the key is handed in |
+| `pass_env` | variables of the host's that the program needs beside the few that every run sees |
 
 A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
@@ -1530,7 +1575,7 @@ adds a role refuses the copy, naming the role, until the copy names it
 too.
 
 Every run of a role is run as every run of a definition is, in the
-checkout or `folder`, through `drop`, `env` and the credentials. current,
+checkout or `folder`, through `pass_env`, `env` and the credentials. current,
 report and apply are the code's, once the table, the checkout's
 repository and the credentials are read, and, for an apply, the
 version's index, files and notes; desired answers the head the core
@@ -1590,8 +1635,13 @@ operation's runs alone.
 
 ### What the program sees
 
-No run reads the host's own Alchemy or Cloudflare settings: every
-variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
+The definition names in `pass_env` what Alchemy needs: AWS's own variables, so a
+stack deploys by a job's role, a profile or a key; those of Docker, for a
+stack that builds an image; and those of bun and of the terminal. Your program is your own
+source: name each other variable that it reads in the installation's `pass_env`.
+
+No run reads the host's own Alchemy or Cloudflare settings: no variable of
+the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is named,
 `ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
 host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
 the installation names are set after, then the version's `TIMBER_INDEX`,
@@ -1655,7 +1705,7 @@ it again (54).
 
 The installation's `nix_cache` table names one cache, by `attic` or by
 `cachix`, then `build` and `list`, and, with `cachix` alone,
-`credentials`. It names no other key:
+`credentials`. Beside these it takes `pass_env`, as every table does, and no other key:
 
 | key | what |
 |---|---|
@@ -1948,9 +1998,9 @@ in `CACHIX_AUTH_TOKEN` for the apply's run (64). Where the store cannot
 give it, the apply is unreadable naming the credential and the store,
 and nothing runs.
 
-The run takes nothing of the host's own `cachix`: the definition drops
-every `CACHIX_*` variable of the host's, its signing key among them,
-before it sets the token. The script takes the token into a variable of
+The run takes nothing of the host's own `cachix`: the definition names no
+`CACHIX_*` variable of the host's, so the run sees none, its signing key
+among them, but the token. The script takes the token into a variable of
 its own and unsets `CACHIX_AUTH_TOKEN` before any run of Nix, so no run
 of `nix` sees it, and hands it back to `cachix`'s one command alone, in
 no argument and no answer:
@@ -2007,12 +2057,13 @@ names, which the landing's checks and the version's claims named (42).
 Each machine's build task leaves a closure file naming its toplevel,
 one store path, as for the Nix binary cache, and the component declares
 it as an output packed by the file projection. The installation's
-`clan` table names two keys and no others:
+`clan` table names two keys, and may name a third:
 
 | key | what |
 |---|---|
 | `machine` | the machine as the fleet's inventory names it: letters, digits, `-` and `_`, beginning with a letter or a digit |
 | `closure` | the component's output whose artifact names the machine's closure, of exactly one root |
+| `pass_env` | optional: variables of the host's that clan needs beside those below |
 
 ```toml
 [installations.example-srv.srv]
@@ -2020,7 +2071,12 @@ channel = "stable"
 target.clan = { machine = "example-srv", closure = "example-srv" }
 ```
 
-Any other key is unreadable naming it and the two the table reads, and
+clan sees [the few that every run sees](#what-a-run-sees), and what it, Nix and
+SSH need: `SSH_AUTH_SOCK`, `NIX_CONFIG` and Nix's other settings, those of
+your terminal and folders (`USER`, `TERM`, `XDG_*`), those that open its secrets
+(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`.
+
+Any other key is unreadable naming it and those the table reads, and
 a `machine` of any other form is unreadable naming `machine`; nothing
 runs. There is no key for a host, a user or a key: clan holds the
 machine's address in the fleet's own inventory, and the host's ssh
@@ -2244,8 +2300,8 @@ task leaves them as one or more files the component declares as
 outputs, packed by the file projection as any file is. A file may hold
 one dashboard or several, separated by `---`.
 
-The installation's `dash0` table names four keys, all required, and no
-others:
+The installation's `dash0` table names four required keys, and may name a
+fifth:
 
 | key | what |
 |---|---|
@@ -2253,6 +2309,7 @@ others:
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
 | `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
+| `pass_env` | optional: variables of the host's that `dash0` needs beside [the few that every run sees](#what-a-run-sees) |
 
 ```toml
 [installations.dashboards.production]
@@ -2261,7 +2318,7 @@ target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "product
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
-every operation, naming the installation, the key and the four the table
+every operation, naming the installation, the key and those the table
 reads, never the key's value, and nothing runs. There is no key for a
 token, a path or a profile (45).
 
@@ -2279,7 +2336,7 @@ runs.
 Every run of the CLI takes each setting as a flag and nothing of the
 host's own `dash0`: it runs in a folder of its own under the system's
 temporary directory, removed when it ends, with an empty configuration
-folder, and with every `DASH0_*` variable removed from its environment:
+folder, and it sees no `DASH0_*` variable of the host's that `pass_env` does not name:
 
 ```text
 dash0 --agent-mode --no-skill-hint --config-dir <run>/config \
@@ -2546,7 +2603,6 @@ arguments, with no release of timber. Its settings and its credential:
 code = "github_release"
 credentials = "value"
 credential = "GH_TOKEN"
-drop = ["GH_*", "GITHUB_*"]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]
@@ -2557,7 +2613,7 @@ proof = { type = "boolean", default = false }
 # … and under [adapters.github_release.runs], each run of gh by its role
 ```
 
-The target reads four settings, and no others:
+The target reads four settings, and `pass_env`, as every table does:
 
 | key | what |
 |---|---|
@@ -2578,7 +2634,7 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a required key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the four the table reads, and
+naming the installation, the key and those the table reads, and
 nothing runs. A definition of a host's or a repository's own for `github_release` has to
 declare `proof` too, and its run `release` asks `gh` for `isDraft` and `isImmutable`. There is no key for a token, a path, a host or a
 repository (45).
@@ -2602,8 +2658,7 @@ place or the job cannot give the token, the apply is unreadable naming the
 credential and where it was looked for, and nothing runs. desired reads no credential.
 
 Every run of `gh` takes nothing of the host's own `gh`: it runs in the
-checkout, with every `GH_*` and `GITHUB_*` variable of the host's
-dropped, and is given
+checkout, sees no `GH_*` or `GITHUB_*` variable of the host's, and is given
 
 ```text
 GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
