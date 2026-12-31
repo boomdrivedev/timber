@@ -1148,6 +1148,11 @@ fn refused_for_studios_entry(
     pass.files = vec![named];
     world.fakes.landing.verdict(&world.head, pass);
     world.fakes.policy.signers(listed);
+    if listed.is_empty() {
+        // The policy lists no signer of results at all, the outputs' makers
+        // included, so the build is that of the first pass.
+        world.fakes.policy.makers(&[]);
+    }
     let seams = computer::seams(&world.fakes);
     let answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
     let refusal = refused(answer.components.into_iter().next().unwrap().1);

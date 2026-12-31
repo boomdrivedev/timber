@@ -5951,11 +5951,15 @@ fn bolt() -> Bolt {
 
 /// [`bolt`], where the bolt is `bolt/<name>` and its channel `alpha/<name>`.
 fn bolt_of(name: &str) -> Bolt {
+    bolt_over(applying(), name)
+}
+
+/// [`bolt_of`], `it` in place of [`applying`].
+fn bolt_over(mut it: Applying, name: &str) -> Bolt {
     let (own, version) = (
         format!("alpha/{name}"),
         BOLTS.replace(".x.", &format!(".{name}.")),
     );
-    let mut it = applying();
     let others = it.world.fakes.target(&TargetProfile::new("others"));
     let (world, bolt) = (&it.world, Branch::new(format!("bolt/{name}")));
     let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
@@ -5992,12 +5996,15 @@ fn bolt_of(name: &str) -> Bolt {
     policy.names_secrets_at(&head, store("others"));
 
     let host = SignerId::new(crate::world::HOST);
+    // The bolt's own run publishes, so its identity is the one at hand.
+    world.fakes.signer.hold(&host);
     world.fakes.signer.in_run(&host, Some(&bolt));
     let published = world.publish_one(&timber_core::Ask {
         branch: bolt.clone(),
         revision: head.clone(),
         ..world.ask_for("lib")
     });
+    world.fakes.signer.hold(&SignerId::new(GATE));
     let index = index_of(&published.unwrap(), &version);
     crate::world::tested_by(world, &index, GATE);
     crate::world::rebuilt_by(world, &index, REBUILD, true);
@@ -6396,9 +6403,8 @@ fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides(
 /// (the-policy-is-read-from-a-landed-revision).
 #[test]
 fn a_bolts_preview_takes_its_output_names_from_the_bolts_judging_revision() {
-    let bolt = bolt();
+    let bolt = bolt_over(naming_outputs(), "x");
     let world = &bolt.it.world;
-    bolt.it.target.names_outputs("files", true);
     let judging = Revision::new(JUDGING);
     let landing = &world.fakes.landing;
     landing.land_judged(&bolt.ask.branch, &bolt.head, &judging);

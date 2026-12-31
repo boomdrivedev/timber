@@ -101,7 +101,7 @@ pub struct Waiting {
     #[serde(skip)]
     pub component: ComponentName,
     /// Whether the merge that the publish was started for, its whole push,
-    /// changed the component.
+    /// changed the component, as the first whose policy declares it does.
     pub by_this_merge: bool,
     /// Whether the component has no version yet, so its first one waits.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

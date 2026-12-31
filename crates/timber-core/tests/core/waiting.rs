@@ -349,8 +349,9 @@ fn a_component_declared_after_its_files_takes_its_first_version_and_no_second() 
 }
 
 /// Its file is not built: no version, and the answer says that the first one
-/// waits. That is the fault of the first merge whose policy declares it where a
-/// check should have built the file, and of no merge after it.
+/// waits. The first merge whose policy declares it is the one that changed it,
+/// whatever builds the file: the missing file is its fault where a check should
+/// have built it, and the fault of no merge after it.
 #[test]
 fn a_component_declared_after_its_files_waits_for_a_file_that_is_not_built() {
     for (runs, is_fault) in [(Runs::Before, true), (Runs::Never, false)] {
@@ -361,7 +362,7 @@ fn a_component_declared_after_its_files_waits_for_a_file_that_is_not_built() {
         let first = of(&started_at(&world, &page), "late");
         assert_eq!(first["error"]["kind"] == "refused", is_fault, "{first}");
         assert_eq!(first["answer"] == "ok", !is_fault, "{first}");
-        assert_eq!(first["waiting"]["by_this_merge"], is_fault, "{first}");
+        assert_eq!(first["waiting"]["by_this_merge"], true, "{first}");
         assert_eq!(first["waiting"]["first"], true, "{first}");
 
         let next = unbuilt(&world, "docs: a page more", &["docs"]);

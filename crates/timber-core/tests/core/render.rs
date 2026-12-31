@@ -1865,10 +1865,14 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         vec![promotion()],
         Some(&[pin("pkg", "1.1.0"), pin("left-pad", "1.3.0")]),
     );
-    checkout
-        .fakes
-        .landing
-        .verdict(&Revision::new(LANDED), passing("b7e1"));
+    // The pass names the file that its run made, by a signer that the policy
+    // lists for its check, so the sync asks the store for that file.
+    let file = Digest::of(b"the file of b7e1");
+    let mut pass = passing("b7e1");
+    pass.files = vec![file.clone()];
+    let (landing, policy) = (&checkout.fakes.landing, &checkout.fakes.policy);
+    landing.verdict(&Revision::new(LANDED), pass);
+    policy.signers(&[crate::world::verdicts_by(LANDING, vec![Check::new("test")])]);
     let since = checkout.fakes.store.calls().len();
     let synced = sync_checkout(
         &checkout.fakes.seams(),
@@ -1895,7 +1899,10 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         Err(SeamError::Absent(_))
     ));
 
-    let [asked] = <[_; 1]>::try_from(checkout.fakes.policy.calls()).unwrap();
+    // Who signs results, for the cache, and then the layouts' policy.
+    let [signers, asked] = <[_; 2]>::try_from(checkout.fakes.policy.calls()).unwrap();
+    assert_eq!(signers.op, timber_fakes::PolicyOp::Signers);
+    assert_eq!(signers.given["revision"], LANDED);
     assert_eq!(asked.given["revision"], LANDED);
     assert_eq!(asked.given["audience"], "layout");
     let resolved: Vec<String> = checkout
@@ -1907,16 +1914,21 @@ fn a_checkout_is_synced_its_cache_and_then_each_layout_under_the_policy_at_the_l
         .filter(|c| c.op == StoreOp::Resolve)
         .map(|c| c.given["name"].as_str().unwrap().to_string())
         .collect();
+    let build = BuildId::new("b7e1");
+    let entry = [
+        timber_core::cache_name_at(&build, &file),
+        timber_core::cache_name(&build),
+    ];
     assert_eq!(
-        resolved[0],
-        format!("{CACHE}b7e1"),
+        resolved[..2],
+        entry.map(|name| name.to_string()),
         "the cache was not filled first"
     );
     // left-pad, which the owner's names do not hold, is then read
     // through its upstream name, and with no upstream bound, absent
     // (timber-reads-public-packages-through-a-pull-through-cache).
     assert_eq!(
-        resolved[1..],
+        resolved[2..],
         [
             "artifact/eco/pkg@1.1.0",
             "artifact/eco/left-pad@1.3.0",

@@ -58,7 +58,7 @@ use timber_core::{
     answer_json, layout_policy_body, publish, Declares, FromResult, MadeBy, Provenance, Publish,
     Published, CACHE, NOTES,
 };
-use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, Times, PROFILE};
+use timber_fakes::{FakeBuild, FakeStore, Fault, PolicyOp, Recording, SignerOp, Times, PROFILE};
 use timber_seams::{
     AgentRules, AppliedBy, Check, ComponentName, Declarations, DeclaredInstallation,
     DeclaredPolicy, InstallationName, PolicyChannel, PolicyClaim, PolicyInstallation,
@@ -717,6 +717,13 @@ fn a_landed_revision_published(world: &FakeWorld) {
     assert_eq!(notes.claims.len(), 1);
     assert_eq!(notes.claims[0].envelope, held[0].digest());
     for call in world.fakes.signer.calls() {
+        // A publish reads the signers that the policy lists and verifies the
+        // results that it takes, which sign nothing; anything else that it
+        // asks of the signer is a claim's signing.
+        if matches!(call.op, SignerOp::Reads | SignerOp::Verify) {
+            continue;
+        }
+        assert_eq!(call.op, SignerOp::Sign, "{call:?}");
         let kind = &call.given["claim"]["kind"];
         assert!(
             kind == "provenance" || kind == "layout_policy" || kind == "link",
@@ -882,7 +889,14 @@ fn a_revision_not_landed(world: &FakeWorld) {
         .into_iter()
         .map(|c| c.op)
         .collect();
-    assert_eq!(landing, [timber_fakes::LandingOp::Landed]);
+    // Whether the branch makes versions at all is asked before the revision.
+    assert_eq!(
+        landing,
+        [
+            timber_fakes::LandingOp::DefaultBranch,
+            timber_fakes::LandingOp::Landed
+        ]
+    );
     let fakes = &world.fakes;
     assert_eq!(
         world.asked(),
@@ -1291,6 +1305,7 @@ fn attestations_beside_their_digest(world: &FakeWorld) {
         .signer
         .calls()
         .into_iter()
+        .filter(|c| c.op == SignerOp::Sign)
         .filter_map(|c| c.answer.ok())
         .map(|e| e.as_str().expect("a text").parse().expect("an envelope"))
         .collect();
@@ -1635,7 +1650,8 @@ pub(crate) struct Carried {
 /// The world published under `acme/app`, `start` as `0.1.0` and `head`
 /// as `0.2.0`, each index carrying the gate's test and the rebuild
 /// signer's matching rebuild, and `stable` promoted to `0.1.0`; then moved
-/// to `acme/site`, and a revision grown since landed with no verdicts and
+/// to `acme/site`, and a revision grown since landed with no verdicts under a
+/// policy that lists no signer of results, so its publish builds it, and
 /// published, which carries the history
 /// (the-version-is-derived-and-claimed-before-anything-is-packed,
 /// every-record-is-readable-with-no-timber-process-running,
@@ -1665,6 +1681,7 @@ pub(crate) fn carried(world: &FakeWorld) -> Carried {
     let moved = world.move_to(&app(), &site());
     let grown = world.grow();
     world.land(&grown, &[]);
+    world.fakes.policy.makers(&[]);
     world.outputs(
         &grown,
         &[("site", Outcome::Pass), ("server", Outcome::Pass)],
