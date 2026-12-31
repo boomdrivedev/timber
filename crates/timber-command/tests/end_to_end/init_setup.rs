@@ -152,7 +152,14 @@ impl Host {
         let address = "https://github.com/Acme/shop.git";
         git(&repo, &["remote", "add", "origin", address]);
         git(&repo, &["config", "branch.main.remote", "origin"]);
-        program(&root.path().join("bin"), "gh", GH);
+        let bin = root.path().join("bin");
+        program(&bin, "gh", GH);
+        // Ahead of this computer's own, which no test runs.
+        program(
+            &bin,
+            "op",
+            "#!/bin/sh\necho 'no test has this op' >&2\nexit 1\n",
+        );
         for folder in ["gh/places", "gh/variables", "keys"] {
             fs::create_dir_all(root.path().join(folder)).unwrap();
         }
@@ -309,7 +316,7 @@ fn init_setup_makes_keeps_and_removes_an_installations_place() {
     assert_eq!(code, 1, "{printed}{said}");
     for line in [
         "repository/live runs in github-actions: its place holds 0 of 1 key, it needs no sign-in, and its address is in the GitHub environment repository-live", // boom: allow environment
-        "CACHIX_KEY for repository/live is missing",
+        "CACHIX_KEY for repository/live is missing: the target nix_cache needs it",
         "the repository's TIMBER_DRIVE is set to d1",
     ] {
         assert!(printed.lines().any(|l| l == line), "{line} is not in\n{printed}");
