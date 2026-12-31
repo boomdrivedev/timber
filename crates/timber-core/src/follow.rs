@@ -114,12 +114,14 @@ pub fn following(
     component: &ComponentName,
     version: &Version,
 ) -> SeamResult<Vec<DeclaredChannel>> {
+    // First, so that a branch whose name gives it no channel is refused
+    // whatever the version is.
+    let governed = Governed::of(seams, landed.branch())?;
     let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch())?;
     let parsed = semver::Version::parse(version.as_str());
     if parsed.is_ok_and(|version| VersionsOf::version(&version) != of) {
         return Ok(Vec::new());
     }
-    let governed = Governed::of(seams, landed.branch())?;
     let takes_it = !is_prerelease(version) || !governed.is_the_default();
     let channels = policy_channels_at(seams.policy.as_ref(), landed)?;
     let mut left: Vec<DeclaredChannel> = governed
