@@ -1737,6 +1737,32 @@ the installation names are set after, then the version's `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and
 `TIMBER_PROOF`, the file with [the version's proof](#the-versions-proof).
 
+### Who can use a stage's key
+
+The program is the deploy: timber hands it the installation's key, and it is code of
+your repository, as are the packages that it loads. So merged code can use the
+installation's key while it deploys, for whatever that key opens and not for its own
+stage alone. timber decides which version runs, with which files and which
+variables, and doesn't see what the program does with the key.
+
+Two things limit it: what the key opens, and who may merge. So give each installation
+an account or a key of its own, which opens that installation's stage and
+nothing else:
+
+```toml
+[installations.control-plane.staging.target.alchemy]
+stage = "staging"
+credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
+
+[installations.control-plane.production.target.alchemy]
+stage = "production"
+credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }
+```
+
+Where a provider's token can't be held to one stage, only an account for each
+installation keeps them apart. A preview deploys what merges into a bolt, so its key
+is never the live one's; see [keys of the previews alone](#keys-of-the-previews-alone).
+
 ### What the stage runs
 
 Alchemy keeps a stack's output in its state once a deploy succeeds.
