@@ -5946,9 +5946,18 @@ fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
 /// policy gives `preview` the target, the place and the store of another, and
 /// has `cache` follow `alpha/x`.
 fn bolt() -> Bolt {
+    bolt_of("x")
+}
+
+/// [`bolt`], where the bolt is `bolt/<name>` and its channel `alpha/<name>`.
+fn bolt_of(name: &str) -> Bolt {
+    let (own, version) = (
+        format!("alpha/{name}"),
+        BOLTS.replace(".x.", &format!(".{name}.")),
+    );
     let mut it = applying();
     let others = it.world.fakes.target(&TargetProfile::new("others"));
-    let (world, bolt) = (&it.world, Branch::new("bolt/x"));
+    let (world, bolt) = (&it.world, Branch::new(format!("bolt/{name}")));
     let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
     policy.pattern(ChannelPattern {
         component: Some(ComponentName::new("lib")),
@@ -5978,8 +5987,8 @@ fn bolt() -> Bolt {
         };
         world.fakes.build.made(&head, &OutputName::new(o), report);
     }
-    policy.declares_at(&head, preview_on("alpha/x", "others", "where cache is"));
-    policy.declares_at(&head, cache_on(of("lib", "alpha/x"), Some("fake")));
+    policy.declares_at(&head, preview_on(&own, "others", "where cache is"));
+    policy.declares_at(&head, cache_on(of("lib", &own), Some("fake")));
     policy.names_secrets_at(&head, store("others"));
 
     let host = SignerId::new(crate::world::HOST);
@@ -5989,16 +5998,16 @@ fn bolt() -> Bolt {
         revision: head.clone(),
         ..world.ask_for("lib")
     });
-    let index = index_of(&published.unwrap(), BOLTS);
+    let index = index_of(&published.unwrap(), &version);
     crate::world::tested_by(world, &index, GATE);
     crate::world::rebuilt_by(world, &index, REBUILD, true);
-    let own = of("lib", "alpha/x");
+    let own = of("lib", &own);
     policy.require(Audience::Channel(own.clone()), stable_policy(REBUILD));
     let promoted = world.chuck_moves(&PromoteAsk {
         branch: bolt.clone(),
         component: Some(ComponentName::new("lib")),
         channel: own.name,
-        to: To::Version(Version::new(BOLTS)),
+        to: To::Version(Version::new(version)),
         from: None,
         at: AT,
     });
@@ -6181,6 +6190,35 @@ fn a_bolts_preview_at_a_place_that_every_channel_shares_is_not_applied() {
     );
     assert_eq!(ops(&bolt.it.target), [], "the target was asked");
     assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+}
+
+/// Two names whose channels end in one hash of 32 bits, found by trying some tens
+/// of thousands: whoever may make a branch can find such a pair.
+const OF_ONE_SLUG: [&str; 2] = ["reaDS-ITs-StoRe-Of-Every", "REAds-itS-StOrE-OF-Every"];
+
+/// Another open bolt's channel has the slug of this one's, so the preview is
+/// refused naming both, before a key is read or the target asked what it runs. It
+/// goes out once the other is deleted.
+#[test]
+fn two_open_bolts_of_one_slug_are_refused_naming_both() {
+    let [own, others] = OF_ONE_SLUG;
+    let slugs = OF_ONE_SLUG.map(|name| ChannelName::new(format!("alpha/{name}")).slug());
+    assert_eq!(slugs[0], slugs[1]);
+    let bolt = bolt_of(own);
+    let (world, other) = (&bolt.it.world, Branch::new(format!("bolt/{others}")));
+    world.fakes.landing.land(&other, &bolt.head);
+    let Err(SeamError::Refused(not)) = bolt.applied(preview()) else {
+        panic!("one bolt's preview goes out over the other's")
+    };
+    let said = not.said.unwrap();
+    for named in [own, others, slugs[0].as_str(), "rename one of the two"] {
+        assert!(said.contains(named), "{named} is not in {said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+
+    world.fakes.landing.delete(&other);
+    assert!(bolt.applied(preview()).unwrap().applied);
 }
 
 /// `main`'s policy writes the bolt's channel by hand and has `preview` follow it,

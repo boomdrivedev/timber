@@ -2638,6 +2638,11 @@ cannot judge. It SHALL read its settings alone and run nothing.
 - **WHEN** timber's `alchemy` is asked for `alpha/x` with `stage = "preview-{{channel_slug}}"`, and with `stage = "preview-{{channel}}"`
 - **THEN** it says the stage `preview-alpha-x` and the setting `stage`, and then that Alchemy takes no `/` in a stage
 
+#### Scenario: Two stacks of one program
+
+- **WHEN** `alchemy` is asked with one `stage`, `folder` and `program` and two values of `stack`
+- **THEN** the two places are one, since the deploy never reads `stack`
+
 #### Scenario: Two channels that never meet
 
 - **WHEN** timber's `nix_cache` is asked, whose cache holds each path by its hash

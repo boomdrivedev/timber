@@ -173,6 +173,7 @@ impl FakeTarget {
     pub fn puts_every_channel_at(&self, place: impl Into<String>, setting: Option<&str>) {
         self.state().place = Some(TargetPlace {
             place: place.into(),
+            also: None,
             setting: setting.map(str::to_string),
             holds_the_channel: setting.is_some(),
             not_taken: None,
@@ -488,6 +489,7 @@ impl Target for FakeTarget {
             place: written
                 .replace("{{channel}}", channel.as_str())
                 .replace(&format!("{{{{{CHANNEL_SLUG}}}}}"), &channel.slug()),
+            also: None,
             setting: Some(key.clone()),
             holds_the_channel: true,
             not_taken: None,

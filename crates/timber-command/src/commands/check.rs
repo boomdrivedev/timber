@@ -1101,11 +1101,21 @@ jobs:
         let site = "cloudflare_workers = { folder = \"site\" }";
         let same_site = "cloudflare_workers = { folder = \"./site/\" }";
         let stage = |name: &str| format!("alchemy = {{ stage = \"{name}\" }}");
+        let of_stack = |stage: &str, stack: &str, folder: &str| {
+            format!(
+                "alchemy = {{ stage = \"{stage}\", stack = \"{stack}\", folder = \"{folder}\" }}"
+            )
+        };
         for (live, follows, previews) in [
             (site.to_string(), "alpha/x", same_site.to_string()),
             (stage("next"), "alpha/x", stage("next")),
             (stage("alpha-x"), "alpha/x", stage("{{channel_slug}}")),
             (stage("alpha-x"), "alpha/*", stage("{{channel_slug}}")),
+            // The deploy never reads `stack`, so another one is no other place.
+            (stage("next"), "alpha/x", of_stack("next", "other", ".")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "./")),
+            // Two programs can name one stack.
+            (stage("next"), "alpha/x", of_stack("next", "web", "infra")),
         ] {
             let (code, printed) = beside_live(&live, follows, &previews);
             assert_eq!(code, render::REFUSED, "{live} and {previews}: {printed}");
@@ -1122,6 +1132,7 @@ jobs:
         for (live, follows, previews) in [
             (site.to_string(), "alpha/x", other.to_string()),
             (stage("live"), "alpha/*", stage("p-{{channel_slug}}")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "infra")),
             // `beta` is no preview, so what it shares is its author's to say.
             (site.to_string(), "beta", site.to_string()),
         ] {

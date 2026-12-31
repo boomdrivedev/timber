@@ -32,6 +32,7 @@ pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
     };
     Some(TargetPlace {
         place: place.into(),
+        also: None,
         setting: None,
         holds_the_channel: false,
         not_taken: None,

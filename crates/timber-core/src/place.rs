@@ -6,9 +6,9 @@
 //! timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
 use timber_seams::{
-    AppliedBy, ChannelId, ChannelName, ChannelPattern, CiWords, DeclaredInstallation, Installation,
-    InstallationName, Place, Seam, SeamError, SeamResult, Seams, Secrets, Source, Target,
-    TargetPlace, Why, CHANNEL_SLUG, INSTALLATION_IN_STORE,
+    AppliedBy, Branch, ChannelId, ChannelName, ChannelPattern, CiWords, DeclaredInstallation,
+    Installation, InstallationName, Place, Seam, SeamError, SeamResult, Seams, Secrets, Source,
+    Target, TargetPlace, Why, CHANNEL_SLUG, INSTALLATION_IN_STORE,
 };
 
 use crate::{ReadInstallation, BOUND};
@@ -207,10 +207,8 @@ pub(crate) fn apart(
         let mut names = ["x", "y"].into_iter().map(any);
         let next = names.find(|channel| *channel != own_or_any);
         let there = next.map(|channel| preview.at(&channel)).transpose()?;
-        if there
-            .flatten()
-            .is_some_and(|there| there.place == here.place)
-        {
+        let there = there.flatten();
+        if let Some(met) = there.as_ref().and_then(|there| here.met_by(there)) {
             let mend = match holds {
                 Some(setting) => format!("write {slug} in its {setting}"),
                 None => format!(
@@ -221,7 +219,7 @@ pub(crate) fn apart(
             return Err(refused(format!(
                 "{of} follows {}, and {adapter} puts every channel at one place, {}, where one \
                  bolt's version would overwrite what runs: {mend}",
-                follows.name, here.place
+                follows.name, met
             )));
         }
     }
@@ -238,9 +236,9 @@ pub(crate) fn apart(
             else {
                 continue;
             };
-            if here.place != there.place {
+            let Some(met) = here.met_by(&there) else {
                 continue;
-            }
+            };
             let mend = match &here.setting {
                 Some(setting) if here.holds_the_channel => format!(
                     "give {of} a {setting} that no other installation has, with \
@@ -253,9 +251,36 @@ pub(crate) fn apart(
                 "{of} follows {}, and {adapter} puts it at {}, where {} is, which follows {}: a \
                  preview never goes out over another installation, so {mend}",
                 follows.name,
-                here.place,
+                met,
                 other.named(),
                 its.name
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Refused where another of `branches`, the ones that stand, has by `pattern` a
+/// channel with the slug of `own`, the one of the branch that a preview is of:
+/// a slug that lost something ends in a hash of 32 bits, so whoever names
+/// branches can make two that meet, and each would go out over the other at a
+/// place that the slug names.
+pub(crate) fn of_one_slug<'a>(
+    pattern: &ChannelPattern,
+    own: &ChannelId,
+    branches: impl IntoIterator<Item = &'a Branch>,
+) -> SeamResult<()> {
+    let slug = own.name.slug();
+    for branch in branches {
+        // One whose name gives no channel has no preview.
+        let Ok(Some(other)) = pattern.own_of(branch) else {
+            continue;
+        };
+        if other != *own && other.name.slug() == slug {
+            return Err(refused(format!(
+                "{} and {}, the channel of {branch}, have one {CHANNEL_SLUG}, {slug}, so one \
+                 preview would go out over the other: rename one of the two branches",
+                own.name, other.name
             )));
         }
     }

@@ -15,7 +15,7 @@
 
 use timber_seams::{Installation, TargetPlace};
 
-use super::table::Table;
+use super::table::{parts, Table};
 
 /// The adapter's name.
 pub const NAME: &str = "alchemy";
@@ -24,14 +24,19 @@ pub const NAME: &str = "alchemy";
 pub const DEFINITION: &str = include_str!("alchemy.toml");
 
 /// The stage of the stack, by which a deploy finds what it replaces. Alchemy
-/// takes no `/` in one, which the channel of each branch holds.
+/// takes no `/` in one, which the channel of each branch holds. The deploy is of
+/// the program alone, which names its stack itself, so two tables of one program
+/// and stage meet though `stack`, by which the stage is read, says two.
 pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
     let stage = table.string("stage");
     let not_taken = stage
         .contains('/')
         .then(|| format!("its stage fills to {stage}, and Alchemy takes no / in a stage"));
+    let program = format!("{}/{}", table.string("folder"), table.string("program"));
+    let program = parts(&program).join("/");
     Some(TargetPlace {
         place: format!("the stage {stage} of the stack {}", table.string("stack")),
+        also: Some(format!("the stage {stage} of the program {program}")),
         setting: Some("stage".into()),
         holds_the_channel: true,
         not_taken,

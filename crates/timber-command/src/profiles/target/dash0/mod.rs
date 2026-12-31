@@ -402,6 +402,7 @@ impl Target for Dash0 {
                 table.dataset,
                 table.api.trim_end_matches('/')
             ),
+            also: None,
             setting: Some("dataset".into()),
             holds_the_channel: false,
             not_taken: None,

@@ -298,6 +298,7 @@ impl Target for JiraVersion {
         let table = Table::read(installation, &self.source)?;
         Ok(Some(TargetPlace {
             place: format!("the project {} of {}", table.project, table.site),
+            also: None,
             setting: Some("project".into()),
             holds_the_channel: false,
             not_taken: None,

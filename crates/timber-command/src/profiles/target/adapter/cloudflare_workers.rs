@@ -26,7 +26,7 @@
 
 use timber_seams::{Installation, TargetPlace};
 
-use super::table::{names_the_channel, Table};
+use super::table::{names_the_channel, parts, Table};
 
 /// The adapter's name.
 pub const NAME: &str = "cloudflare_workers";
@@ -41,16 +41,13 @@ pub const DEFINITION: &str = include_str!("cloudflare_workers.toml");
 pub fn place(installation: &Installation, table: &Table) -> Option<TargetPlace> {
     let written = names_the_channel(installation, "folder");
     let folder = written.unwrap_or_else(|| table.string("folder"));
-    let parts: Vec<&str> = folder
-        .split('/')
-        .filter(|part| !matches!(*part, "" | "."))
-        .collect();
-    let folder = match parts.as_slice() {
+    let folder = match parts(folder).as_slice() {
         [] => "the checkout".to_string(),
         parts => parts.join("/"),
     };
     Some(TargetPlace {
         place: format!("the Worker that the Wrangler configuration in {folder} names"),
+        also: None,
         setting: None,
         holds_the_channel: false,
         not_taken: None,

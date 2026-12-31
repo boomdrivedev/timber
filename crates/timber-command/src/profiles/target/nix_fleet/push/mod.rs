@@ -349,6 +349,7 @@ impl Target for ClanPush {
         let table = Table::read(installation, &self.source)?;
         Ok(Some(TargetPlace {
             place: format!("the machine {}", table.machine),
+            also: None,
             setting: Some("machine".into()),
             holds_the_channel: false,
             not_taken: None,

@@ -196,6 +196,10 @@ pub struct TargetPlace {
     /// The place as the settings fill to it, as a refusal names it, such as `the
     /// stage preview of the stack web`; the same words for the same place.
     pub place: String,
+    /// The same place by what else its settings fill to, where two tables can
+    /// name one place by other words, as two of one program and stage that
+    /// give the stack two names; none where `place` alone says it.
+    pub also: Option<String>,
     /// The setting that says the place; none where the target has no such
     /// setting, or where another value of it can still say the same place.
     pub setting: Option<String>,
@@ -205,6 +209,19 @@ pub struct TargetPlace {
     /// Why the target's system takes no such place, in words that follow `and`;
     /// none where it takes it.
     pub not_taken: Option<String>,
+}
+
+impl TargetPlace {
+    /// The words of the one place that this and `other` are at; none where they
+    /// are apart.
+    pub fn met_by(&self, other: &TargetPlace) -> Option<&str> {
+        let also = self.also.as_deref();
+        let one = also.filter(|also| other.also.as_deref() == Some(also));
+        match self.place == other.place {
+            true => Some(&self.place),
+            false => one,
+        }
+    }
 }
 
 /// A target reads no setting but its own: a key of the installation's

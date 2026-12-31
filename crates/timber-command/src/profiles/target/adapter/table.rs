@@ -35,6 +35,13 @@ pub struct Table {
     pub credentials: BTreeMap<String, CredentialName>,
 }
 
+/// The parts of `path`, a path in the checkout, however it is written.
+pub(super) fn parts(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect()
+}
+
 /// An installation as an answer names it: by its name and its component.
 pub struct Named<'a>(pub &'a Installation);
 

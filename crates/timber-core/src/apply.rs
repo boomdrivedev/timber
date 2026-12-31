@@ -459,6 +459,10 @@ fn apart(
         let Some(mains) = declared.iter().find(is_asked) else {
             return Ok(());
         };
+        if let Some(pattern) = patterns.iter().find(|p| p.followed() == mains.channel) {
+            let landings = seams.landing.newest()?.landings;
+            place::of_one_slug(pattern, own, landings.iter().map(|l| &l.branch))?;
+        }
         let preview = Placed {
             declared: mains,
             ..asked
