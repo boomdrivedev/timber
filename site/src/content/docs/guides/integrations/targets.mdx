@@ -390,6 +390,7 @@ at = "/timber/at"
 | `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `state` | beside `at_revision = true`, the folder, inside the one the runs run in, where the program keeps its state where it keeps that on a disk; see [state in a folder](#state-in-a-folder) |
 | `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
 | `at_revision` | `true` where the apply runs in a worktree at the version's revision |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer; and `move`, where it is given, a pointer to [the move that the deploy tool last took](#the-move-that-a-tool-remembers) |
@@ -526,8 +527,10 @@ revision with no change to a tracked file, the first read runs in the checkout.
 
 Your checkout stays as it is: a change that you have not committed neither
 stops the deploy nor goes into it. The worktree holds what git tracks alone,
-so what a program keeps in a file that git ignores, such as a `.env` or its
-own state, is not there, and what it writes there is gone after the deploy.
+so what a program keeps in a file that git ignores, such as a `.env`, is not
+there, and what it writes there is gone after the deploy. It holds all of that,
+also where your checkout is a sparse one. timber fetches no submodule, so a
+version whose commit holds one is refused.
 Where your clone lacks the version's commit, the apply says which
 `git fetch` gets it.
 
@@ -542,6 +545,23 @@ own commit gives the program:
 
 A setting that names an output is read at [the revision that judged the
 version](#the-revision-each-setting-is-read-at).
+
+### State in a folder
+
+A deploy tool can keep the state of what it deployed in a folder beside the
+program. A deploy in a worktree would not find that state, would make everything
+a second time, and would lose what it wrote. So a definition names that folder in
+`state`, such as `".alchemy/state/{{stack}}/{{stage}}"`, and timber looks there:
+
+- Before the deploy, state of the same installation in the version's commit, in
+  your checkout or in a worktree that an earlier deploy left stops the apply. The
+  answer names the folder. State of another stage stops nothing.
+- After it, a worktree that holds state is never removed, also where the deploy
+  failed or timber was killed. The answer names its path.
+
+Keep the state in a store that the program reaches from anywhere, move what is in
+the folder there, and publish a version of that commit. A definition of your own
+without `state` has no such check.
 
 ### A program's packages
 
@@ -1600,14 +1620,15 @@ runs anything (42).
 The program is the repository's own source, so the definition names
 `at_revision = true`: the apply runs in [a worktree at the version's
 revision](#where-a-run-runs). That worktree goes away after the deploy, so
-keep the stack's state in a store that Alchemy reaches from anywhere, and not
-in a folder of the checkout.
+keep the stack's state in a store that Alchemy reaches from anywhere. A stage
+whose state is in Alchemy's `localState`, `.alchemy/state/<stack>/<stage>` beside
+the program, is refused; see [state in a folder](#state-in-a-folder).
 
 The program's own packages are installed from its `bun.lock` first; see
-[a program's packages](#a-programs-packages). `alchemy` is found on
-`PATH`, as `gh` and `clan` are: `timber apply`
-runs in the repository's shell, which pins the Alchemy the program is
-tested with. Each credential is read from the installation's store and
+[a program's packages](#a-programs-packages). `alchemy` is one of them: timber
+runs the one that the lockfile fixes, with `bun x`, and never the shell's, so a
+version deploys with the Alchemy it was tested with, whatever merged since. A
+program without `alchemy` in its packages is refused, saying to add it. Each credential is read from the installation's store and
 handed by value, in the variable the installation names, to that
 operation's runs alone.
 
