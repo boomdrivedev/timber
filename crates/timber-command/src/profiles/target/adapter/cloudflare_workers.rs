@@ -621,6 +621,7 @@ mod tests {
         target
             .apply(&live(site_table()), &version, &given())
             .unwrap();
+        target.ended();
         let applied = bun.calls().len();
         let index: Digest = version.index().clone();
         assert_eq!(

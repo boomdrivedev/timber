@@ -421,16 +421,15 @@ definition's runs SHALL be made in the checkout.
 
 ### Requirement: The worktree of an apply goes away with it
 
-The worktree SHALL be removed once the apply fails, or once the report after it
-is read, which SHALL be read there. What `current` reads before SHALL be read in
-the checkout. A worktree that a killed apply left SHALL be removed by the next
-that makes one, as `installation-apply` says of a preview's, and both SHALL be
-made in one way and under one folder.
+The worktree SHALL be removed once the apply ends, whether it put the version
+live, failed, found it running or was declined. A worktree that a killed apply
+left SHALL be removed by the next that makes one, as `installation-apply` says of
+a preview's, and both SHALL be made in one way and under one folder.
 
-#### Scenario: A report
+#### Scenario: A version that runs already
 
-- **WHEN** a version goes out in a worktree at `r2`, and its report is read
-- **THEN** the read runs in that worktree, which is gone after it
+- **WHEN** the read before the deploy, made in a worktree, answers the version's index
+- **THEN** nothing is deployed, the report is read in that worktree, and it is gone after
 
 #### Scenario: A deploy that fails
 
@@ -441,6 +440,25 @@ made in one way and under one folder.
 
 - **WHEN** timber is killed while the deploy runs, and the same apply runs again
 - **THEN** the version goes out, and `git worktree list` names the person's checkout alone
+
+### Requirement: An apply's reads are made at the version's revision
+
+Where a definition names `at_revision = true`, the read before the deploy SHALL
+be made in the checkout where its head is the version's revision and no tracked
+file holds a change, and in the apply's worktree everywhere else. The report
+SHALL be read in the worktree where the apply made one, and in the checkout
+otherwise. No read SHALL be made before the version is judged, and none SHALL name
+a placeholder of the version.
+
+#### Scenario: A Worker that a later merge renamed
+
+- **WHEN** the version's commit names the Worker `shop`, the checkout's head names `store`, and `store` answers that it runs the version
+- **THEN** `shop` is asked, deployed and reported, and `store` is neither asked nor changed
+
+#### Scenario: A checkout as the version landed
+
+- **WHEN** the checkout's head is the version's revision, no tracked file holds a change, and the read answers the version's index
+- **THEN** the read and the report run in the checkout, and no worktree is made
 
 ### Requirement: A commit that the clone lacks is unreadable
 

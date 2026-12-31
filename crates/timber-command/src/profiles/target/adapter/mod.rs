@@ -19,9 +19,9 @@
 //! pointers the definition names; a definition with no read holds no
 //! marker of what it applied. Its apply runs the definition's runs in
 //! order, in the checkout, or in a worktree at the version's revision where
-//! the definition says so, which the report after it is read in and which then
-//! goes away ([`Worktree`]), with the version's files in a folder of its own and its proof
-//! in another ([`proof`]), and the first run that fails is the answer in its own words
+//! the definition says so, which the reads before and after are made in too and
+//! which goes away with the apply ([`Worktree`]), with the version's files in a
+//! folder of its own and its proof in another ([`proof`]), and the first run that fails is the answer in its own words
 //! (absent-refused-and-unreadable-are-three-answers).
 //!
 //! [`Made`] is the binding's maker of targets from the repository's
@@ -54,8 +54,8 @@ use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
-    InstallationName, OutputSetting, RepositoryName, Running, Seam, SeamError, SeamResult, Source,
-    Store, Target, TargetPlace, TargetProfile, Verified, Why,
+    InstallationName, OutputSetting, RepositoryName, Revision, Running, Seam, SeamError,
+    SeamResult, Source, Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -178,8 +178,8 @@ pub struct Adapter {
     definition: Definition,
     code: Option<Box<dyn Code>>,
     checkout: Checkout,
-    /// The worktree that the apply made at its version's revision, for the runs
-    /// of that apply and of the report after it; none at any other time.
+    /// The worktree at the version's revision that the apply made, for its runs
+    /// and the reads before and after them, until it ended.
     own: RefCell<Option<Worktree>>,
     repository: SeamResult<RepositoryName>,
     reaching: Reaching,
@@ -398,6 +398,48 @@ impl Adapter {
         Ok(String::from_utf8_lossy(&ran.stdout).trim().to_string())
     }
 
+    /// The revision that `index`, the version's, names; refused where it names
+    /// none.
+    fn revision_of<'a>(
+        &self,
+        index: &'a IndexMeta,
+        version: &Verified,
+    ) -> SeamResult<&'a Revision> {
+        index.revision().ok_or_else(|| {
+            self.refused(format!(
+                "the index {} of version {} names no revision, and the {} adapter applies a \
+                 version only in a checkout at its revision",
+                version.index(),
+                version.version(),
+                self.definition.name
+            ))
+        })
+    }
+
+    /// The commit that the checkout is at.
+    fn head(&self) -> SeamResult<String> {
+        self.git(&["rev-parse", "HEAD"])
+    }
+
+    /// Whether a tracked file of the checkout holds a change.
+    fn changed(&self, withheld: &[&str]) -> SeamResult<bool> {
+        // git writes the index of the version's tree as it reads its status.
+        let status = ["status", "--porcelain", "--untracked-files=no"];
+        let changed = git_with_no_hook(&self.git, &self.checkout.now(), &status, withheld)?;
+        Ok(!changed.stdout.trim_ascii().is_empty())
+    }
+
+    /// The runs from here on made in a worktree of the apply's own at `revision`,
+    /// the one that it has where it is there already.
+    fn in_own(&self, revision: &Revision, withheld: &[&str]) -> SeamResult<()> {
+        let has = |own: &Worktree| own.revision() == revision;
+        if !self.own.borrow().as_ref().is_some_and(has) {
+            let own = Worktree::of(&self.checkout.bound, revision, withheld)?;
+            *self.own.borrow_mut() = Some(own);
+        }
+        Ok(())
+    }
+
     /// The runs from here on made at the revision that `index` names: in a
     /// worktree of the apply's own, so that nothing of the person's checkout goes
     /// into the deploy, or in the checkout that was given in place of the bound
@@ -406,21 +448,12 @@ impl Adapter {
     /// git sees what the runs would see ([`withheld`]).
     fn at_revision(&self, index: &IndexMeta, version: &Verified, given: &Given) -> SeamResult<()> {
         let name = &self.definition.name;
-        let Some(revision) = index.revision() else {
-            return Err(self.refused(format!(
-                "the index {} of version {} names no revision, and the {name} adapter applies a \
-                 version only in a checkout at its revision",
-                version.index(),
-                version.version()
-            )));
-        };
+        let revision = self.revision_of(index, version)?;
         let withheld = withheld(&self.definition, given);
         if self.checkout.instead.borrow().is_none() {
-            let own = Worktree::of(&self.checkout.bound, revision, &withheld)?;
-            *self.own.borrow_mut() = Some(own);
-            return Ok(());
+            return self.in_own(revision, &withheld);
         }
-        let head = self.git(&["rev-parse", "HEAD"])?;
+        let head = self.head()?;
         if head != revision.as_str() {
             return Err(self.refused(format!(
                 "the checkout {} is at {head}, and version {} is of {revision}: the {name} \
@@ -429,10 +462,7 @@ impl Adapter {
                 version.version()
             )));
         }
-        // git writes the index of the version's tree as it reads its status.
-        let status = ["status", "--porcelain", "--untracked-files=no"];
-        let changed = git_with_no_hook(&self.git, &self.checkout.now(), &status, &withheld)?;
-        if !changed.stdout.trim_ascii().is_empty() {
+        if self.changed(&withheld)? {
             return Err(self.refused(format!(
                 "the checkout {} holds a change to a tracked file, and the {name} adapter applies \
                  a version only from its revision as it landed",
@@ -499,80 +529,6 @@ impl Adapter {
             }
         }
         Ok(())
-    }
-
-    /// [`Target::apply`], its worktree left for the caller to take away.
-    fn applied(
-        &self,
-        installation: &Installation,
-        version: &Verified,
-        given: &Given,
-    ) -> SeamResult<()> {
-        let table = Table::read(&self.definition, installation, &self.source)?;
-        self.repository_read()?;
-        let proof = proof::Written::carried(version, &self.source)?;
-        let store = self.reaching.stores.open(version.store())?;
-        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
-        let files = self.folder("timber-files-", "files", version)?;
-        file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;
-        let notes = match self.definition.names(&["notes"]) {
-            true => {
-                let folder = self.folder("timber-notes-", "notes", version)?;
-                let file = self.notes(store.as_ref(), &index, version, folder.path())?;
-                Some((folder, file))
-            }
-            false => None,
-        };
-        self.holds_outputs(&table, &index)?;
-        if self.definition.at_revision {
-            self.at_revision(&index, version, given)?;
-        }
-        let runs = self.runs(&table, installation, given);
-        let applying = Applying {
-            version,
-            files: files.path(),
-            notes: notes.as_ref().map(|(_, file)| file.as_path()),
-            proof: proof.file(),
-        };
-        let Some(code) = &self.code else {
-            let operation = runs.begin_installed()?;
-            operation.run(&self.definition.apply, Some(&applying))?;
-            return Ok(());
-        };
-        let operation = runs.begin()?;
-        let handed = Handed {
-            table: &table,
-            installation,
-            reach: self.reaching.reach(),
-            repository: self.repository.as_ref().map_err(Clone::clone)?,
-            source: &self.source,
-            roles: Roles::new(&operation, Some(&applying)),
-        };
-        let applied = Applied {
-            version,
-            index: &index,
-            files: files.path(),
-        };
-        let undone = code.apply(&handed, &applied)?;
-        self.kept(installation, version, undone);
-        Ok(())
-    }
-
-    /// [`Target::report`], its worktree left for the caller to take away.
-    fn reported(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
-        if let Some(code) = &self.code {
-            let running = self.coded(code.as_ref(), installation, given, |code, handed| {
-                code.report(handed)
-            })?;
-            let undone = self.undone.borrow();
-            let undone = undone.get(&installation.name);
-            let undone = undone.filter(|(of, _)| *of == running.digest);
-            let note = running
-                .note
-                .or_else(|| undone.map(|(_, said)| said.clone()));
-            return Ok(Running { note, ..running });
-        }
-        self.running(installation, given)
     }
 }
 
@@ -648,10 +604,40 @@ impl Target for Adapter {
         Ok(self.place.and_then(|place| place(installation, &table)))
     }
 
-    /// The index the definition's read finds, or its code answers. It is asked
-    /// before an apply makes its worktree, so it is read in the checkout.
-    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+    /// Where the definition asks for the version's revision and reads what runs,
+    /// the reads are made there: in the checkout where it is at that revision and
+    /// no tracked file of it holds a change, and otherwise in the worktree that the
+    /// apply then runs in. Another revision's program may name another place, and
+    /// that place's answer is none of this installation's.
+    fn starts(
+        &self,
+        _installation: &Installation,
+        version: &Verified,
+        given: &Given,
+    ) -> SeamResult<()> {
         self.own.take();
+        let reads = self.definition.read.is_some() || self.code.is_some();
+        let placed = self.checkout.instead.borrow().is_some();
+        if !self.definition.at_revision || !reads || placed {
+            return Ok(());
+        }
+        let store = self.reaching.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
+        let revision = self.revision_of(&index, version)?;
+        let withheld = withheld(&self.definition, given);
+        if self.head()? == revision.as_str() && !self.changed(&withheld)? {
+            return Ok(());
+        }
+        self.in_own(revision, &withheld)
+    }
+
+    /// The apply's worktree goes away.
+    fn ended(&self) {
+        self.own.take();
+    }
+
+    /// The index the definition's read finds, or its code answers.
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
         if let Some(code) = &self.code {
             return self.coded(code.as_ref(), installation, given, |code, handed| {
                 code.current(handed)
@@ -687,10 +673,10 @@ impl Target for Adapter {
     /// read, the version's files written, its notes where
     /// the definition names them, and each output a setting
     /// names found among its files, each before any program runs; then a worktree
-    /// made at the version's revision where the definition says so, its program's
-    /// packages installed there where it names `packages`, and the credentials
-    /// held. The files, the notes and the proof are removed once the apply ends,
-    /// and the worktree once it fails or the report after it is read. Its code,
+    /// made at the version's revision where the definition says so and the read
+    /// before made none, its program's packages installed there where it names
+    /// `packages`, and the credentials held. The files, the notes and the proof are removed once the apply ends,
+    /// and the worktree by [`ended`](Target::ended). Its code,
     /// where it names one, applies the version through its runs by role.
     fn apply(
         &self,
@@ -698,12 +684,54 @@ impl Target for Adapter {
         version: &Verified,
         given: &Given,
     ) -> SeamResult<()> {
-        self.own.take();
-        let applied = self.applied(installation, version, given);
-        if applied.is_err() {
-            self.own.take();
+        let table = Table::read(&self.definition, installation, &self.source)?;
+        self.repository_read()?;
+        let proof = proof::Written::carried(version, &self.source)?;
+        let store = self.reaching.stores.open(version.store())?;
+        let index = file_artifact::index(store.as_ref(), version, &self.source)?;
+        let files = self.folder("timber-files-", "files", version)?;
+        file_artifact::written(store.as_ref(), &index, files.path(), WORDS, &self.source)?;
+        let notes = match self.definition.names(&["notes"]) {
+            true => {
+                let folder = self.folder("timber-notes-", "notes", version)?;
+                let file = self.notes(store.as_ref(), &index, version, folder.path())?;
+                Some((folder, file))
+            }
+            false => None,
+        };
+        self.holds_outputs(&table, &index)?;
+        if self.definition.at_revision {
+            self.at_revision(&index, version, given)?;
         }
-        applied
+        let runs = self.runs(&table, installation, given);
+        let applying = Applying {
+            version,
+            files: files.path(),
+            notes: notes.as_ref().map(|(_, file)| file.as_path()),
+            proof: proof.file(),
+        };
+        let Some(code) = &self.code else {
+            let operation = runs.begin_installed()?;
+            operation.run(&self.definition.apply, Some(&applying))?;
+            return Ok(());
+        };
+        let operation = runs.begin()?;
+        let handed = Handed {
+            table: &table,
+            installation,
+            reach: self.reaching.reach(),
+            repository: self.repository.as_ref().map_err(Clone::clone)?,
+            source: &self.source,
+            roles: Roles::new(&operation, Some(&applying)),
+        };
+        let applied = Applied {
+            version,
+            index: &index,
+            files: files.path(),
+        };
+        let undone = code.apply(&handed, &applied)?;
+        self.kept(installation, version, undone);
+        Ok(())
     }
 
     /// Where its code keeps them for the installation's table.
@@ -759,12 +787,21 @@ impl Target for Adapter {
     }
 
     /// The index and the moment the definition's read finds, or its code
-    /// answers, with what the apply before it did not do for that index. The
-    /// apply's own worktree goes away after it, whatever it answers.
+    /// answers, with what the apply before it did not do for that index.
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
-        let reported = self.reported(installation, given);
-        self.own.take();
-        reported
+        if let Some(code) = &self.code {
+            let running = self.coded(code.as_ref(), installation, given, |code, handed| {
+                code.report(handed)
+            })?;
+            let undone = self.undone.borrow();
+            let undone = undone.get(&installation.name);
+            let undone = undone.filter(|(of, _)| *of == running.digest);
+            let note = running
+                .note
+                .or_else(|| undone.map(|(_, said)| said.clone()));
+            return Ok(Running { note, ..running });
+        }
+        self.running(installation, given)
     }
 }
 

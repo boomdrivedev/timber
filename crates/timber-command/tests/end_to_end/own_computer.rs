@@ -600,6 +600,48 @@ fn a_version_goes_live_by_its_own_commit_once_main_moved_on() {
     assert_eq!(host.checkouts(), 1);
 }
 
+/// A later merge names another Worker in the repository's own file, and that one
+/// says that it runs the version. The version's own Worker is asked and deployed,
+/// so the other's answer passes no deploy over, and asked again by the next apply.
+#[test]
+fn a_worker_renamed_by_a_later_merge_passes_no_deploy_over() {
+    let host = Host::new();
+    host.signs_as(STUDIO);
+    host.deploys_at_the_revision();
+    let repo = &host.scratch.repo;
+    let asked = host.scratch.path().join("asked");
+    let named = "set -- \"$1-$(cat worker)\"\n";
+    repo.write("deploy.sh", &format!("{named}{DEPLOY}"));
+    repo.write(
+        "read.sh",
+        &format!("cat worker >> '{}'\n{named}{READ}", asked.display()),
+    );
+    repo.write("worker", "shop\n");
+    let (version, index) = host.published(&host.land("feat: the site"));
+    let (code, json) = host.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{json}");
+    repo.write("worker", "store\n");
+    host.land("feat: another name");
+    let state = |worker: &str| {
+        let folder = host.folder.display();
+        PathBuf::from(format!("{folder}-{worker}.state"))
+    };
+    let other = format!("{index}\n2026-12-22T21:00:00Z\n");
+    fs::write(state("store"), &other).unwrap();
+
+    for applied in [true, false] {
+        let (code, json) = host.timber(&["apply", "production"]);
+        assert_eq!(code, Some(0), "{json}");
+        assert_eq!(json["value"]["applied"], applied, "{json}");
+        assert_eq!(host.checkouts(), 1);
+    }
+    let shop = fs::read_to_string(state("shop")).unwrap();
+    assert_eq!(shop.lines().next(), Some(index.as_str()));
+    assert_eq!(fs::read_to_string(state("store")).unwrap(), other);
+    // Before and after each of the two.
+    assert_eq!(fs::read_to_string(asked).unwrap(), "shop\n".repeat(4));
+}
+
 /// A deploy that fails leaves no worktree. One in which timber is killed leaves its
 /// own, and the next apply removes it.
 #[test]

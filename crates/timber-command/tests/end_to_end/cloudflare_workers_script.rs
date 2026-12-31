@@ -38,7 +38,8 @@ const ARCHIVE: &str = "site.tar.gz";
 const CREDENTIAL: &str = "CLOUDFLARE_SITES";
 const TOKEN: &str = "cf-token-1a2b3c";
 
-/// The stand-in wrangler. The world's folder, `at`, holds `worker.json`,
+/// The stand-in wrangler. The world's folder, `at`, holds `worker.json`, or the
+/// file of the name that the site's `wrangler.json` gives where it has one,
 /// the Worker's versions and its deployments, the newest first, and no
 /// file where there is no Worker; `asked`, each run's arguments; and
 /// `domain-taken` and `behind`, where a test sets them: a deploy that
@@ -55,7 +56,8 @@ const fail = (words) => {
 };
 if (process.env.CLOUDFLARE_API_TOKEN !== token) fail("Authentication error [code: 10000]");
 
-const file = `${at}/worker.json`;
+const named = existsSync("wrangler.json") ? JSON.parse(readFileSync("wrangler.json", "utf8")).name : "worker";
+const file = `${at}/${named}.json`;
 const worker = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
 const option = (name) => args[args.indexOf(name) + 1];
 const deployed = (to, version_id, message) => {
@@ -373,6 +375,53 @@ fn a_deploy_that_cloudflare_does_not_list_yet_marks_no_other_version() {
     assert_eq!(world.current(), Ok(first.index().clone()));
 }
 
+// Requirement: An apply's reads are made at the version's revision
+
+/// A later merge renames the Worker, and the Worker of the new name says that it
+/// runs the version. The version's own Worker is the one asked, deployed and
+/// reported, and the other stays as it is.
+#[test]
+fn a_worker_that_a_later_merge_renamed_is_asked_and_deployed_by_its_own_name() {
+    let mut world = World::new();
+    let name = |name: &str| {
+        let config = json!({ "name": name }).to_string();
+        world.checkout.write("site/wrangler.json", &config);
+        world.checkout.commit(&format!("feat: the Worker {name}"))
+    };
+    let revision = name("shop");
+    name("store");
+    world.revision = revision;
+    let version = world.publish("one");
+    let converged = format!("converged {}", version.index());
+    let other = json!({
+        "versions": {},
+        "deployments": [{
+            "id": "deployment-00",
+            "created_on": "2026-12-22T21:00:00.123456Z",
+            "annotations": { "workers/message": converged },
+            "versions": [{ "version_id": "version-1", "percentage": 100 }],
+        }],
+    })
+    .to_string();
+    fs::write(world.at.join("store.json"), &other).unwrap();
+
+    let given = world.given();
+    world
+        .target
+        .starts(&world.live(), &version, &given)
+        .unwrap();
+    let said = unread(world.current());
+    assert!(said.contains("does not exist"), "{said}");
+    world.apply(&version).unwrap();
+    let running = world.target.report(&world.live(), &given).unwrap();
+    assert_eq!(&running.digest, version.index());
+    world.target.ended();
+
+    assert!(world.at.join("shop.json").exists());
+    let left = fs::read_to_string(world.at.join("store.json")).unwrap();
+    assert_eq!(left, other);
+}
+
 // Requirement: The cloudflare_workers adapter reads the mark of the latest deployment
 
 #[test]
@@ -386,6 +435,7 @@ fn an_apply_and_a_read_install_from_the_lockfile_and_run_no_install_script() {
     );
     let modules = world.checkout.path.join("site/node_modules");
     assert!(!modules.exists(), "the apply wrote in the checkout");
+    world.target.ended();
     assert_eq!(world.current(), Ok(version.index().clone()));
     assert!(modules.exists(), "nothing was installed");
     assert!(

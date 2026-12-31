@@ -391,37 +391,75 @@ mod applies {
         assert!(!files.exists(), "the version's files outlived the apply");
     }
 
-    /// The checkout is at another revision and holds a change, and neither stops
-    /// the deploy nor goes into it: its runs and the report after are made in a
-    /// worktree at the version's revision, which then goes away. What runs there
-    /// before is read in the checkout.
-    #[test]
-    fn an_apply_and_its_report_run_in_a_worktree_at_the_versions_revision() {
+    /// The folders that `tool` ran in, in order.
+    fn folders(tool: &StandIn) -> Vec<PathBuf> {
+        tool.calls().into_iter().map(|c| c.dir.unwrap()).collect()
+    }
+
+    /// The commits that git was asked to make a worktree of.
+    fn made(git: &StandIn) -> Vec<String> {
+        let asked = git.calls().into_iter();
+        let asked = asked.filter_map(|call| tree::asked(&call));
+        let made = asked.filter(|args| args[2..4] == ["worktree", "add"]);
+        made.map(|args| args.last().unwrap().clone()).collect()
+    }
+
+    /// What the core asks of an apply, in its order; the folder of each run.
+    fn read_applied_and_reported(head: &'static str, status: &'static str) -> Vec<PathBuf> {
         let printed = json!({ "timber": { "index": index(2), "at": "now" } }).to_string();
         let tool = reading(printed);
-        let git = git_at("r3", " M deploy.sh\n");
+        let git = git_at(head, status);
         let world = World::new(&format!("at_revision = true\n{READS}"));
         let version = world.publish(Some("r2"), &[], &[]);
         let none = Given::none();
+        world.target.starts(&production(), &version, &none).unwrap();
         world.target.current(&production(), &none).unwrap();
         world.target.apply(&production(), &version, &none).unwrap();
         world.target.report(&production(), &none).unwrap();
+        world.target.ended();
+        assert_eq!(made(&git), ["r2"], "one worktree for the whole apply");
+        let dirs = folders(&tool);
+        assert!(!dirs[1].exists(), "the worktree outlived the apply");
         world.target.current(&production(), &none).unwrap();
+        assert_eq!(folders(&tool)[3], Path::new(CHECKOUT));
+        dirs
+    }
 
-        let dirs: Vec<PathBuf> = tool.calls().into_iter().map(|c| c.dir.unwrap()).collect();
-        let [before, deploy, report, after] = dirs.as_slice() else {
-            panic!("tool ran {} times", dirs.len())
-        };
-        assert_eq!([before, after], [Path::new(CHECKOUT); 2]);
-        in_a_tree_of_its_own(Some(deploy), ".");
-        assert_eq!(deploy, report);
-        assert!(!deploy.exists(), "the worktree outlived the apply");
-        let asked: Vec<Vec<String>> = git.calls().iter().filter_map(tree::asked).collect();
-        let made = |args: &&Vec<String>| args[2..4] == ["worktree", "add"];
-        let made: Vec<&Vec<String>> = asked.iter().filter(made).collect();
-        assert_eq!(made.len(), 1, "{asked:?}");
-        assert_eq!(made[0][1], CHECKOUT);
-        assert_eq!(made[0].last().unwrap(), "r2");
+    /// The checkout is at another revision, or holds a change, and neither stops
+    /// the deploy nor goes into it: the read before it, its runs and the report
+    /// after are made in one worktree at the version's revision.
+    #[test]
+    fn an_apply_and_its_reads_run_in_a_worktree_at_the_versions_revision() {
+        for (head, status) in [("r3", ""), ("r2", " M deploy.sh\n")] {
+            let dirs = read_applied_and_reported(head, status);
+            assert_eq!(dirs.len(), 3);
+            for dir in &dirs {
+                in_a_tree_of_its_own(Some(dir), ".");
+                assert_eq!(dir, &dirs[0]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_checkout_as_the_version_landed_is_read_before_the_apply() {
+        let dirs = read_applied_and_reported("r2", "");
+        assert_eq!(dirs[0], Path::new(CHECKOUT));
+        in_a_tree_of_its_own(Some(&dirs[1]), ".");
+        assert_eq!(dirs[1..], [dirs[1].clone(), dirs[1].clone()]);
+    }
+
+    /// With no read there is nothing to ask before the deploy, which makes the
+    /// worktree itself.
+    #[test]
+    fn a_definition_that_reads_nothing_makes_no_worktree_to_read_in() {
+        let git = git_at("r3", "");
+        let world = World::new(AT_REVISION);
+        let version = world.publish(Some("r2"), &[], &[]);
+        let started = world
+            .target
+            .starts(&installation(json!({})), &version, &Given::none());
+        started.unwrap();
+        assert!(git.calls().is_empty());
     }
 
     #[test]
@@ -434,7 +472,8 @@ mod applies {
             .target
             .apply(&installation(json!({})), &version, &Given::none());
         assert_eq!(unread(applied).1, "no such stage");
-        let ran = tool.calls().remove(0).dir.unwrap();
+        world.target.ended();
+        let ran = folders(&tool).remove(0);
         in_a_tree_of_its_own(Some(&ran), ".");
         assert!(!ran.exists(), "the worktree outlived the apply");
     }

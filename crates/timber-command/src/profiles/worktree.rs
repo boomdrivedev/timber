@@ -21,6 +21,7 @@ use crate::profiles::tree::git_with_no_hook;
 
 pub struct Worktree {
     of: PathBuf,
+    revision: Revision,
     /// The folder that holds the worktree, no other act's.
     folder: TempDir,
     /// The lock of the folder, held as long as this act goes on, and as long as a
@@ -65,6 +66,7 @@ impl Worktree {
             })?;
         let made = Worktree {
             of: of.to_path_buf(),
+            revision: revision.clone(),
             folder,
             _held: held,
         };
@@ -89,6 +91,11 @@ impl Worktree {
     pub fn runs_of<'a>(&self, seams: &'a Seams) -> RunsHere<'a> {
         run_in(seams, Some(&self.path()));
         RunsHere(seams)
+    }
+
+    /// The revision that it was made at.
+    pub fn revision(&self) -> &Revision {
+        &self.revision
     }
 
     /// Where the revision's files are.
