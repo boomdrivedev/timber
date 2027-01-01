@@ -49,9 +49,10 @@ use std::path::{Component, Path, PathBuf};
 use tempfile::TempDir;
 use timber_seams::{
     utc, CredentialName, Given, Installation, RepositoryName, SeamError, SeamResult, Secret,
-    Source, Verified,
+    Source, Tried, Verified,
 };
 
+use super::code;
 use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
@@ -175,6 +176,7 @@ pub(crate) struct Answer {
     pub ran: Ran,
     tool: Tool,
     args: Vec<String>,
+    tried: Tried,
     /// What its folder holds, where a failure is answered with that.
     folder: Option<String>,
 }
@@ -184,7 +186,8 @@ impl Answer {
     /// trimmed, or its exit where it printed nothing, and what its folder holds
     /// where that is said.
     pub fn failed(&self) -> SeamError {
-        beside(self.folder.clone(), self.tool.failed(&self.args, &self.ran))
+        let not = self.tool.failed(&self.args, &self.ran);
+        beside(self.folder.clone(), not.tried(self.tried))
     }
 
     /// Unreadable naming `what` of the run, for `said`, as the operation's
@@ -512,7 +515,7 @@ impl Operation<'_> {
     /// timber runs in a terminal, the terminal, so what it printed there
     /// is the person's and none is answered. The first run that exits
     /// other than zero, or cannot start, answers unreadable naming its
-    /// command and carrying its words, and no later run is run.
+    /// command, whether it was to read or to deploy, and carrying its words, and no later run is run.
     pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
         let at = applying.map(|_| self.at());
         let values = self.values(applying.zip(at));
@@ -531,6 +534,10 @@ impl Operation<'_> {
         };
         let fill = |text: &String| {
             filled(text, &values).expect("a definition read names only what a run is given")
+        };
+        let tried = match applying {
+            Some(_) => Tried::Deploy,
+            None => Tried::Read,
         };
         let mut last = None;
         for run in runs {
@@ -553,7 +560,7 @@ impl Operation<'_> {
                 true => tool.attended(Some(&dir), &args, &drop, &set, &[0]),
                 false => tool.output(Some(&dir), &args, &drop, &set, &[0]),
             };
-            let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+            let ran = ran.map_err(|not| self.beside_its_folder(&program, not.tried(tried)))?;
             last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
@@ -632,12 +639,19 @@ impl Operation<'_> {
             .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
         let args: Vec<String> = filled_run.collect();
         let tool = self.tool(&program);
+        // A code asks some roles in an apply only to see what is there.
+        let declared = definition.code.as_deref().and_then(code::declared);
+        let tried = match declared.and_then(|code| code.role(role)) {
+            Some(role) if role.writes => Tried::Deploy,
+            _ => Tried::Read,
+        };
         let ran = tool.ran(Some(&dir), &args, &drop, &set);
-        let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+        let ran = ran.map_err(|not| self.beside_its_folder(&program, not.tried(tried)))?;
         Ok(Answer {
             ran,
             tool,
             args,
+            tried,
             folder: self.holds(),
         })
     }

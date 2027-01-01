@@ -1198,6 +1198,15 @@ impl DriveStore for NoDriveStore {
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
         Err(self.absent())
     }
+    fn record_apply(&self, _: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        Err(self.absent())
+    }
+    fn apply_events(
+        &self,
+        _: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        Err(self.absent())
+    }
     fn published(
         &self,
         _: Option<&timber_seams::ComponentName>,
@@ -1824,8 +1833,10 @@ pub fn bind_in(
         _ => profiles::signer::bind(signing, &instance),
     };
     signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
+    let git = timber_core::GitCommand::run_by(profiles::run::git);
     Ok(Binding {
         drive: drive.clone(),
+        state: Some(place.state.clone()),
         seams: Seams {
             store: bound,
             build: profiles::build::bind(repository),
@@ -1888,8 +1899,8 @@ pub fn bind_in(
         },
         landing_remote: remote,
         landing_profile: bindings.landing.as_ref().map(|table| table.key().into()),
-        shared: std::sync::Arc::new(timber_core::GitCommand),
-        merges: std::sync::Arc::new(timber_core::GitCommand),
+        shared: std::sync::Arc::new(git),
+        merges: std::sync::Arc::new(git),
     })
 }
 

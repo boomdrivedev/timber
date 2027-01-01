@@ -20,23 +20,28 @@
 //! (a-forges-entry-of-a-deploy-decides-nothing); and the issues that the
 //! version's commits name handed to the target and to each tool, or the
 //! unread answer in their place; and the version's proof, handed over and
-//! answered as its issues are.
+//! answered as its issues are; and each apply held to its start: its begin
+//! before any key is read, one end on its way out, and nothing read, handed or
+//! recorded under a start that does not count
+//! (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
+use timber_core::runs::{self, Goes, Host, Went};
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{
     Call, DriveStoreOp, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp,
 };
 use timber_seams::{
-    AgentRules, AppliedBy, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, Claim,
-    ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest, DriveStore, Given,
-    Head, Installation, InstallationId, InstallationName, IntegrationName, IssueKey, Moved,
-    NamedSigner, NotesFrom, OutputSetting, Promotion, Required, RequiredClaim, Revision, Running,
-    Seam, SeamError, SeamResult, SignerId, Store, Target, TargetPlace, TargetProfile, TargetTable,
-    ToolTold, Verified, Version, Why,
+    ActId, AgentRules, AppliedBy, AppliedTo, ApplyAnswer, ApplyRecord, ApplyStart, Approvers,
+    AskedOf, Asker, Audience, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    CredentialName, DeclaredInstallation, Digest, DriveStore, EndsWith, Given, Head, Installation,
+    InstallationId, InstallationName, IntegrationName, IssueKey, Moved, NamedSigner, NotesFrom,
+    OutputSetting, Promotion, Required, RequiredClaim, Revision, Running, Seam, SeamError,
+    SeamResult, SignerId, Store, Target, TargetPlace, TargetProfile, TargetTable, ToolTold,
+    Verified, Version, Why,
 };
 
 use crate::core::publish::{one, passing};
@@ -191,6 +196,24 @@ pub fn scenarios() -> Vec<Scenario<FakeWorld>> {
             plays: None,
             cites: &[88],
             run: a_proof_that_cannot_be_read,
+        },
+        Scenario {
+            name: "a run that converged under its start",
+            plays: None,
+            cites: &[88, 90],
+            run: a_run_that_converged_under_its_start,
+        },
+        Scenario {
+            name: "an apply that can't read its key",
+            plays: None,
+            cites: &[58, 88],
+            run: an_apply_that_cant_read_its_key,
+        },
+        Scenario {
+            name: "a start that does not count",
+            plays: None,
+            cites: &[88],
+            run: a_start_that_does_not_count,
         },
     ]
 }
@@ -1295,4 +1318,136 @@ fn issues_of_a_commit_that_the_history_lacks(world: &FakeWorld) {
         let said = unread.said.as_deref().unwrap_or_default();
         assert!(said.contains(lacks.as_str()), "{unread:?} names no commit");
     }
+}
+
+/// The computer that the group's runs are on, its ids from 1.
+struct Computer(Cell<u64>);
+
+fn id(n: u64) -> ActId {
+    ActId::parse(&format!("019b2f1e-7c40-7a11-9e2d-{n:012x}")).expect("a UUID version 7")
+}
+
+impl Host for Computer {
+    fn id(&self) -> SeamResult<ActId> {
+        self.0.set(self.0.get() + 1);
+        Ok(id(self.0.get()))
+    }
+    fn now(&self) -> u64 {
+        WHEN
+    }
+    fn waits(&self, _: u32) -> bool {
+        false
+    }
+    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
+        false
+    }
+    fn begins(&self) {}
+    fn stands(&self) -> SeamResult<()> {
+        Ok(())
+    }
+    fn is_over(&self) -> bool {
+        false
+    }
+    fn version(&self) -> Option<String> {
+        None
+    }
+}
+
+/// [`applying`], the store holding the policy that has `cache` follow
+/// `stable`.
+fn declared(world: &FakeWorld) -> (Digest, Digest) {
+    let indexes = applying(world);
+    let (component, stable) = (ComponentName::new(COMPONENT), ChannelName::new(STABLE));
+    let follows = [(&component, &cache(), &stable)];
+    world.fakes.drive_store.declares(&follows);
+    indexes
+}
+
+fn went(world: &FakeWorld, goes: Goes<'_>) -> Went {
+    let computer = Computer(Cell::new(0));
+    let (seams, history) = (world.seams(), world.history());
+    runs::run(&seams, &history, &ask(world), goes, None, &computer)
+}
+
+fn a_run_that_converged_under_its_start(world: &FakeWorld) {
+    let (_, second) = declared(world);
+    let went = went(world, Goes::ByTheRule);
+    let under = went.under.as_ref().expect("a run began");
+    assert_eq!((under.version.as_str(), under.try_), ("0.2.0", 1));
+    let records = world.fakes.drive_store.applies_recorded();
+    let [ApplyRecord::Start(start), ApplyRecord::Begin(begin), ApplyRecord::End { end, with }] =
+        records.as_slice()
+    else {
+        panic!("recorded {records:?}")
+    };
+    assert_eq!(start.index, second);
+    assert_eq!(under.run.as_ref(), Some(&begin.run));
+    assert_eq!(begin.start, start.id);
+    assert_eq!((&end.start, &end.run), (&start.id, &begin.run));
+    assert_eq!(end.answer, ApplyAnswer::Converged { index: second });
+    assert!(
+        matches!(with.as_deref(), Some(EndsWith::Report(_))),
+        "the end is held without its report"
+    );
+}
+
+/// The start, a begin and an end `unreadable` are held, and no report.
+fn an_apply_that_cant_read_its_key(world: &FakeWorld) {
+    declared(world);
+    let target = target(world);
+    target.credentials(&cache(), ["CF_PRODUCTION"]);
+    target.credentials_given_by(AppliedBy::Ci("github-actions".into()));
+    let mut given = cache_on(channel(STABLE), TARGET);
+    given.applied_by = Some(AppliedBy::Ci("github-actions".into()));
+    world.fakes.policy.declares_at(&world.head, given);
+    let went = went(world, Goes::ByTheRule);
+    assert!(
+        matches!(went.answer, Err(SeamError::Unreadable(_))),
+        "answered {went:?}"
+    );
+    let records = world.fakes.drive_store.applies_recorded();
+    let [ApplyRecord::Start(_), ApplyRecord::Begin(_), ApplyRecord::End { end, with }] =
+        records.as_slice()
+    else {
+        panic!("recorded {records:?}")
+    };
+    assert!(
+        matches!(&end.answer, ApplyAnswer::Unreadable { words, .. } if words.contains("CF_PRODUCTION")),
+        "ended {:?}",
+        end.answer
+    );
+    assert!(with.is_none(), "a report is held with it");
+    assert!(world.fakes.drive_store.reports_recorded().is_empty());
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The start was replaced by one of a later move: no key is read, the target
+/// is asked nothing, and no event is written.
+fn a_start_that_does_not_count(world: &FakeWorld) {
+    let (first, second) = declared(world);
+    let store = &world.fakes.drive_store;
+    let start = |n: u64, index: &Digest, replaces: Option<ActId>| ApplyStart {
+        of: AppliedTo {
+            component: ComponentName::new(COMPONENT),
+            installation: cache(),
+        },
+        id: id(n),
+        channel: ChannelName::new(STABLE),
+        index: index.clone(),
+        try_: 1,
+        wait_until: WHEN + 900,
+        replaces,
+        asked: None,
+        at: WHEN,
+    };
+    store.place_apply(&ApplyRecord::Start(start(90, &second, None)));
+    let back = world.promote(&world.promote_ask(STABLE, To::Version(Version::new("0.1.0"))));
+    assert!(matches!(back, Ok(Promoted::Moved { .. })), "{back:?}");
+    store.place_apply(&ApplyRecord::Start(start(91, &first, Some(id(90)))));
+    let went = went(world, Goes::Under(&id(90)));
+    let why = went.nothing.as_deref().unwrap_or_default();
+    assert!(why.contains(id(91).as_str()), "answered {went:?}");
+    assert!(world.fakes.credentials.reads().is_empty());
+    assert!(ops(&target(world)).is_empty(), "the target was asked");
+    assert!(store.applies_recorded().is_empty());
 }

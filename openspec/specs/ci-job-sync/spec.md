@@ -155,7 +155,14 @@ In a job, each write to the store SHALL answer only once the store's
 object has taken its events, waiting up to 60 seconds. The cloud's
 refusal of a push SHALL end the wait at once, and the write SHALL be
 unreadable naming the store, the event and the cloud's reason; past the
-wait, unreadable naming the store with the sync's words.
+wait, unreadable naming the store with the sync's words. The sync SHALL
+go on for the command's whole length, also while the command waits or
+does something else.
+
+#### Scenario: A push taken after the wait
+
+- **WHEN** in a job, the object takes the end of a deploy only after the write's wait ran out, while the apply sleeps between two looks at its store
+- **THEN** the next look reads the store from its source, and the object holds the end
 
 #### Scenario: A push the cloud refuses
 

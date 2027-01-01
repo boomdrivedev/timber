@@ -4,6 +4,10 @@
 //! (timbers-serving-process-leads-its-stores-and-a-command-opens-one-alone-where-none-answers).
 //! The serving process leads each store so; a command leads one so only
 //! where no serving process answers.
+//!
+//! The sync of a store runs on a thread of its own, so it goes on while the
+//! command does something else: a CI job waits for the cloud to take the end of
+//! its deploy by looking at its store between two sleeps.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -45,7 +49,14 @@ impl Alone {
         keeping: Keeping,
         reading: Reading,
     ) -> Result<Alone, OpenError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        // A runtime of the caller's thread alone would run the sync only inside
+        // [`Alone::block_on`].
+        let mut builder = match &sync {
+            Some(_) => tokio::runtime::Builder::new_multi_thread(),
+            None => tokio::runtime::Builder::new_current_thread(),
+        };
+        let runtime = builder
+            .worker_threads(1)
             .enable_all()
             .build()
             .map_err(|error| OpenError::Folder {
@@ -100,8 +111,7 @@ impl Alone {
         self.store().health()
     }
 
-    /// Runs `future` to its end on the store's runtime, which runs the
-    /// store's sync meanwhile.
+    /// Runs `future` to its end on the store's runtime.
     pub fn block_on<F: Future>(&self, future: F) -> F::Output {
         self.runtime.block_on(future)
     }
@@ -125,6 +135,17 @@ impl DriveStore for Alone {
 
     fn record(&self, record: &Record) -> SeamResult<()> {
         self.with_drive_store(|drive_store| self.block_on(drive_store.record(record)))
+    }
+
+    fn record_apply(&self, record: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.with_drive_store(|drive_store| self.block_on(drive_store.record_apply(record)))
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.with_drive_store(|drive_store| drive_store.apply_events(of))
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {

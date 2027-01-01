@@ -105,7 +105,7 @@ fn run_id(n: u32) -> String {
     format!("019b3e2b-0000-7000-8000-{n:012}")
 }
 
-fn ask_id(n: u32) -> String {
+pub fn ask_id(n: u32) -> String {
     format!("019b3e2c-0000-7000-8000-{n:012}")
 }
 

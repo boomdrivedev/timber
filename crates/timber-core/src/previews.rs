@@ -6,8 +6,8 @@
 //! says where the preview goes ([`Governed`](crate::Governed)).
 
 use timber_seams::{
-    Branch, ChannelId, ChannelPattern, ComponentName, InstallationName, Revision, Seam, SeamError,
-    SeamResult, Seams, Source, Why, BOUND,
+    Branch, ChannelId, ChannelPattern, ComponentName, InstallationName, NewestLanding, Revision,
+    Seam, SeamError, SeamResult, Seams, Source, Why, BOUND,
 };
 
 use crate::promotion::{head_move, held};
@@ -35,19 +35,22 @@ pub struct PreviewOf {
     pub revision: Option<Revision>,
 }
 
-/// The previews that an apply of `installation` by `branch` is of. None where
-/// the apply is of that one installation, and its own answer stands: another
-/// branch than the default one, an installation that follows no pattern or that
-/// the policy does not name alone, and a policy or a remote that does not
-/// answer. Absent, naming the pattern, where no open branch has a version, so
-/// that an apply which put nothing out never reads as one that did.
-pub fn previews(
+/// The pattern that an installation follows by the default branch's policy at its
+/// newest landing, and the newest landing of each branch.
+pub(crate) struct Followed {
+    landed: Landed,
+    landings: Vec<NewestLanding>,
+    pub(crate) pattern: ChannelPattern,
+}
+
+/// What `installation` follows where `branch` is the default one and its policy has
+/// it follow a pattern; none otherwise, as [`previews`] says.
+pub(crate) fn pattern_followed(
     seams: &Seams,
-    history: &History,
     branch: &Branch,
     component: Option<&ComponentName>,
     installation: &InstallationName,
-) -> Option<SeamResult<Previews>> {
+) -> Option<Followed> {
     let (landing, policy) = (seams.landing.as_ref(), seams.policy.as_ref());
     if landing.default_branch().ok()? != *branch {
         return None;
@@ -70,15 +73,53 @@ pub fn previews(
     let pattern = patterns
         .into_iter()
         .find(|pattern| pattern.followed() == asked.channel)?;
+    Some(Followed {
+        landed,
+        landings: newest.landings,
+        pattern,
+    })
+}
 
+/// The revision of the version that `channel` holds, none where it holds none.
+fn at_head(seams: &Seams, channel: &ChannelId) -> SeamResult<Option<Revision>> {
+    let chain = held(seams.drive_store.as_ref(), channel)?;
+    Ok(head_move(channel, &chain)?.map(|head| head.revision))
+}
+
+/// The preview of `branch`, whose own channel `channel` is.
+pub(crate) fn of_the_channel(seams: &Seams, branch: Branch, channel: ChannelId) -> PreviewOf {
+    PreviewOf {
+        revision: at_head(seams, &channel).ok().flatten(),
+        branch,
+        channel,
+    }
+}
+
+/// The previews that an apply of `installation` by `branch` is of. None where
+/// the apply is of that one installation, and its own answer stands: another
+/// branch than the default one, an installation that follows no pattern or that
+/// the policy does not name alone, and a policy or a remote that does not
+/// answer. Absent, naming the pattern, where no open branch has a version, so
+/// that an apply which put nothing out never reads as one that did.
+pub fn previews(
+    seams: &Seams,
+    history: &History,
+    branch: &Branch,
+    component: Option<&ComponentName>,
+    installation: &InstallationName,
+) -> Option<SeamResult<Previews>> {
+    let Followed {
+        landed,
+        landings,
+        pattern,
+    } = pattern_followed(seams, branch, component, installation)?;
     if let Err(not) = crate::carry::hand_known_roots(seams, history, &landed) {
         return Some(Err(not));
     }
     // A branch whose name gives no channel has no version on one, so it stops no
     // other's preview; it is told beside them.
     let mut unnamed = Vec::new();
-    let of: Vec<PreviewOf> = newest
-        .landings
+    let of: Vec<PreviewOf> = landings
         .iter()
         .filter_map(|landing| {
             let channel = match pattern.own_of(&landing.branch) {
@@ -88,10 +129,8 @@ pub fn previews(
                     return None;
                 }
             };
-            // A chain that cannot be read is told by that branch's own apply.
-            let chain = held(seams.drive_store.as_ref(), &channel);
-            let revision = match chain.and_then(|chain| head_move(&channel, &chain)) {
-                Ok(head) => Some(head?.revision),
+            let revision = match at_head(seams, &channel) {
+                Ok(head) => Some(head?),
                 Err(_) => None,
             };
             // A branch made anew under a deleted one's name has no version yet,

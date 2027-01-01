@@ -357,15 +357,18 @@ impl<'a> Replay<'a> {
     }
 
     /// An ask counts for the newest start once that one lapsed or ended,
-    /// whatever its answer. The first ask stands.
+    /// whatever its answer, and for nothing where no start that counts is held.
+    /// The first ask stands.
     fn asked(&mut self, ask: &ApplyRetryRequested) -> bool {
         if !self.is_mine(&ask.repository, &ask.component, &ask.installation) || self.asked.is_some()
         {
             return false;
         }
-        match self.newest(&ask.start) {
-            Some(newest) if !matches!(newest.state, State::Out { .. }) => {}
-            _ => return false,
+        let counts = self.newest.as_ref().is_some_and(|newest| {
+            newest.id == ask.start && !matches!(newest.state, State::Out { .. })
+        });
+        if !counts {
+            return false;
         }
         self.asked = Some(ask.id.clone());
         self.ran = None;

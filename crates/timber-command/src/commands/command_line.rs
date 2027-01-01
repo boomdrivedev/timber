@@ -123,6 +123,7 @@ impl Host {
             crate::profiles::signer::person_key::PersonKey::new(Box::new(self.fakes.keys.clone())),
         ));
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
             store: store(),
@@ -1547,6 +1548,10 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
             },
         );
     }
+    let (component, channel) = (stable().component_name(), stable().name);
+    let names: Vec<InstallationName> = declared.iter().map(|n| InstallationName::new(*n)).collect();
+    let follows: Vec<_> = names.iter().map(|n| (&component, n, &channel)).collect();
+    host.fakes.drive_store.declares(&follows);
     let after: Vec<InstallationName> = after.iter().map(|e| InstallationName::new(*e)).collect();
     host.fakes.policy.after(
         &second(),
@@ -2053,6 +2058,7 @@ fn run_as_studio(host: &Host, domain: &Digest, args: &[&str]) -> (i32, String) {
     host.fakes.signer.hold(&studio);
     host.fakes.policy.pins("acme", domain.clone());
     let binding = Binding {
+        state: None,
         signer: Some(studio),
         ..host.binding()
     };

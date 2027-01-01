@@ -155,12 +155,12 @@ pub const DECLARED: Declared = Declared {
         role("latest", &[], &[], false),
         role("releases", &[], &[], false),
         role("tags", &[], &[], false),
-        role("release", &[], &[], true),
+        seen_by_an_apply("release", &[]),
         role("create", &[], &[], true),
         role("publish", &[], &[], true),
         role("write", &[], &[], true),
         role("upload", &["lacking"], &["lacking"], true),
-        role("reference", &["major"], &[], true),
+        seen_by_an_apply("reference", &["major"]),
         role(
             "set",
             &["major", "repository_id", "before", "after"],
@@ -188,6 +188,15 @@ const fn role(
         fills,
         lists,
         applies,
+        writes: applies,
+    }
+}
+
+/// A role of [`DECLARED`] that an apply alone runs, to see what is there.
+const fn seen_by_an_apply(name: &'static str, fills: &'static [&'static str]) -> Role {
+    Role {
+        writes: false,
+        ..role(name, fills, &[], true)
     }
 }
 

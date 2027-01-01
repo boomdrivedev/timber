@@ -782,6 +782,24 @@ once every run exits zero.
 - **WHEN** a definition names two runs, and the first exits 1 printing `no such stage` on its standard error
 - **THEN** apply answers unreadable naming the first run's program and carrying `no such stage`, and the second run is not run
 
+### Requirement: An answer says which run of an adapter failed
+
+Where a run of an adapter fails or cannot start, timber's own words SHALL say what
+the run was for, before its command: `could not read` for a read, `could not deploy
+with` for a run that puts the version there, and `could not install packages with` for
+the installer. Each SHALL be unreadable, and the end that the store holds SHALL say
+the same, with the exit code.
+
+#### Scenario: A deploy that exits 3
+
+- **WHEN** the apply of the adapter `window` runs `sh -c ./deploy`, which exits 3
+- **THEN** the answer and the run's end `unreadable` begin `the target (window) could not deploy with sh -c ./deploy`, and the end names exit code 3
+
+#### Scenario: A read that exits 3
+
+- **WHEN** a run of the adapter's read exits 3
+- **THEN** the answer says `could not read`
+
 ### Requirement: An apply's runs have timber's terminal where it runs in one
 
 Where timber runs in a terminal, its standard input one, each run of an

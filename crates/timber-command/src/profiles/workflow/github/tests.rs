@@ -348,7 +348,7 @@ fn actions_no_pattern_no_deletion() {
     assert!(!text.lines().any(|l| l.starts_with("    if:")), "{text}");
 }
 
-// Requirement: The workflow runs on the cloud's dispatch with its six
+// Requirement: The workflow runs on the cloud's dispatch with its
 // inputs
 
 #[test]
@@ -363,8 +363,19 @@ fn actions_the_dispatchs_inputs() {
             "      channel: {}",
             "      after: {}",
             "      machine: {}",
+            "      start: {}",
         ]
     );
+}
+
+// Requirement: The job ends within an hour
+
+#[test]
+fn the_workflow_takes_the_dispatchs_start() {
+    let text = text(&Fakes::new());
+    let inputs = under(&text, "    inputs:", "      ");
+    assert_eq!(inputs.last(), Some(&"      start: {}"), "{text}");
+    assert!(holds_line(&text, "    timeout-minutes: 60"), "{text}");
 }
 
 // Requirement: The job runs on the machine the dispatch names
@@ -1042,6 +1053,7 @@ fn publish_in_aws_and_a_deploy_on_github() {
             "      channel: {}",
             "      after: {}",
             "      machine: {}",
+            "      start: {}",
         ]
     );
     assert!(!text.contains("    if:"), "{text}");
