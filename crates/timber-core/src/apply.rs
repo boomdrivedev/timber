@@ -157,8 +157,10 @@ pub struct ApplyAsk {
 /// ran it already; what `current` answered before, and what the target's
 /// report says it `running` after, each its digest or its own answer, an
 /// unread one with its reason; the `report` claim's digest, or the
-/// answer given in its place; where this apply signed that report and it
-/// does not count, `uncounted`, the host's signer, which the policy lets
+/// answer given in its place; where the drive store holds that report and the
+/// version's store refused its copy, `unattached`, the refusal
+/// (timber-records-a-report-before-it-attaches-it); where this apply signed
+/// that report and it does not count, `uncounted`, the host's signer, which the policy lets
 /// claim no report of the installation, or the policy's own answer where it
 /// cannot say; and, for a person's move, the change of the
 /// channel's approvers that waits, where one does
@@ -182,6 +184,11 @@ pub struct Applied {
     pub running: SeamResult<Running>,
     #[serde(serialize_with = "one_answer")]
     pub report: SeamResult<Digest>,
+    #[serde(
+        serialize_with = "crate::promotion::one_refusal_where_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub unattached: Option<SeamError>,
     #[serde(
         serialize_with = "one_answer_where_any",
         skip_serializing_if = "Option::is_none"
@@ -924,7 +931,10 @@ fn applying(
         }
         _ => None,
     };
-    let report = reported.map(|report| report.claim);
+    let (report, unattached) = match reported {
+        Ok(report) => (Ok(report.claim), report.unattached),
+        Err(not) => (Err(not), None),
+    };
     let applied = Applied {
         installation: installation.name,
         component: component.name.clone(),
@@ -938,6 +948,7 @@ fn applying(
         current,
         running,
         report,
+        unattached,
         uncounted,
         waits,
         stands,
@@ -1393,11 +1404,25 @@ struct Observed<'a, 'j> {
     credentials: BTreeMap<CredentialName, Fingerprint>,
 }
 
-/// The report claim an apply answers, and whether this apply signed it, or
-/// found it held already.
+/// The report claim an apply answers, which the drive store holds; whether
+/// this apply signed it, or found it held already; and the refusal of the
+/// version's store to take its copy, where it took none.
 struct Report {
     claim: Digest,
     signed: bool,
+    unattached: Option<SeamError>,
+}
+
+/// `report`, which the drive store holds, attached to `index` in `store`: none
+/// where it is there, and the store's refusal, which undoes nothing of the
+/// report (timber-records-a-report-before-it-attaches-it). Any other answer of
+/// the store is the error.
+fn copied(store: &dyn Store, index: &Digest, report: &Envelope) -> SeamResult<Option<SeamError>> {
+    match store.attach(index, report) {
+        Ok(_) => Ok(None),
+        Err(not @ SeamError::Refused(_)) => Ok(Some(not)),
+        Err(not) => Err(not),
+    }
 }
 
 /// `ask`'s identity, which signed this apply's report of `installation` of
@@ -1502,7 +1527,9 @@ fn replaced(
 /// digest of its newest report where that names the head, nothing signed,
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
-/// (absent-refused-and-unreadable-are-three-answers). `recorded` is set to
+/// (absent-refused-and-unreadable-are-three-answers), but that a store which
+/// refuses the copy of a report that the drive store holds leaves the report
+/// the answer, its refusal beside it ([`copied`]). `recorded` is set to
 /// its digest once the drive store holds the report that this apply signed,
 /// which counts from then on, whatever its attach answers.
 fn reported(
@@ -1573,16 +1600,18 @@ fn reported(
             }
             (None, _) => None,
         };
-        if let Some(kept) = newest {
-            if !store.claims_of(index)?.contains(&kept.envelope) {
-                store.attach(index, &kept.envelope)?;
+        let unattached = match newest {
+            Some(kept) if !store.claims_of(index)?.contains(&kept.envelope) => {
+                copied(store, index, &kept.envelope)?
             }
-        }
+            _ => None,
+        };
         let claim = counted.or_else(|| newest.map(|kept| kept.envelope.digest()));
         if let Some(claim) = claim {
             return Ok(Report {
                 claim,
                 signed: false,
+                unattached,
             });
         }
     }
@@ -1653,10 +1682,11 @@ fn reported(
     }
     heads::after(seams);
     *recorded = Some(envelope.digest());
-    store.attach(index, &envelope)?;
+    let unattached = copied(store, index, &envelope)?;
     Ok(Report {
         claim: envelope.digest(),
         signed: true,
+        unattached,
     })
 }
 

@@ -78,9 +78,9 @@ The report claim SHALL be recorded through the drive store, then attached to
 the index digest it is about, through the store, and kept by no other
 store (91, rule core.27). A drive store that cannot record it SHALL leave it
 unattached, with apply's answer for the report carrying the drive store's
-words. A store that refuses the attach SHALL make apply's answer for the
-report carry the store's refusal verbatim, with the convergence reported
-as made (59).
+words. Any other answer of the store than a refusal, where it could not take
+the attach, SHALL be apply's answer for the report, verbatim, with the
+convergence reported as made (59).
 
 #### Scenario: Read back from the store
 
@@ -91,6 +91,30 @@ as made (59).
 
 - **WHEN** apply converges `srv` and signs its report
 - **THEN** the drive store records the report before the store is asked to attach it
+
+### Requirement: A recorded report whose copy the store refuses is a success
+
+Where the drive store holds the report, and the store refuses to take its
+copy beside the index, apply's answer for the report SHALL be the report's
+digest, and SHALL name the store's refusal beside it, verbatim, so the exit
+is 0 (`timber-records-a-report-before-it-attaches-it`). The same SHALL hold
+for an apply that attaches a held report again. Where no store recorded the
+report, the exit SHALL be that answer's.
+
+#### Scenario: A job that the cloud started
+
+- **WHEN** a job that may not upload to the version's registry deploys `0.4.0`, and the drive store records the report and the run's end
+- **THEN** the exit is 0, the text and the JSON name the report's digest and the registry's refusal of its copy, and the run's end is `converged`
+
+#### Scenario: An older version after a change of the registry
+
+- **WHEN** an attached host applies a version again whose registry the account left, and the report that the drive store holds is refused there
+- **THEN** no report is signed, the exit is 0, and the answer names the refusal
+
+#### Scenario: A report recorded nowhere
+
+- **WHEN** the drive store refuses the record of the report
+- **THEN** the store is asked to attach nothing, and the exit is the refusal's
 
 ### Requirement: A report counts only through a signer the policy lets claim one
 

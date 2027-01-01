@@ -96,7 +96,9 @@ The exit code is the worst of the answers to what was asked, such as each
 component, each entry or the report of an apply: 3, then 1, then 4, then 0.
 An `error` on a detail inside an answer does not change it. On the first
 deploy of a site, for example, the answer can hold an `error` for what ran
-there before, and the command still exits 0.
+there before, and the command still exits 0. So too where the version's
+registry refuses the copy of a deploy's report that the drive's store holds:
+the answer names the report, with the refusal as `unattached` beside it.
 
 The exit code of these commands does not follow from that rule alone:
 

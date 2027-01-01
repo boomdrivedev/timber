@@ -273,10 +273,16 @@ impl Drive {
             signer: SignerId::new(HOST),
             at: WHEN,
         };
-        under_docker_config(self.login.path(), || {
+        let applied = under_docker_config(self.login.path(), || {
             apply(&seams, &self.world.history(), &ask)
         })
-        .unwrap_or_else(|not| panic!("{:?} deployed nothing: {not}", self.runs))
+        .unwrap_or_else(|not| panic!("{:?} deployed nothing: {not}", self.runs));
+        // The drive's store holds its report, whether or not the version's
+        // registry took a copy.
+        let recorded = self.world.fakes.drive_store.reports_recorded();
+        let claim = applied.report.clone().unwrap();
+        assert!(recorded.iter().any(|kept| kept.envelope.digest() == claim));
+        applied
     }
 
     /// The manifest at `index`, as a target's store reads it in `stub`.
@@ -355,6 +361,7 @@ const BOTH: [Runs; 2] = [Runs::Job, Runs::Computer];
 // Requirement: An attached host's reader signs in to the hosted registry
 // Requirement: A later claim is attached only in its version's store
 // Requirement: An earlier move's refused claim holds back no other store
+// Requirement: A recorded report whose copy the store refuses is a success
 
 #[test]
 fn an_older_version_deploys_after_a_change_of_the_registry() {
