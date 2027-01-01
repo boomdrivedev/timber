@@ -75,18 +75,18 @@ every other event. Where it declares none, the workflow SHALL name no
 - **WHEN** the policy declares no channel pattern
 - **THEN** the workflow's `on` names no `delete`, and its job names no `if`
 
-### Requirement: The workflow runs on the cloud's dispatch with its six inputs
+### Requirement: The workflow runs on the cloud's dispatch with its inputs
 
 The workflow SHALL run on `workflow_dispatch` with the inputs the cloud's
 dispatch sends and no other: `drive`, required, and, each optional,
 `component`, `environment`, the installation's name, <!-- boom: allow environment -->
-`channel`, `after` and `machine`
-(`timber-runs-in-a-ci-job-by-its-own-action`).
+`channel`, `after`, `machine` and `start`, the start that the job's apply
+runs under (`timber-runs-in-a-ci-job-by-its-own-action`).
 
 #### Scenario: The dispatch's inputs
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** `workflow_dispatch`'s `inputs` are `drive: {required: true}`, `component: {}`, `environment: {}`, `channel: {}`, `after: {}` and `machine: {}`, in that order, and no other <!-- boom: allow environment -->
+- **THEN** `workflow_dispatch`'s `inputs` are `drive: {required: true}`, `component: {}`, `environment: {}`, `channel: {}`, `after: {}`, `machine: {}` and `start: {}`, in that order, and no other <!-- boom: allow environment -->
 
 ### Requirement: The job runs on the machine the dispatch names
 
@@ -376,7 +376,7 @@ starts a publish (`a-publish-names-what-runs-it-as-an-apply-does`).
 #### Scenario: A publish in AWS and a deploy on GitHub
 
 - **WHEN** the policy names `codebuild` for its publish, declares `alpha/*` moved by `bolt/*`, and an installation that `github-actions` applies
-- **THEN** the workflow's `on` holds `workflow_dispatch` with its six inputs and nothing else, the job names no `if`, and the header names `codebuild`
+- **THEN** the workflow's `on` holds `workflow_dispatch` with its inputs and nothing else, the job names no `if`, and the header names `codebuild`
 
 #### Scenario: The publish goes back to GitHub
 
@@ -394,3 +394,13 @@ name counts there, and its target is asked nothing.
 
 - **WHEN** `live` names `github-actions` and the credential `CF_PRODUCTION`, and `staging` names `codebuild` and the credential `CF_STAGING`
 - **THEN** the answer names `live` with `CF_PRODUCTION` alone, and neither it nor the file names `staging` or `CF_STAGING`
+
+### Requirement: The job ends within an hour
+
+The job SHALL name `timeout-minutes: 60`, so no run of an apply in it goes on after
+its start lapsed (`one-apply-of-an-installation-runs-at-a-time`).
+
+#### Scenario: The job's bound
+
+- **WHEN** `timber init actions` writes the workflow
+- **THEN** its one job holds `timeout-minutes: 60`

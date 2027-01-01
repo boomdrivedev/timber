@@ -26,10 +26,12 @@ on:
       channel: {}
       after: {}
       machine: {}
+      start: {}
 permissions: {}
 jobs:
   timber:
     runs-on: ${{ inputs.machine || 'ubuntu-latest' }}
+    timeout-minutes: 60
     environment:
       name: ${{ inputs.environment }}
       deployment: false

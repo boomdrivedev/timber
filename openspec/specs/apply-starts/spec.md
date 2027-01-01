@@ -356,3 +356,14 @@ start back until it reports or converges again.
 
 - **WHEN** B's run ended refused, and an ask whose `member` is null names its start
 - **THEN** the rule answers a start of B at try 1 that carries the ask
+
+### Requirement: An ask names a start that is held
+
+An ask SHALL count for nothing where it names no start of the installation that
+counts, its own id among them, also where the store holds none, as where every
+deploy of the installation came before timber recorded starts.
+
+#### Scenario: An ask with no start held
+
+- **WHEN** staging runs `beta`'s B by a report, no start of it is held, and at 10:10 an ask names its own id or another as its start
+- **THEN** the ask counts for nothing, and the rule answers nothing

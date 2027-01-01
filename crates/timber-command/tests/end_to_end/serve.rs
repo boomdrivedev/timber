@@ -12,7 +12,8 @@
 //! answers in the checkout, and once an event that the question waits for
 //! is recorded by a command; and its end and its place taken: the line of
 //! why it ends, a service manager's process that stays up and takes the
-//! place of a command's, and a newer command that has an older process end.
+//! place of a command's, and a newer command that has an older process end;
+//! and two homes on one computer, of which one alone has the address.
 //! Each route's answer is a
 //! unit of the lib, `src/commands/serve/serving_process.rs`, and the
 //! asker's reading of each answer at the address another,
@@ -28,12 +29,15 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::keyless::StandIn;
+use crate::own_computer::{self, STUDIO};
 use crate::scratch::{free, git_command, Scratch, POLICY_FILE};
+use crate::starts;
 use git2::{IndexAddOption, Repository, RepositoryInitOptions, Signature};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -542,6 +546,7 @@ impl Consumer {
 /// `seams` as the one binding a checkout is bound to.
 fn binding(seams: timber_seams::Seams) -> Binding {
     Binding {
+        state: None,
         drive: timber_command::profiles::drive_store::drive::open::local(),
         seams,
         store: Source::new(Seam::Store, "fake"),
@@ -672,6 +677,11 @@ impl Publishing {
 
     /// The value the built binary answers `args` with in the repository.
     fn timber(&self, args: &[&str]) -> Value {
+        self.timber_whole(args)["value"].clone()
+    }
+
+    /// The whole document the built binary answers `args` with there.
+    fn timber_whole(&self, args: &[&str]) -> Value {
         let dir = self.scratch.path();
         let mut command = Command::new(crate::program::timber());
         for (name, _) in std::env::vars_os() {
@@ -701,7 +711,7 @@ impl Publishing {
         let answer: Value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|e| panic!("timber {args:?} printed no JSON document ({e}): {said}"));
         assert_eq!(answer["answer"], "ok", "timber {args:?}: {answer}");
-        answer["value"].clone()
+        answer
     }
 
     /// A commit of `message` landed and published: its version.
@@ -757,7 +767,7 @@ fn another_tool_asks_a_drives_versions_on_the_socket() {
         hello,
         json!({
             "hello": "timber",
-            "protocol": 18,
+            "protocol": 19,
             "version": "",
             "managed": false,
             "tree": "unknown",
@@ -922,7 +932,7 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
     assert_eq!(get(address, "/serving.json").0, 200);
     let said = json!({
         "hello": "timber",
-        "protocol": 18,
+        "protocol": 19,
         "version": "0.51.0",
         "managed": true,
         "tree": "unknown",
@@ -943,8 +953,8 @@ fn a_process_ends_idle_and_one_a_service_manager_started_does_not() {
 #[test]
 fn an_address_that_cannot_be_bound_leaves_its_line() {
     let bare = Bare::new();
-    let holder = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = holder.local_addr().unwrap();
+    // An address that is no computer's, so no process holds it either.
+    let address: SocketAddr = "192.0.2.1:7499".parse().unwrap();
     let answer = serve_on(address, &bare.host, LONG, &of("0.51.0", false));
     assert!(
         matches!(answer, Err(timber_seams::SeamError::Unreadable(_))),
@@ -955,6 +965,223 @@ fn an_address_that_cannot_be_bound_leaves_its_line() {
     assert!(line.contains(&address.to_string()), "{line}");
     assert!(!bare.host.state.join("resident/run").exists());
     assert_let_go(&bare.host);
+}
+
+// Requirement: A taken address stops no command
+
+/// A process of `host` at `address`, which another holds, in a thread, once
+/// it answers on its socket.
+fn beside(address: SocketAddr, host: &Host) -> JoinHandle<SeamResult<Served>> {
+    let of_host = host.clone();
+    let server = thread::spawn(move || serve_on(address, &of_host, LONG, &of("0.51.0", true)));
+    until("the process does not answer on its socket", || {
+        assert!(!server.is_finished(), "the process ended");
+        hello(host).is_some()
+    });
+    server
+}
+
+/// Who holds the address, as the process of `host` says.
+fn taken_by(host: &Host) -> Option<Value> {
+    hello(host).and_then(|hello| hello.get("address_taken").cloned())
+}
+
+/// A checkout of `acme/app` in `bare`, whose landing's remote names it.
+fn checkout_in(bare: &Bare) -> PathBuf {
+    let checkout = bare.dir.path().join("app");
+    let repository = Repository::init(&checkout).unwrap();
+    let remote = "https://example.com/acme/app.git";
+    repository.remote("origin", remote).unwrap();
+    fs::create_dir_all(bare.host.config.parent().unwrap()).unwrap();
+    let landing = "[landing]\nbranch = { remote = \"origin\" }\n";
+    fs::write(&bare.host.config, landing).unwrap();
+    checkout
+}
+
+/// `timber status --page` in `checkout` on `host`, at `address`, by a
+/// command that starts no process.
+fn page_at(host: &Host, checkout: &Path, address: SocketAddr) -> SeamResult<String> {
+    let reaching = Reaching::new(&host.state, none_started()).of_version("0.51.0");
+    page(checkout, host, &open::local(), address, &reaching)
+}
+
+/// What a command that needs the address says where another holds it.
+fn refused_page(host: &Host, checkout: &Path, address: SocketAddr) -> String {
+    match page_at(host, checkout, address) {
+        Err(timber_seams::SeamError::Unreadable(u)) => {
+            assert!(u.what.contains(&address.to_string()), "{u:?}");
+            u.said.expect("it says who holds the address")
+        }
+        other => panic!("the page was answered {other:?}"),
+    }
+}
+
+#[test]
+fn a_second_home_publishes_and_takes_the_address_once_the_first_ends() {
+    let first = Bare::new();
+    let (address, holder) = starting(&first.host, of("0.51.0", true), LONG, fresh());
+    let second = Publishing::new();
+    let server = beside(address, &second.host);
+    assert_eq!(taken_by(&second.host), Some(json!("timber")));
+    assert_eq!(taken_by(&first.host), None);
+
+    // A publish and a status by the binary, over the second's own socket.
+    let version = second.publishes("feat: the app");
+    let status = second.timber_whole(&["status"]);
+    assert!(status.to_string().contains(&version), "{status}");
+    let warnings = status["warnings"].as_array().expect("a warning");
+    assert_eq!(warnings.len(), 1, "{status}");
+    let warning = warnings[0].as_str().unwrap();
+    assert!(warning.contains("another user or home"), "{warning}");
+    let published = second.timber_whole(&["verify", &version]);
+    assert!(!published.to_string().contains("another user or home"));
+
+    // A command that needs the address says who holds it.
+    let checkout = &second.scratch.repo.path;
+    let said = refused_page(&second.host, checkout, address);
+    assert!(said.contains("another user or home"), "{said}");
+
+    // The first is untouched, and once it ends the second answers there, by
+    // the same process.
+    assert!(!holder.is_finished());
+    assert_eq!(asked_to_end(&first.host, "9.0.0"), json!([]));
+    assert!(matches!(ended(holder), Ok(Served::Ended(_))));
+    until("the second did not take the address", || {
+        taken_by(&second.host).is_none()
+    });
+    let answered = page_at(&second.host, checkout, address);
+    assert_eq!(answered, Ok(format!("http://{address}/acme/app/status")));
+    assert_eq!(json(address, "/acme/app/status.json").0, 200);
+    let status = second.timber_whole(&["status"]);
+    assert_eq!(status.get("warnings"), None, "{status}");
+    assert_eq!(asked_to_end(&second.host, "9.0.0"), json!([]));
+    assert!(matches!(ended(server), Ok(Served::Ended(_))));
+}
+
+/// An address in front of the process at `server`, which answers there as that
+/// process does; and how many connections came to it.
+fn counted(server: SocketAddr) -> (SocketAddr, Arc<AtomicUsize>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let came = Arc::clone(&count);
+    thread::spawn(move || {
+        for asker in listener.incoming() {
+            came.fetch_add(1, Ordering::SeqCst);
+            let asker = asker.unwrap();
+            let process = TcpStream::connect(server).unwrap();
+            for (from, to) in [(&asker, &process), (&process, &asker)] {
+                let (mut from, mut to) = (from.try_clone().unwrap(), to.try_clone().unwrap());
+                // Either end may close first, which ends its direction alone.
+                thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        }
+    });
+    (address, count)
+}
+
+/// A launch hands on a start in a home whose process has not the address. The
+/// deploy reads its version and records its begin and its end over its own
+/// home's socket, and the process of the other home hears nothing of it.
+#[test]
+fn a_deploy_of_a_second_home_records_its_run_and_asks_the_first_nothing() {
+    let first = Bare::new();
+    let (its, holder) = starting(&first.host, of("0.51.0", true), LONG, fresh());
+    let (address, came) = counted(its);
+
+    let second = own_computer::Host::new();
+    second.signs_as(STUDIO);
+    second.deploys_at_the_revision();
+    let root = second.scratch.path();
+    let host = host_in(&root);
+    let server = beside(address, &host);
+    assert_eq!(taken_by(&host), Some(json!("timber")));
+    let looked = came.load(Ordering::SeqCst);
+    assert!(looked > 0, "the second never looked who has the address");
+
+    let (version, index) = second.published(&second.land("feat: the site"));
+    let (code, followed) = second.timber(&["follow", &version]);
+    assert_eq!(code, Some(0), "{followed}");
+    let store = starts::store(&host.state, None, &second.scratch.repo.path);
+    let start = starts::started(&store, "repository", "production");
+    let file = root.join("launch.json");
+    let params = json!({
+        "drive": "local",
+        "component": "repository",
+        "installation": "production",
+        "start": start,
+    });
+    fs::write(&file, params.to_string()).unwrap();
+    let (code, applied) = second.timber(&["apply", "--yes", "--params", file.to_str().unwrap()]);
+
+    assert_eq!(code, Some(0), "{applied}");
+    assert_eq!(applied["start"], start.as_str(), "{applied}");
+    assert_eq!(applied["value"]["applied"], true, "{applied}");
+    assert_eq!(second.runs(), index);
+    let events = store.apply_events(None).unwrap().events;
+    let begins: Vec<_> = events
+        .iter()
+        .filter(|event| event.name == "v1.ApplyJobStarted")
+        .collect();
+    assert_eq!(begins.len(), 1, "{events:?}");
+    assert_eq!(begins[0].args["start"], start.as_str(), "{begins:?}");
+    let ends = starts::ends(&store, "repository", "production");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["start"], start.as_str(), "{ends:?}");
+    assert_eq!(ends[0]["run"], begins[0].args["run"], "{ends:?}");
+    assert_eq!(ends[0]["answer"]["type"], "converged", "{ends:?}");
+
+    // The second's process led the store throughout, still without the address.
+    assert_eq!(taken_by(&host), Some(json!("timber")));
+    assert_eq!(came.load(Ordering::SeqCst), looked);
+    assert!(!first.host.state.join("stores/timber_local").exists());
+    drop(store);
+    assert_eq!(asked_to_end(&host, "9.0.0"), json!([]));
+    assert!(matches!(ended(server), Ok(Served::Ended(_))));
+    assert_eq!(asked_to_end(&first.host, "9.0.0"), json!([]));
+    assert!(matches!(ended(holder), Ok(Served::Ended(_))));
+}
+
+#[test]
+fn an_address_that_another_program_holds_is_left_to_it_and_said() {
+    // On one address and on each of the computer's, which macOS would let
+    // another program bind over.
+    for held in ["127.0.0.1", "0.0.0.0"] {
+        let address = free();
+        let program = std::net::TcpListener::bind((held, address.port())).unwrap();
+        program.set_nonblocking(true).unwrap();
+        let bare = Bare::new();
+        let checkout = checkout_in(&bare);
+        let server = beside(address, &bare.host);
+        assert_eq!(taken_by(&bare.host), Some(json!("program")), "{held}");
+        let said = refused_page(&bare.host, &checkout, address);
+        assert!(said.starts_with("Another program"), "{said}");
+
+        // Past a few of its tries, the program still has each connection.
+        thread::sleep(Duration::from_secs(3));
+        assert_eq!(taken_by(&bare.host), Some(json!("program")), "{held}");
+        while program.accept().is_ok() {}
+        let _asker = TcpStream::connect(address).unwrap();
+        until("the program lost its address", || program.accept().is_ok());
+        assert!(!server.is_finished());
+        assert_eq!(asked_to_end(&bare.host, "9.0.0"), json!([]));
+        assert!(matches!(ended(server), Ok(Served::Ended(_))));
+    }
+}
+
+#[test]
+fn another_homes_timber_at_the_address_is_not_taken_for_ones_own() {
+    let first = Bare::new();
+    let (address, holder) = starting(&first.host, of("0.51.0", true), LONG, fresh());
+    let second = Bare::new();
+    let checkout = checkout_in(&second);
+    let said = refused_page(&second.host, &checkout, address);
+    assert!(said.contains("another user or home"), "{said}");
+    assert_eq!(asked_to_end(&first.host, "9.0.0"), json!([]));
+    assert!(matches!(ended(holder), Ok(Served::Ended(_))));
 }
 
 /// SIGTERM sent to this program ends the one process that it serves with an

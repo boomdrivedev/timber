@@ -1313,8 +1313,8 @@ configuration's.
 
 #### Scenario: A deploy in the version's own folder
 
-- **WHEN** `timber apply` runs for `d1` on an attached host, and the version's runs are made in a folder outside the checkout
-- **THEN** the version is read with the host's statement for the origin that the command's `TIMBER_CLOUD` names
+- **WHEN** a launch hands `timber apply` a start of `d1` on an attached host, and the version's runs are made in a folder outside the checkout
+- **THEN** the version is read with the host's statement for the origin that the command's `TIMBER_CLOUD` names, and the run's end is recorded under the start
 
 #### Scenario: A record of another drive at the same host
 

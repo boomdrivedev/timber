@@ -26,7 +26,7 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use timber_seams::{Ended, SeamError, SeamResult, Why};
+use timber_seams::{Ended, SeamError, SeamResult, Tried, Why};
 
 use super::runs::Operation;
 use super::table::Named;
@@ -132,7 +132,8 @@ impl Operation<'_> {
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
         let tool = self.tool("bun");
-        let ran = tool.ran(Some(&locked), &INSTALL, &drop, &set)?;
+        let ran = tool.ran(Some(&locked), &INSTALL, &drop, &set);
+        let ran = ran.map_err(|not| not.tried(Tried::Install))?;
         if ran.code == Some(0) {
             return Ok(());
         }
@@ -147,7 +148,8 @@ impl Operation<'_> {
         }
         Err(tool
             .unreadable(&INSTALL, said)
-            .ended(ran.code.map(Ended::Code)))
+            .ended(ran.code.map(Ended::Code))
+            .tried(Tried::Install))
     }
 
     /// Each secret that timber knows of, the longest first, so one that
@@ -407,6 +409,15 @@ mod tests {
         apply_given(&checkout, ".", &Given::none()).unwrap_err();
         assert_eq!(bun.calls().len(), 1);
         assert!(tool.calls().is_empty());
+    }
+
+    #[test]
+    fn an_install_that_fails_says_that_it_could_not_install() {
+        let _bun = failing("no such package");
+        let checkout = checkout(&[("bun.lock", "{}")]);
+        let not = apply(&checkout, ".").unwrap_err().to_string();
+        assert!(not.contains("could not install packages with bun"), "{not}");
+        assert!(not.contains("no such package"), "{not}");
     }
 
     #[test]

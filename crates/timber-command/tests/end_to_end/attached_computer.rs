@@ -1,6 +1,6 @@
 //! A computer that is attached to its drive's account, end to end: the built
 //! binary publishes into the registry that the cloud names for the drive, and
-//! applies the version. The registry is a real one behind a
+//! applies by a start that a launch hands on. The registry is a real one behind a
 //! gate that takes no request without the token of the cloud's token service, which
 //! gives one for the computer's statement alone. The serving process is the test's
 //! own, on the socket in timber's state folder: it names the registry and gives the
@@ -20,6 +20,7 @@ use timber_command::profiles::drive_store::drive::protocol::{Answer, Ask, Asked,
 
 use crate::own_computer::{answered, command, Host, STUDIO};
 use crate::registry::{Kind, Proxy, Server};
+use crate::starts;
 
 /// The computer's statement, and the token that the cloud gives for it.
 const STATEMENT: &str = "statement-of-the-computer";
@@ -118,9 +119,9 @@ fn attach(config: &Path) {
 
 // Requirement: An attached host's reader signs in to the hosted registry
 
-/// The deploy's program runs in the folder made for the version, which is not the
-/// checkout that the command was started in, and the version is read from the
-/// drive's registry with the computer's own sign-in.
+/// A launch hands on a start. The deploy's program runs in the folder made for the
+/// version, which is not the checkout that the command was started in, and the
+/// version is read from the drive's registry with the computer's own sign-in.
 #[test]
 fn a_deploy_in_its_versions_folder_reads_the_version_as_the_attached_computer() {
     let server = Server::start(Kind::Zot);
@@ -154,10 +155,23 @@ fn a_deploy_in_its_versions_folder_reads_the_version_as_the_attached_computer() 
     let (version, index) = (text("version"), text("index"));
     timber(&["follow", &version, "--drive", "d1"]);
 
+    let start = {
+        let store = starts::store(&state, Some("d1"), &repo.path);
+        starts::started(&store, "repository", "production")
+    };
+    let file = root.join("launch.json");
+    let params = json!({
+        "drive": "d1",
+        "component": "repository",
+        "installation": "production",
+        "start": start,
+    });
+    fs::write(&file, params.to_string()).unwrap();
     registry.passed();
     statements.lock().unwrap().clear();
-    let applied = timber(&["apply", "production", "--drive", "d1"]);
+    let applied = timber(&["apply", "--yes", "--params", file.to_str().unwrap()]);
 
+    assert_eq!(applied["start"], start.as_str(), "{applied}");
     assert_eq!(applied["value"]["applied"], true, "{applied}");
     assert_eq!(host.runs(), index);
     let ran_in = fs::read_to_string(host.folder.with_extension("at")).unwrap();
@@ -175,4 +189,10 @@ fn a_deploy_in_its_versions_folder_reads_the_version_as_the_attached_computer() 
     };
     assert!(was(401, "/v2/"), "the registry wanted no sign-in: {read:?}");
     assert!(was(200, "/v2/acme/shop/"), "no version was read: {read:?}");
+
+    let store = starts::store(&state, Some("d1"), &repo.path);
+    let ends = starts::ends(&store, "repository", "production");
+    assert_eq!(ends.len(), 1, "{ends:?}");
+    assert_eq!(ends[0]["start"], start.as_str(), "{ends:?}");
+    assert_eq!(ends[0]["answer"]["type"], "converged", "{ends:?}");
 }

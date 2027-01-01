@@ -4,7 +4,9 @@
 //! last answered it, which it answers as last read once made
 //! unreachable; and beside the chains, each publish, report, refusal,
 //! policy and signed policy it is given, in memory, and the sync a test
-//! sets, no backend where it sets none
+//! sets, no backend where it sets none; and in one order what timber's rule of
+//! when reads, a start, a run and an ask among it, with another writer's
+//! event where a test places one
 //! (timbers-records-are-events-of-its-store-for-each-drive,
 //! a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it);
 //! and its tree, whose size counts the events it holds and whose root is a
@@ -15,15 +17,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use timber_seams::domain::{Root, Tree};
 use timber_seams::keys::Place;
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope,
-    HeldReport, HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom,
-    Placed, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy,
-    StoreSync, VersionNotes, Why,
+    utc, ActRefused, AppliedTo, ApplyAnswer, ApplyEvents, ApplyRecord, Chain, ChannelId,
+    ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore, EndsWith, Envelope, HeldReport,
+    HeldReports, HeldSignedPolicies, InstallationName, InstallationReport, NotesFrom, Placed,
+    Promotion, Publish, Read, Record, RepositoryName, Seam, SeamError, SeamResult, SignedPolicy,
+    Stood, StoreEvent, StoreSync, VersionNotes, Why,
 };
 
 use timber_seams::{Claim, ClaimKind, NamedRepository, Taken, Took};
@@ -35,6 +38,9 @@ use crate::{Fake, Fault, Times, NOW};
 const STORE: &str = "timber";
 const DRIVE: &str = "local";
 const HOST: &str = "fake";
+
+/// The repository that the fake's events name.
+pub const REPOSITORY: &str = "acme/app";
 
 /// The root of the fake tree of `size` events: the SHA-256 of the words
 /// `fake tree` and the size, in base64 with its padding, as a checkpoint
@@ -54,6 +60,8 @@ pub enum DriveStoreOp {
     Append,
     Chain,
     Record,
+    RecordApply,
+    ApplyEvents,
     Published,
     Reports,
     Refusals,
@@ -69,7 +77,8 @@ pub enum DriveStoreOp {
 }
 
 /// The act of a record, which a test faults apart from the others: a
-/// publish, a report, a refusal, a policy or a signed policy.
+/// publish, a report, a refusal, a policy, a signed policy, or a start, a
+/// begin, an end, a lapse or an ask of an apply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Recording {
     Publish,
@@ -77,6 +86,11 @@ pub enum Recording {
     Refusal,
     Policy,
     SignedPolicy,
+    Start,
+    Begin,
+    End,
+    Lapse,
+    Again,
 }
 
 impl Recording {
@@ -89,6 +103,110 @@ impl Recording {
             Record::SignedPolicy(_) => Recording::SignedPolicy,
         }
     }
+
+    fn of_apply(record: &ApplyRecord) -> Recording {
+        match record {
+            ApplyRecord::Start(_) => Recording::Start,
+            ApplyRecord::Begin(_) => Recording::Begin,
+            ApplyRecord::End { .. } => Recording::End,
+            ApplyRecord::Lapse(_) => Recording::Lapse,
+            ApplyRecord::Again(_) => Recording::Again,
+        }
+    }
+}
+
+/// `record` as an event of the published form.
+fn event_of(record: &ApplyRecord) -> StoreEvent {
+    let of = record.of();
+    let (name, own) = match record {
+        ApplyRecord::Start(start) => (
+            "v1.ApplyStarted",
+            json!({
+                "id": start.id, "channel": start.channel, "index": start.index,
+                "try": start.try_, "wait_until": utc(start.wait_until), "at": utc(start.at),
+                "by": "command-line", "replaces": start.replaces, "asked": start.asked,
+            }),
+        ),
+        ApplyRecord::Begin(begin) => (
+            "v1.ApplyJobStarted",
+            json!({ "start": begin.start, "run": begin.run, "at": utc(begin.at) }),
+        ),
+        ApplyRecord::End { end, .. } => {
+            let stopped = |type_: &str, source: &timber_seams::Source, words: &str| {
+                json!({
+                    "type": type_, "words": words,
+                    "source": { "seam": source.seam, "profile": source.profile },
+                })
+            };
+            let answer = match &end.answer {
+                ApplyAnswer::Converged { index } => json!({ "type": "converged", "index": index }),
+                ApplyAnswer::Refused { source, words } => stopped("refused", source, words),
+                ApplyAnswer::Unreadable { source, words } => stopped("unreadable", source, words),
+                ApplyAnswer::Absent { source, words } => stopped("absent", source, words),
+            };
+            (
+                "v1.ApplyFinished",
+                json!({
+                    "start": end.start, "run": end.run, "answer": answer, "at": utc(end.at),
+                }),
+            )
+        }
+        ApplyRecord::Lapse(lapse) => (
+            "v1.ApplyTimedOut",
+            json!({ "start": lapse.start, "run": lapse.run, "at": utc(lapse.at) }),
+        ),
+        ApplyRecord::Again(ask) => (
+            "v1.ApplyRetryRequested",
+            json!({ "start": ask.start, "id": ask.id, "member": null, "at": utc(ask.at) }),
+        ),
+    };
+    event(name, Some(of), own)
+}
+
+/// The event `name` of the fake's repository and of the installation `of`,
+/// with its `own` arguments.
+fn event(name: &str, of: Option<&AppliedTo>, own: Value) -> StoreEvent {
+    let mut args = own;
+    args["repository"] = REPOSITORY.into();
+    if let Some(of) = of {
+        args["component"] = json!(of.component);
+        args["installation"] = json!(of.installation);
+    }
+    StoreEvent {
+        name: name.into(),
+        args,
+        skippable: false,
+    }
+}
+
+/// The report's event, as the rule reads it.
+fn reported(report: &InstallationReport) -> StoreEvent {
+    let of = AppliedTo {
+        component: report.component.clone(),
+        installation: report.installation.clone(),
+    };
+    let own = json!({ "channel": report.channel, "index": report.index });
+    event("v1.Reported", Some(&of), own)
+}
+
+/// The policy's event.
+fn declared(policy: &DeclaredPolicy) -> StoreEvent {
+    let own = json!({
+        "branch": policy.branch, "revision": policy.revision,
+        "installations": policy.installations, "channels": policy.channels,
+    });
+    event("v1.Declared", None, own)
+}
+
+/// The event of the move that `promotion` holds of `channel`, none where it
+/// holds none.
+fn moved(channel: &ChannelId, promotion: &Envelope) -> Option<StoreEvent> {
+    let claim = Claim::from_envelope(promotion)?;
+    let to = Promotion::of(&claim)?.to;
+    let own = json!({
+        "component": channel.component_name(), "channel": channel.name, "index": to.index,
+    });
+    Some(event("v1.Promoted", None, own))
 }
 
 /// A promotion claim held, and the predecessor it named.
@@ -108,6 +226,13 @@ struct Interposed {
     left: usize,
 }
 
+/// Another writer's event, held just before the fake's next record of `act`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PlacedBefore {
+    act: Recording,
+    event: StoreEvent,
+}
+
 /// Each channel's chain, in the order held; the claims other hosts append
 /// between the fake's own appends; per channel, the claims it
 /// last answered and when, by the fakes' clock, [`NOW`]; each publish,
@@ -118,7 +243,10 @@ struct Interposed {
 /// it answers with once unreachable. `events` holds the digest of the
 /// envelope that each event holds, none where it holds none, in the order
 /// recorded, so an event's number is its position from 1; `unplaced` the
-/// envelopes a test scripted as held with no place yet.
+/// envelopes a test scripted as held with no place yet. `ledger` holds, in
+/// the one order, each event that the rule of when reads; `applies` what the
+/// core recorded of an apply; `before` another writer's events that wait for
+/// a record; and `waiting` the words of a cloud that takes no record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DriveStoreState {
     chains: BTreeMap<ChannelId, Vec<Link>>,
@@ -145,6 +273,11 @@ pub struct DriveStoreState {
     sync: StoreSync,
     unreachable: Option<String>,
     recording: Vec<(Recording, Fault, Times)>,
+    ledger: Vec<StoreEvent>,
+    names_before: Vec<String>,
+    applies: Vec<ApplyRecord>,
+    before: Vec<PlacedBefore>,
+    waiting: Option<String>,
 }
 
 impl DriveStoreState {
@@ -209,6 +342,34 @@ impl DriveStoreState {
             .max()
     }
 
+    /// Takes `event` as another writer's, or as the core's own.
+    fn holds(&mut self, event: StoreEvent) {
+        self.events.push(None);
+        self.ledger.push(event);
+    }
+
+    /// Takes each event that a test placed before the next record of `act`.
+    fn placed_before(&mut self, act: Recording) {
+        let (now, later) = std::mem::take(&mut self.before)
+            .into_iter()
+            .partition(|placed| placed.act == act);
+        self.before = later;
+        let now: Vec<PlacedBefore> = now;
+        for placed in now {
+            self.holds(placed.event);
+        }
+    }
+
+    /// Holds `report` once, by its envelope.
+    fn holds_report(&mut self, report: &InstallationReport) {
+        let digest = report.envelope.digest();
+        if !self.reports.iter().any(|r| r.envelope.digest() == digest) {
+            self.events.push(Some(digest));
+            self.reports.push(report.clone());
+            self.ledger.push(reported(report));
+        }
+    }
+
     /// The source's words where it cannot be reached and the drive store never
     /// answered from it, which its read, its publishes and its refusals
     /// answer unreadable with, and its policies too.
@@ -243,6 +404,11 @@ impl Default for DriveStoreState {
             sync: StoreSync::NoBackend,
             unreachable: None,
             recording: Vec::new(),
+            ledger: Vec::new(),
+            names_before: Vec::new(),
+            applies: Vec::new(),
+            before: Vec::new(),
+            waiting: None,
         }
     }
 }
@@ -336,15 +502,21 @@ impl FakeDriveStore {
     /// its own record and nothing answered yet, as the drive store over a root
     /// a repository moved to reads the chains it moved with.
     pub fn chains_copied(&self) -> FakeDriveStore {
-        let (chains, events) = {
+        let (chains, events, ledger) = {
             let state = self.state();
-            (state.chains.clone(), state.events.clone())
+            let moves = state.ledger.iter().filter(|e| e.name == "v1.Promoted");
+            (
+                state.chains.clone(),
+                state.events.clone(),
+                moves.cloned().collect(),
+            )
         };
         Fake::with(
             Seam::DriveStore,
             DriveStoreState {
                 chains,
                 events,
+                ledger,
                 ..DriveStoreState::default()
             },
         )
@@ -442,6 +614,70 @@ impl FakeDriveStore {
         state.rebuilt += 1;
     }
 
+    /// The policy of `main` that a landing declared, recorded as another
+    /// writer's: each `(component, installation, channel)`, the installation
+    /// following the channel.
+    pub fn declares(&self, follows: &[(&ComponentName, &InstallationName, &ChannelName)]) {
+        let installations: Vec<Value> = follows
+            .iter()
+            .map(|(component, installation, channel)| {
+                json!({ "component": component, "installation": installation, "channel": channel })
+            })
+            .collect();
+        let own = json!({
+            "branch": "main", "revision": "4f2a9c1", "installations": installations,
+            "channels": [],
+        });
+        self.place_event(event("v1.Declared", None, own));
+    }
+
+    /// `event` held now at the end of the store's order, as another writer's.
+    pub fn place_event(&self, event: StoreEvent) {
+        self.state().holds(event);
+    }
+
+    /// The repository was named `name`, an owner and a name, before the one that
+    /// it has now: what is held so far is of that name, and is answered once the
+    /// name is handed ([`DriveStore::across`]).
+    pub fn renamed_from(&self, name: &str) {
+        let mut state = self.state();
+        for event in &mut state.ledger {
+            event.args["repository"] = name.into();
+        }
+        state.names_before.push(name.into());
+    }
+
+    /// `record` held now at the end of the store's order, as another
+    /// writer's: the cloud's start or lapse, or another computer's run.
+    pub fn place_apply(&self, record: &ApplyRecord) {
+        self.place_event(event_of(record));
+    }
+
+    /// `record`, another writer's, held just before the core's next record of
+    /// `act`.
+    pub fn place_apply_before(&self, act: Recording, record: &ApplyRecord) {
+        self.state().before.push(PlacedBefore {
+            act,
+            event: event_of(record),
+        });
+    }
+
+    /// The cloud takes no record from now on, for `words`: each is held as
+    /// waiting, and the events are answered as last read.
+    pub fn cloud_away(&self, words: impl Into<String>) {
+        self.state().waiting = Some(words.into());
+    }
+
+    /// The cloud takes every record that waits, and each after.
+    pub fn cloud_back(&self) {
+        self.state().waiting = None;
+    }
+
+    /// What the core recorded of each apply, in the order recorded.
+    pub fn applies_recorded(&self) -> Vec<ApplyRecord> {
+        self.state().applies.clone()
+    }
+
     /// Every refusal recorded, in the order recorded, read with no call.
     pub fn refusals_recorded(&self) -> Vec<ActRefused> {
         self.state().refusals.clone()
@@ -517,6 +753,7 @@ impl DriveStore for FakeDriveStore {
                 for envelope in now {
                     let predecessor = chain.last().map(|l| l.promotion.digest());
                     s.events.push(Some(envelope.digest()));
+                    s.ledger.extend(moved(channel, &envelope));
                     chain.push(Link {
                         promotion: envelope,
                         predecessor,
@@ -539,6 +776,7 @@ impl DriveStore for FakeDriveStore {
                     predecessor: predecessor.cloned(),
                 });
                 s.events.push(Some(promotion.digest()));
+                s.ledger.extend(moved(channel, promotion));
                 Ok(promotion.digest())
             },
         )
@@ -617,11 +855,7 @@ impl DriveStore for FakeDriveStore {
                     }
                 }
                 Record::Report(report) => {
-                    let digest = report.envelope.digest();
-                    if !s.reports.iter().any(|r| r.envelope.digest() == digest) {
-                        s.events.push(Some(digest));
-                        s.reports.push(report.clone());
-                    }
+                    s.holds_report(report);
                 }
                 Record::Refusal(refused) => {
                     s.events.push(None);
@@ -644,13 +878,113 @@ impl DriveStore for FakeDriveStore {
                             None => policy.declares_nothing(),
                         };
                     if !held {
-                        s.events.push(None);
+                        s.holds(declared(policy));
                         s.policies.push(policy.clone());
                     }
                 }
             }
             Ok(())
         })
+    }
+
+    /// An end's report or refusal is held first, both or neither, and each
+    /// event that a test placed before this act ahead of them. One that the
+    /// cloud does not take waits with its words.
+    fn record_apply(&self, record: &ApplyRecord) -> SeamResult<Stood> {
+        let given = json!({ "record": record });
+        let what = record.what();
+        self.ask(
+            DriveStoreOp::RecordApply,
+            given,
+            what.clone(),
+            |s, source| {
+                let act = Recording::of_apply(record);
+                if let Some(fault) = taken(&mut s.recording, act) {
+                    return Err(match fault {
+                        Fault::Refused(words) => SeamError::refused(source, Why::Said, Some(words)),
+                        Fault::Unreadable(words) => {
+                            SeamError::unreadable(source, what, Some(words))
+                        }
+                    });
+                }
+                s.placed_before(act);
+                if let ApplyRecord::End {
+                    with: Some(with), ..
+                } = record
+                {
+                    match with.as_ref() {
+                        EndsWith::Report(report) => s.holds_report(report),
+                        EndsWith::Refusal(refused) => {
+                            s.events.push(None);
+                            s.refusals.push(refused.clone());
+                        }
+                    }
+                }
+                s.holds(event_of(record));
+                s.applies.push(record.clone());
+                Ok(match s.waiting.as_ref().or(s.unreachable.as_ref()) {
+                    Some(words) => Stood::Waits(words.clone()),
+                    None => Stood::Held,
+                })
+            },
+        )
+    }
+
+    fn apply_events(&self, of: Option<&AppliedTo>) -> SeamResult<ApplyEvents> {
+        self.ask(
+            DriveStoreOp::ApplyEvents,
+            json!({ "of": of }),
+            "the events of an apply",
+            |s, _| {
+                let is = |event: &StoreEvent, key: &str, named: &str| {
+                    event.args.get(key).and_then(Value::as_str) == Some(named)
+                };
+                // One of another name is answered once that name is handed.
+                let mut before = s.names_before.clone();
+                before.retain(|name| {
+                    let mut handed = s.across.iter();
+                    handed.any(|root| root.lowercased().to_string() == *name)
+                });
+                let events = s.ledger.iter().filter(|event| {
+                    let named = event.args.get("repository").and_then(Value::as_str);
+                    let other = named.is_some_and(|named| {
+                        s.names_before.iter().any(|b| b == named)
+                            && !before.iter().any(|b| b == named)
+                    });
+                    if other {
+                        return false;
+                    }
+                    let Some(of) = of else { return true };
+                    match event.name.as_str() {
+                        "v1.Promoted" | "v1.ChannelClosed" => {
+                            is(event, "component", of.component.as_str())
+                        }
+                        "v1.Reported"
+                        | "v1.ApplyStarted"
+                        | "v1.ApplyJobStarted"
+                        | "v1.ApplyFinished"
+                        | "v1.ApplyTimedOut"
+                        | "v1.ApplyRetryRequested" => {
+                            is(event, "component", of.component.as_str())
+                                && is(event, "installation", of.installation.as_str())
+                        }
+                        _ => true,
+                    }
+                });
+                Ok(ApplyEvents {
+                    repository: REPOSITORY.into(),
+                    events: events.cloned().collect(),
+                    before,
+                    read: match s.waiting.as_ref().or(s.unreachable.as_ref()) {
+                        Some(words) => Read::Kept {
+                            at: NOW,
+                            said: words.clone(),
+                        },
+                        None => Read::Source,
+                    },
+                })
+            },
+        )
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {

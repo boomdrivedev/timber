@@ -51,6 +51,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use serde_json::Value;
 use tempfile::TempDir;
@@ -110,18 +111,19 @@ impl Of<'_> {
 }
 
 /// The checkout that runs are made in: the one bound, or another in its place for
-/// as long as an act says ([`Target::run_in`]).
+/// as long as an act says ([`Target::run_in`]). Its clones share that other one, since
+/// a target of a repository's definition is made before the folder that a run makes.
 #[derive(Clone)]
 struct Checkout {
     bound: PathBuf,
-    instead: RefCell<Option<PathBuf>>,
+    instead: Rc<RefCell<Option<PathBuf>>>,
 }
 
 impl Checkout {
     fn of(bound: &Path) -> Checkout {
         Checkout {
             bound: bound.to_path_buf(),
-            instead: RefCell::default(),
+            instead: Rc::default(),
         }
     }
 

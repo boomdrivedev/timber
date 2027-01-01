@@ -3,7 +3,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 # The last three are for the tests alone: the bindings files that the flake's
 # module renders, the herdr plugin's documents, and the Boomdrive plugin's kinds.
-dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}, {id: 'plugin-boomdrive', scope: 'development'}]
+dependsOn: [seams, starts, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}, {id: 'plugin-boomdrive', scope: 'development'}]
 
 # Each task run by hand that builds a program builds it in a target folder of
 # its own, so it writes no program that a test of another run starts.

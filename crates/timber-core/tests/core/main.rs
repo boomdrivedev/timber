@@ -40,6 +40,7 @@ mod record;
 mod release;
 mod render;
 mod results;
+mod runs;
 mod setup;
 mod soak;
 mod standing;

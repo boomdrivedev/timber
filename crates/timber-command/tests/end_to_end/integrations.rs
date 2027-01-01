@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 use timber_command::profiles::policy::file::PolicyFile;
-use timber_seams::{InstallationName, Policy, Revision};
+use timber_seams::{DriveStore as _, InstallationName, Policy, Revision, SeamError};
 
 use crate::credentials::{World, FILES, NAME, VALUE};
 use crate::scratch::{Scratch, MAIN, POLICY_FILE};
@@ -360,6 +360,22 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
             wrong.push(format!("{name}: {why:?}, {}", last["description"]));
         }
     }
+    // Nor does the store, whose ends the cloud and a status show. A program that
+    // failed is no refusal, so the store holds none.
+    let store = world.store();
+    let events = store.apply_events(None).unwrap().events;
+    let ends = events.iter().filter(|e| e.name == "v1.ApplyFinished");
+    let ends: Vec<String> = ends.map(|end| end.args["answer"].to_string()).collect();
+    assert_eq!(ends.len(), TARGETS.len(), "{ends:?}");
+    for end in &ends {
+        assert!(end.contains("exit code 3"), "{end}");
+        assert!(!end.contains(VALUE) && !end.contains(ENCODED), "{end}");
+    }
+    let refusals = store.refusals();
+    assert!(
+        matches!(refusals, Err(SeamError::Absent(_))),
+        "{refusals:?}"
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let installer = world.read("installer");
     assert!(!installer.is_empty(), "no packages were installed");

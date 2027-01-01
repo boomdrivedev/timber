@@ -95,7 +95,17 @@ impl SeamError {
             what: source.shows(what.into()),
             said: said.map(|said| source.shows(said)),
             ended: None,
+            by_the_system: false,
+            tried: Tried::Read,
         })
+    }
+
+    /// This answer, of a program that ran for `tried`, where it is unreadable.
+    pub fn tried(mut self, tried: Tried) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.tried = tried;
+        }
+        self
     }
 
     /// This answer, whose program ended as `ended` says, where it could not
@@ -103,6 +113,15 @@ impl SeamError {
     pub fn ended(mut self, ended: Option<Ended>) -> Self {
         if let SeamError::Unreadable(u) = &mut self {
             u.ended = ended;
+        }
+        self
+    }
+
+    /// This answer, whose words are the operating system's and none of a program's,
+    /// where it could not be read for that.
+    pub fn by_the_system(mut self) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.by_the_system = true;
         }
         self
     }
@@ -130,7 +149,13 @@ impl SeamError {
         match self {
             SeamError::Absent(a) => format!("{} holds no {}", a.source, a.what),
             SeamError::Refused(r) => format!("{} refused: {}", r.source, r.why),
-            SeamError::Unreadable(u) => format!("{} could not read {}", u.source, u.what),
+            SeamError::Unreadable(u) => match u.tried {
+                Tried::Read => format!("{} could not read {}", u.source, u.what),
+                Tried::Install => {
+                    format!("{} could not install packages with {}", u.source, u.what)
+                }
+                Tried::Deploy => format!("{} could not deploy with {}", u.source, u.what),
+            },
         }
     }
 
@@ -228,6 +253,27 @@ pub struct Unreadable {
     /// that and none of its words. No written form holds it.
     #[serde(skip)]
     pub ended: Option<Ended>,
+    /// Whether the words are the operating system's, which could not start the
+    /// program, as one that is missing, or not follow it, so that they repeat
+    /// nothing that the program was handed. No written form holds it.
+    #[serde(skip)]
+    pub by_the_system: bool,
+    /// What the program ran for, which timber's own words name. The answer is
+    /// unreadable for each, since nobody knows then what is there. No written form
+    /// holds it.
+    #[serde(skip)]
+    pub tried: Tried,
+}
+
+/// What a program that failed ran for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tried {
+    #[default]
+    Read,
+    /// The packages of a target's program.
+    Install,
+    /// To put a version there.
+    Deploy,
 }
 
 /// How a program that failed ended: with an exit code, or by timber at the

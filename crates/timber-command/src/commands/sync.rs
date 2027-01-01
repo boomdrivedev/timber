@@ -1013,6 +1013,23 @@ mod serving_reached {
         assert_eq!(reached.heard, Vec::<String>::new());
     }
 
+    /// What answers at the address is then another home's.
+    #[test]
+    fn of_a_home_that_has_not_the_address_is_unreadable_saying_who_has_it() {
+        let mut said = hello(PROTOCOL, "0.51.0", false);
+        said["address_taken"] = json!("timber");
+        let reached = reached("0.51.0", said, |_| refusal("it runs on"));
+        match reached.found {
+            Err(SeamError::Unreadable(u)) => {
+                let said = u.said.unwrap();
+                assert!(said.contains("another user or home"), "{said}");
+            }
+            other => panic!("the process was found: {other:?}"),
+        }
+        assert_eq!(reached.starts, 0);
+        assert_eq!(reached.heard, Vec::<String>::new());
+    }
+
     #[test]
     fn of_an_older_protocol_is_used_with_the_words() {
         let reached = reached("0.51.0", hello(8, "", false), |_| {

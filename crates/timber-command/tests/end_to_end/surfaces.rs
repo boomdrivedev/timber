@@ -20,6 +20,7 @@ use timber_core::RepositoryName;
 /// The world's fakes as the one binding a surface is handed.
 fn binding(world: &FakeWorld) -> Binding {
     Binding {
+        state: None,
         drive: timber_command::profiles::drive_store::drive::open::local(),
         seams: world.seams(),
         store: world.store(),

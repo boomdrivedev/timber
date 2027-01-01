@@ -6,6 +6,9 @@ description = "What timber does with its seams: Part A of the statement, naming 
 
 [dependencies]
 timber-seams = { path = "../timber-seams" }
+# timber's rule of when, which every apply asks
+# (a-start-counts-only-where-timbers-rule-makes-it).
+timber-starts = { path = "../timber-starts" }
 timber-verify = { path = "../timber-verify" }
 anyhow.workspace = true
 base64.workspace = true
