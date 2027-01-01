@@ -3288,6 +3288,40 @@ mod tests {
         }
     }
 
+    /// The cloud refuses the push: another try brings nothing, so the job fails at
+    /// once with the cloud's reason.
+    #[test]
+    fn a_job_whose_push_the_cloud_refuses_fails_with_its_reason() {
+        let refused: fn(&timber_fakes::FakeDriveStore) = |store| {
+            store.set_sync(timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+                connected: true,
+                waiting: 1,
+                last_error: None,
+                token_refusal: None,
+                push_refusal: Some(timber_seams::PushRefusal {
+                    event: "v1.ApplyFinished".into(),
+                    reason: "its schema is not known here".into(),
+                    since: MOMENT,
+                }),
+            }))
+        };
+        let went = away(
+            true,
+            &[],
+            (Duration::ZERO, NET_GONE),
+            vec![(5 * MINUTE, refused)],
+        );
+        assert_eq!(went.code, render::NO_END, "{}", went.printed);
+        assert!(went.took < 6 * MINUTE, "{:?}", went.took);
+        for part in [
+            "was deployed",
+            "refused the push of v1.ApplyFinished",
+            "its schema is not known here",
+        ] {
+            assert!(went.printed.contains(part), "no {part} in {}", went.printed);
+        }
+    }
+
     /// A store that takes the end at the third try holds it once, and the job is a
     /// success.
     #[test]

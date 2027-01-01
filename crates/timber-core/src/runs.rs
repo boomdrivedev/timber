@@ -1537,13 +1537,19 @@ impl<'a> Under<'a> {
     /// The sync's words where the cloud has not taken the run's end. A computer
     /// that keeps its copy hands the end over later. One that loses it waits here
     /// until the cloud took the end or its host ends the wait, and no longer once
-    /// the cloud refused the sync's token: the sync then asks for none for an hour
+    /// the cloud refused the store's push, which another try does not change
+    /// (a-refused-push-waits-on-its-copy-and-is-shown), or the sync's token: the
+    /// sync then asks for none for an hour
     /// (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
     fn handed_over(&self, seams: &Seams) -> Option<String> {
         let mut said = self.waiting.take()?;
         let mut waited = 0;
         while self.host.loses_its_copy() {
             if let Ok(StoreSync::Cloud(sync)) = seams.drive_store.sync() {
+                if let Some(refusal) = sync.push_refusal {
+                    let (event, reason) = (refusal.event, refusal.reason);
+                    return Some(format!("the cloud refused the push of {event}: {reason}"));
+                }
                 if let Some(refusal) = sync.token_refusal {
                     return Some(refusal);
                 }

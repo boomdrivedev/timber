@@ -521,6 +521,18 @@ cloud no longer, since the sync then asks for no token for an hour
 - **WHEN** the token of a job's sync lapses while the job hands over the end, and the cloud refuses the next one
 - **THEN** the job exits 5 at its next look, with the cloud's words
 
+### Requirement: A job stops waiting once its push is refused
+
+Where the cloud refused a push of a job's store, the apply SHALL wait for the cloud
+no longer, since another try of the same event brings nothing
+(`a-refused-push-waits-on-its-copy-and-is-shown`). It SHALL name the event and the
+cloud's reason.
+
+#### Scenario: An event that the cloud refuses
+
+- **WHEN** the cloud takes the token of a job's sync and refuses the push while the job hands over the end
+- **THEN** the job exits 5 at its next look, with the event and the cloud's reason
+
 ### Requirement: A job whose run has no recorded end fails
 
 Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
