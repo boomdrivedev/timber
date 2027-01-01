@@ -424,10 +424,11 @@ would say.
 ### Requirement: An end is written until it is recorded
 
 Where the store can't take a run's end, the apply SHALL say why it waits and write
-the end again until it is recorded or the run's hour is over
+the end again until it is recorded or the run's hour is over, and in a CI job until
+50 minutes after the begin or for 30 seconds where those are over
 (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`). Before each
-write it SHALL read whether the store holds an end of the run. At the first wait it
-SHALL say which version is live, where the run converged, and that Ctrl-C leaves
+write it SHALL read whether the store holds an end of the run. At the first wait,
+outside a CI job, it SHALL say which version is live, where the run converged, and that Ctrl-C leaves
 only the record open.
 
 #### Scenario: A store that comes back
@@ -470,11 +471,11 @@ SHALL be taken as recorded only where the store is read from its source.
 - **WHEN** a write of the end is taken, its answer is lost, and the next look finds the end while the cloud is away
 - **THEN** the apply writes no second end, waits for the cloud, and says that the end waits
 
-### Requirement: A job hands over its run's end for as long as the run's hour lasts
+### Requirement: A job hands over its run's end until 50 minutes after its begin
 
 In a CI job, where the cloud has not taken a run's end after those 30 seconds, the
-apply SHALL look again until the cloud took it or the run's hour is over, with
-pauses that grow from one second to 32
+apply SHALL look again until the cloud took it or 50 minutes passed since the begin,
+before GitHub ends the job, with pauses that grow from one second to 32
 (`a-ci-jobs-command-answers-after-its-writes-reach-the-cloud`). It SHALL do so as
 the run's last act, once the report is beside the index. It SHALL say once a minute
 on standard error what was deployed and what it waits for.
@@ -483,6 +484,11 @@ on standard error what was deployed and what it waits for.
 
 - **WHEN** a job's target converged, and the cloud answers nothing for ten minutes and then takes the end
 - **THEN** the job says each minute what it waits for, says nothing of an end that is not recorded, and exits 0
+
+#### Scenario: A deploy of 55 minutes
+
+- **WHEN** a job's deploy ends 55 minutes after its begin, and the cloud is away or the store can't take the end
+- **THEN** the job still tries for 30 seconds, and exits 5 where the end is not recorded then
 
 #### Scenario: An end taken at the third try
 
@@ -511,13 +517,13 @@ Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit
 whatever its answer is. It SHALL say which version was deployed, or was handed to
 the target with no converged report, or that nothing was deployed; that the
 installation may show that version already; that timber's page does not know how the
-deploy ended; and why, in the sync's or the store's words. With `--json` it SHALL
+deploy ended; how long timber tried; and why, in the sync's or the store's words. With `--json` it SHALL
 say so on standard error, and leave the answer's form as it is.
 
-#### Scenario: No net until the hour is over
+#### Scenario: No net for the whole hour
 
-- **WHEN** a job's target converged, and the cloud answers nothing until one hour after the run's begin
-- **THEN** the job ends then, names the version and the sync's words, and exits 5, and the version and its report stay where they are
+- **WHEN** a job's target converged, and the cloud answers nothing for the whole hour
+- **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes and the sync's words, and exits 5, and the version and its report stay where they are
 
 ### Requirement: A host's run ends itself one hour after its begin
 

@@ -1354,6 +1354,9 @@ impl Host for Computer {
     fn is_over(&self) -> bool {
         false
     }
+    fn since_begin(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
     fn version(&self) -> Option<String> {
         None
     }

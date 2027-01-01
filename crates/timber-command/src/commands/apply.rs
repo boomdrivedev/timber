@@ -56,8 +56,9 @@
 //! ([`hour`]).
 //!
 //! A job's copy of the store goes with the job, so a job hands its run's end over
-//! for as long as the run's hour lasts, and says once a minute on standard error
-//! what it waits for. Where the end is not recorded then, the job says what was
+//! until 50 minutes after the run's begin, and says once a minute on standard error
+//! what it waits for. GitHub ends the job 60 minutes after its own start, so timber
+//! stops before that and can say why. Where the end is not recorded then, the job says what was
 //! deployed and exits 5, whatever the apply's answer is
 //! (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
 //!
@@ -216,6 +217,24 @@ fn ticks() -> Ticks {
 /// How often a job says what it waits for.
 const SAID_EVERY: Duration = Duration::from_secs(60);
 
+/// How long after its run's begin a job stops waiting for the cloud to take the
+/// run's end. GitHub ends a job 60 minutes after the job's own start, which is
+/// before the begin, and timber says before that why the job fails.
+const WAITS_UNTIL: Duration = Duration::from_secs(50 * 60);
+
+/// How long a job tries to write its run's end however late the deploy ended, as
+/// long as any computer waits for the cloud.
+const TRIES_FOR: Duration = Duration::from_secs(30);
+
+/// `time` as a person reads it.
+fn lasted(time: Duration) -> String {
+    match time.as_secs() {
+        1 => "1 second".into(),
+        seconds @ ..120 => format!("{seconds} seconds"),
+        seconds => format!("{} minutes", seconds / 60),
+    }
+}
+
 /// The pause before another look or try, after `before` of them: a second at
 /// first, each twice as long as the one before, and 32 seconds at most.
 fn pause(before: u32) -> Duration {
@@ -256,19 +275,20 @@ fn deployed(reached: &Reached) -> String {
 fn hands_over(reached: &Reached, said: &str) -> String {
     format!(
         "{} timber's page does not know yet how the deploy ended. timber tries to hand over the \
-         end of the run until one hour after the run's begin, and this job fails if it can't. It \
-         waits for this: {said}",
+         end of the run until 50 minutes after the run's begin, and for 30 seconds at least, and \
+         this job fails if it can't. It waits for this: {said}",
         deployed(reached)
     )
 }
 
 /// What a job fails with where its run's end is not recorded: a job's copy of the
 /// store goes with the job.
-fn not_handed_over(reached: &Reached, said: &str) -> String {
+fn not_handed_over(reached: &Reached, tried: Duration, said: &str) -> String {
     format!(
         "{} timber's page does not know how the deploy ended: the end of the run is not recorded, \
-         and this job's copy of it goes with the job: {said}",
-        deployed(reached)
+         and this job's copy of it goes with the job. timber tried for {} to hand it over: {said}",
+        deployed(reached),
+        lasted(tried)
     )
 }
 
@@ -277,7 +297,7 @@ fn not_handed_over(reached: &Reached, said: &str) -> String {
 fn lost(went: &Went) -> Option<String> {
     let not = went.unrecorded.as_ref().map(ToString::to_string);
     let said = not.or_else(|| went.waiting.clone()).filter(|_| in_job())?;
-    Some(not_handed_over(&went.reached, &said))
+    Some(not_handed_over(&went.reached, went.tried, &said))
 }
 
 /// The computer that a run is made on, whose checkout is `at`.
@@ -293,6 +313,8 @@ struct Here<'a> {
     ticks: Ticks,
     /// When a job last said what it waits for, by the clock of `ticks`.
     said: Cell<Option<Duration>>,
+    /// When a job first tried again to write its run's end, from the run's begin.
+    tries: Cell<Option<Duration>>,
 }
 
 impl<'a> Here<'a> {
@@ -304,14 +326,15 @@ impl<'a> Here<'a> {
             stands: RefCell::new(None),
             ticks: ticks(),
             said: Cell::new(None),
+            tries: Cell::new(None),
         }
     }
 
     /// Waits in a job for the record of its run's end, after `before` waits, and
-    /// says `words` where a minute passed since the last: false once the run's
-    /// hour is over.
-    fn waits_in_its_hour(&self, before: u32, words: impl FnOnce() -> String) -> bool {
-        let left = hour::left().unwrap_or_default();
+    /// says `words` where a minute passed since the last: false once `until`, from
+    /// the run's begin, or the run's hour is over.
+    fn waits_until(&self, until: Duration, before: u32, words: impl FnOnce() -> String) -> bool {
+        let left = until.min(hour::HOUR).saturating_sub(hour::passed());
         if left.is_zero() {
             return false;
         }
@@ -352,7 +375,10 @@ impl runs::Host for Here<'_> {
 
     fn tries_again(&self, tried: u32, reached: &Reached, not: &SeamError) -> bool {
         if in_job() {
-            return self.waits_in_its_hour(tried - 1, || hands_over(reached, &not.to_string()));
+            let first = self.tries.get().unwrap_or_else(hour::passed);
+            self.tries.set(Some(first));
+            let until = WAITS_UNTIL.max(first + TRIES_FOR);
+            return self.waits_until(until, tried - 1, || hands_over(reached, &not.to_string()));
         }
         if hour::is_over() {
             return false;
@@ -369,7 +395,7 @@ impl runs::Host for Here<'_> {
     }
 
     fn waits_for_its_end(&self, waited: u32, reached: &Reached, said: &str) -> bool {
-        self.waits_in_its_hour(waited, || hands_over(reached, said))
+        self.waits_until(WAITS_UNTIL, waited, || hands_over(reached, said))
     }
 
     fn begins(&self) {
@@ -389,6 +415,10 @@ impl runs::Host for Here<'_> {
 
     fn is_over(&self) -> bool {
         hour::is_over()
+    }
+
+    fn since_begin(&self) -> Duration {
+        hour::passed()
     }
 
     fn version(&self) -> Option<String> {
@@ -633,6 +663,7 @@ fn stopped(answer: SeamResult<Option<Answered>>) -> Went {
         unrecorded: None,
         waiting: None,
         reached: Reached::Nothing,
+        tried: Duration::ZERO,
         warnings: Vec::new(),
     }
 }
@@ -3064,7 +3095,7 @@ mod tests {
         assert!(!not_recorded_yet(&Reached::Nothing, &not).contains("is live"));
     }
 
-    // Requirement: A job hands over its run's end for as long as the run's hour lasts
+    // Requirement: A job hands over its run's end until 50 minutes after its begin
 
     /// What the cloud's sync says while the net is gone.
     const NO_NET: &str = "the drive's service did not answer";
@@ -3090,11 +3121,24 @@ mod tests {
         })
     }
 
-    /// `timber apply cache` with `more`, in a job or not, each of `then` happening
+    type Fails = fn(&timber_fakes::FakeDriveStore);
+
+    /// The cloud goes away.
+    const NET_GONE: Fails = |store| store.cloud_away(NO_NET);
+
+    /// The store takes no end.
+    const DISK_FULL: Fails = |store| {
+        let fault = Fault::Unreadable("disk full".into());
+        store.fault_recording(timber_fakes::Recording::End, fault, Times::UntilHealed);
+    };
+
+    /// `timber apply cache` with `more`, in a job or not, whose deploy takes the time
+    /// given and whose store fails so meanwhile, each of `then` happening
     /// at its time after the cloud went away.
     fn away(
         job: bool,
         more: &[&str],
+        (deploys, goes): (Duration, Fails),
         then: Vec<(Duration, fn(&timber_fakes::FakeDriveStore))>,
     ) -> Away {
         let s = Scratch::new();
@@ -3117,10 +3161,11 @@ mod tests {
         AT.set(happens.collect());
         // The run asks for its hour once its begin counts, just before the target
         // is handed the version.
-        let goes = store.clone();
+        let held = store.clone();
         READ.set(Some(Box::new(move || {
-            if let Some(ApplyRecord::Begin(_)) = goes.applies_recorded().last() {
-                goes.cloud_away(NO_NET);
+            if let Some(ApplyRecord::Begin(_)) = held.applies_recorded().last() {
+                NOW.set(NOW.get().max(deploys));
+                goes(&held);
             }
         })));
         let (code, printed) = match job {
@@ -3128,7 +3173,6 @@ mod tests {
             false => s.run(&args),
         };
         READ.take();
-        assert_eq!(s.recorded().last(), Some(&"end"), "{printed}");
         Away {
             code,
             printed,
@@ -3139,13 +3183,17 @@ mod tests {
     }
 
     const MINUTE: Duration = Duration::from_secs(60);
-    const HOUR: Duration = Duration::from_secs(3_600);
 
     /// The net is gone for ten minutes: the job says each minute what it waits
     /// for, hands the end over and is a success.
     #[test]
     fn a_job_hands_over_its_end_once_the_net_is_back_after_ten_minutes() {
-        let went = away(true, &[], vec![(10 * MINUTE, |store| store.cloud_back())]);
+        let went = away(
+            true,
+            &[],
+            (Duration::ZERO, NET_GONE),
+            vec![(10 * MINUTE, |store| store.cloud_back())],
+        );
         assert_eq!(went.code, render::OK, "{}", went.printed);
         assert!(!went.printed.contains("not recorded"), "{}", went.printed);
         let (took, said) = (went.took, &went.said);
@@ -3155,20 +3203,24 @@ mod tests {
             assert_eq!(pair[1].0 - pair[0].0, MINUTE, "{said:?}");
         }
         for (_, words) in said {
-            for part in ["on cache of swancloud-srv was deployed", NO_NET, "one hour"] {
+            for part in [
+                "on cache of swancloud-srv was deployed",
+                NO_NET,
+                "50 minutes",
+            ] {
                 assert!(words.contains(part), "no {part} in {words}");
             }
         }
     }
 
-    /// The net is gone for longer than the run's hour: the job stops at the hour
-    /// and fails, and its log says what was deployed and that no page knows it.
+    /// The net is gone for longer than the run's hour: the job stops ten minutes
+    /// before the hour and fails, and its log says what was deployed and that no page knows it.
     #[test]
-    fn a_job_whose_end_the_cloud_never_took_fails_at_the_hour() {
+    fn a_job_whose_end_the_cloud_never_took_fails_before_the_hour() {
         for more in [&[][..], &["--json"]] {
-            let went = away(true, more, vec![]);
+            let went = away(true, more, (Duration::ZERO, NET_GONE), vec![]);
             assert_eq!(went.code, render::NO_END, "{}", went.printed);
-            assert_eq!(went.took, HOUR);
+            assert_eq!(went.took, 50 * MINUTE);
             let last = &went.said.last().unwrap().1;
             let words = match more {
                 [] => &went.printed,
@@ -3178,6 +3230,7 @@ mod tests {
                 "on cache of swancloud-srv was deployed, and the installation may show it already",
                 "timber's page does not know",
                 "goes with the job",
+                "tried for 50 minutes",
                 NO_NET,
             ] {
                 assert!(words.contains(part), "no {part} in {words}");
@@ -3194,6 +3247,25 @@ mod tests {
         }
     }
 
+    /// A deploy of 55 minutes ends after the 50 and still has its 30 seconds, whether
+    /// the cloud does not take its end or the store can't hold it.
+    #[test]
+    fn a_job_whose_deploy_took_55_minutes_still_tries_for_30_seconds() {
+        for (fails, said) in [(NET_GONE, NO_NET), (DISK_FULL, "disk full")] {
+            let went = away(true, &[], (55 * MINUTE, fails), vec![]);
+            assert_eq!(went.code, render::NO_END, "{}", went.printed);
+            let tried = went.took - 55 * MINUTE;
+            assert!(tried >= TRIES_FOR && tried < MINUTE, "{said}: {tried:?}");
+            for part in ["tried for 30 seconds", said] {
+                assert!(went.printed.contains(part), "{}", went.printed);
+            }
+        }
+        let back: Fails = |store| store.cloud_back();
+        let then = vec![(55 * MINUTE + Duration::from_secs(20), back)];
+        let went = away(true, &[], (55 * MINUTE, NET_GONE), then);
+        assert_eq!(went.code, render::OK, "{}", went.printed);
+    }
+
     /// The token lapsed and the cloud refuses the next one: the sync asks for none
     /// for an hour, so the job fails at once with the cloud's words.
     #[test]
@@ -3203,7 +3275,12 @@ mod tests {
                 "404 `store`: No drive holds this repository.",
             )))
         };
-        let went = away(true, &[], vec![(5 * MINUTE, refused)]);
+        let went = away(
+            true,
+            &[],
+            (Duration::ZERO, NET_GONE),
+            vec![(5 * MINUTE, refused)],
+        );
         assert_eq!(went.code, render::NO_END, "{}", went.printed);
         assert!(went.took < 6 * MINUTE, "{:?}", went.took);
         for part in ["was deployed", "No drive holds this repository."] {
@@ -3241,10 +3318,10 @@ mod tests {
     #[test]
     fn a_job_says_how_far_its_run_came() {
         let handed = Reached::Handed("0.4.0 on live of site".into());
-        let words = not_handed_over(&handed, NO_NET);
+        let words = not_handed_over(&handed, MINUTE, NO_NET);
         assert!(words.contains("0.4.0 on live of site began"), "{words}");
         assert!(words.contains("may show it already"), "{words}");
-        let words = not_handed_over(&Reached::Nothing, NO_NET);
+        let words = not_handed_over(&Reached::Nothing, MINUTE, NO_NET);
         assert!(words.starts_with("Nothing was deployed."), "{words}");
     }
 
@@ -3252,7 +3329,7 @@ mod tests {
     /// end goes up later.
     #[test]
     fn a_computer_waits_no_longer_for_the_cloud_than_half_a_minute() {
-        let went = away(false, &[], vec![]);
+        let went = away(false, &[], (Duration::ZERO, NET_GONE), vec![]);
         assert_eq!(went.code, render::OK, "{}", went.printed);
         assert!(
             went.took <= Duration::from_millis(30_250),

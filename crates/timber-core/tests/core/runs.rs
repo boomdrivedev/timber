@@ -151,6 +151,10 @@ impl Host for Computer {
         self.over.get() || self.over_once.borrow().as_ref().is_some_and(|over| over())
     }
 
+    fn since_begin(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
+    }
+
     fn version(&self) -> Option<String> {
         Some("0.9.0".into())
     }

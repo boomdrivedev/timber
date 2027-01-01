@@ -19,7 +19,7 @@
 //! once the cloud took it, and a host waits up to 30 seconds for that. A store
 //! with no backend is its own order, and its computer alone writes a lapse
 //! (one-apply-of-an-installation-runs-at-a-time). A CI job's copy goes with the
-//! job, so a job hands its run's end over for as long as the run's hour lasts
+//! job, so a job hands its run's end over for most of the run's hour
 //! (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
 //!
 //! An event that the rule does not know stops the apply just before it, unless
@@ -30,6 +30,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -69,7 +70,8 @@ pub trait Host {
     /// Waits, on a computer that loses its copy, before the next look at whether
     /// the cloud took the run's end, `waited` times before this one, and says to
     /// a person what the run `reached` and, in the sync's words `said`, what it
-    /// waits for: false once the run's hour is over.
+    /// waits for: false once it has to end, which is some time before the run's hour
+    /// is over, so that it can still say why.
     fn waits_for_its_end(&self, waited: u32, reached: &Reached, said: &str) -> bool;
     /// The run begins now: its hour counts from here.
     fn begins(&self);
@@ -82,6 +84,9 @@ pub trait Host {
     /// Whether the hour since the begin is over, by a clock that counts the
     /// time that the computer sleeps.
     fn is_over(&self) -> bool;
+    /// How long ago the run began, by a clock that counts the time that the
+    /// computer sleeps.
+    fn since_begin(&self) -> Duration;
     /// The version of this timber, where its installer wrote one, which an
     /// answer names where a later one knows an event that it does not.
     fn version(&self) -> Option<String>;
@@ -144,6 +149,8 @@ pub struct Went {
     /// How far the run came with its target, where its end is not recorded or
     /// waits.
     pub reached: Reached,
+    /// How long the run tried to have its end recorded, where it is not.
+    pub tried: Duration,
     /// Each event that the rule passed over since its schema lets it, once.
     pub warnings: Vec<String>,
 }
@@ -157,6 +164,7 @@ impl Went {
             unrecorded: None,
             waiting: None,
             reached: Reached::Nothing,
+            tried: Duration::ZERO,
             warnings: Vec::new(),
         }
     }
@@ -1449,6 +1457,8 @@ pub(crate) struct Under<'a> {
     handed: RefCell<Option<Version>>,
     /// The index that the target reported.
     live: RefCell<Option<Digest>>,
+    /// When the end was first handed to the store, from the run's begin.
+    first_tried: Cell<Option<Duration>>,
 }
 
 impl<'a> Under<'a> {
@@ -1474,6 +1484,7 @@ impl<'a> Under<'a> {
             waiting: RefCell::new(None),
             handed: RefCell::new(None),
             live: RefCell::new(None),
+            first_tried: Cell::new(None),
         }
     }
 
@@ -1492,16 +1503,23 @@ impl<'a> Under<'a> {
     /// job's long wait for the cloud.
     fn went(&self, seams: &Seams, went: Went) -> Went {
         let (unrecorded, waiting) = (self.unrecorded.take(), self.handed_over(seams));
-        let reached = match (&unrecorded, &waiting) {
-            (None, None) => Reached::Nothing,
-            _ => self.reached(seams),
+        let (reached, tried) = match (&unrecorded, &waiting) {
+            (None, None) => (Reached::Nothing, Duration::ZERO),
+            _ => (self.reached(seams), self.tried()),
         };
         Went {
             unrecorded,
             waiting,
             reached,
+            tried,
             ..went
         }
+    }
+
+    /// How long ago the end was first handed to the store.
+    fn tried(&self) -> Duration {
+        let now = self.host.since_begin();
+        now.saturating_sub(self.first_tried.get().unwrap_or(now))
     }
 
     /// How far the run came with its target.
@@ -1518,7 +1536,7 @@ impl<'a> Under<'a> {
 
     /// The sync's words where the cloud has not taken the run's end. A computer
     /// that keeps its copy hands the end over later. One that loses it waits here
-    /// until the cloud took the end or the run's hour is over, and no longer once
+    /// until the cloud took the end or its host ends the wait, and no longer once
     /// the cloud refused the sync's token: the sync then asks for none for an hour
     /// (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
     fn handed_over(&self, seams: &Seams) -> Option<String> {
@@ -1676,6 +1694,7 @@ impl<'a> Under<'a> {
     /// words are kept for the answer, and the start lapses.
     fn end(&self, seams: &Seams, answer: ApplyAnswer, with: Option<EndsWith>) -> SeamResult<()> {
         self.ended.set(true);
+        self.first_tried.set(Some(self.host.since_begin()));
         if let ApplyAnswer::Converged { index } = &answer {
             self.live.replace(Some(index.clone()));
         }
