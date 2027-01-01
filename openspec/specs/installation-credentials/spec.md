@@ -268,9 +268,9 @@ variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
 Each answer, each record of the store and each signed report SHALL hold `<secret>` in
 the place of each key, sign-in and job's token that timber read, in a job and on a
 computer alike (`no-tool-repeats-a-secret-or-a-private-name`): the whole, each of its
-lines of four characters or more, and each of these as JSON, Base64 and an address
-write it. What a place's store says of a failed read SHALL hold none either. What a
-program shows by itself at a person's terminal stays its own.
+lines, and each of these as JSON, Base64 and an address write it, where it has four
+characters or more. What a place's store says of a failed read SHALL hold none either.
+What a program shows by itself at a person's terminal stays its own.
 
 #### Scenario: A tool that repeats its key in its error
 
@@ -282,12 +282,41 @@ program shows by itself at a person's terminal stays its own.
 - **WHEN** the place's store fails at the second of two keys, and its words hold the first key and the place's sign-in
 - **THEN** the answer and the run's end hold `<secret>` in the place of each
 
+### Requirement: A tool's facts are read before a key is taken out
+
+timber SHALL read a fact from what a tool printed before it takes a key out of it: the
+time that an installation converged, and that nothing is there yet. A time of RFC 3339
+SHALL stay as the tool gave it, whatever key stands in it.
+
+#### Scenario: A key that stands in the tool's time
+
+- **WHEN** a credential is `2026`, and the target's tool says that the version converged at `2026-11-05T09:00:00Z`
+- **THEN** the report is signed with that time, and the exit is 0
+
+#### Scenario: A key that stands in the words for an empty place
+
+- **WHEN** a credential is `1000`, and wrangler fails with `[code: 10007]`
+- **THEN** nothing is live there yet, and the first deploy goes on
+
+### Requirement: A key of fewer than four characters is not hidden
+
+A key, a sign-in or a job's token of fewer than four characters, such as `1` or `443`,
+is in too many words: timber SHALL leave it in each answer and record, and ask for no
+mask of it. Where timber reads one for an apply, it SHALL say once, on standard error
+and with the key's name: `This key is shorter than four characters. Timber can't keep
+it out of its words.`
+
+#### Scenario: A port
+
+- **WHEN** the credential `PORT` is `443`, and the target's tool fails with `no route to port 443`
+- **THEN** the answer holds the tool's words as they are, and standard error holds one line that names `PORT` and never its value
+
 ### Requirement: A job has each key masked before a program has it
 
-In a GitHub Actions job, timber SHALL have its action mask each line of each key that
-it read from the installation's place, before it hands a key to any program. Where
-the action does not answer `masked` within ten seconds, the apply SHALL be unreadable
-and hand on no key. timber SHALL print no key
+In a GitHub Actions job, timber SHALL have its action mask each line, of four characters
+or more, of each key of the installation's place before it hands a key to any program.
+Where the action does not answer `masked` within ten seconds, the apply SHALL be
+unreadable and hand on no key. timber SHALL print no key
 (`no-tool-repeats-a-secret-or-a-private-name`). It leaves the job's own token, which
 GitHub masks. On a computer it SHALL ask for nothing.
 

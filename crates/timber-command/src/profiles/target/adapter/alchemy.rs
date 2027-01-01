@@ -14,7 +14,7 @@
 //! its state in a folder is refused, since the worktree goes away
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
-use timber_seams::{Installation, SeamError, SeamResult, TargetPlace};
+use timber_seams::{Installation, SeamResult, TargetPlace};
 
 use super::runs::Operation;
 use super::table::{parts, Table};
@@ -60,8 +60,7 @@ pub fn nothing(operation: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
     let list = [&run[..], &["state", "list", &stage, "--config", program]].concat();
     let listed = operation.run(&[list.into_iter().map(String::from).collect()], None);
     let missing = format!("{stage}: path does not exist");
-    matches!(listed, Err(SeamError::Unreadable(u))
-        if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(&missing)))
+    listed.is_err() && operation.failed_saying(&missing)
 }
 
 #[cfg(test)]
@@ -210,6 +209,20 @@ mod tests {
     }
 
     // Scenario: A stage never deployed
+
+    /// The key is the stage's own name.
+    #[test]
+    fn a_first_deploy_is_known_though_a_key_is_in_alchemys_words() {
+        let absent = std::thread::spawn(|| {
+            timber_seams::keep_out_of_words(b"production");
+            let checkout = locked(".");
+            let target = target(&FakeStore::new(), checkout.path());
+            let _never = alchemy();
+            target.current(&production(json!({ "stage": "production" })), &given())
+        });
+        let absent = absent.join().unwrap();
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
+    }
 
     #[test]
     fn nothing_is_live_only_where_alchemys_state_holds_no_such_stage() {

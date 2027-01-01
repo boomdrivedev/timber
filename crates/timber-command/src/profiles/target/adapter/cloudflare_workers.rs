@@ -26,7 +26,7 @@
 //! one by Cloudflare's own `cf`, under a profile of timber's
 //! (timbers-setup-makes-each-installations-github-environment). <!-- boom: allow environment -->
 
-use timber_seams::{Installation, SeamError, SeamResult, TargetPlace};
+use timber_seams::{Installation, SeamResult, TargetPlace};
 
 use super::runs::Operation;
 use super::table::{names_the_channel, parts, Table};
@@ -67,9 +67,8 @@ const NO_WORKER: &str = "[code: 10007]";
 
 /// Whether wrangler failed saying that the account it deploys to holds no such
 /// Worker.
-pub fn nothing(_: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
-    matches!(read, Err(SeamError::Unreadable(u))
-        if u.ended.is_some() && u.said.as_ref().is_some_and(|said| said.contains(NO_WORKER)))
+pub fn nothing(operation: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
+    read.is_err() && operation.failed_saying(NO_WORKER)
 }
 
 /// Whether `script`, one of the definition's, is the one that refuses a site whose
@@ -807,6 +806,23 @@ mod tests {
                 other => panic!("{words}: {other:?}"),
             }
         }
+    }
+
+    /// The key `1000` is in the code that says so.
+    #[test]
+    fn a_first_deploy_is_known_though_a_key_is_in_cloudflares_words() {
+        let absent = std::thread::spawn(|| {
+            timber_seams::keep_out_of_words(b"1000");
+            let checkout = locked("site");
+            let target = target(&FakeStore::new(), checkout.path());
+            let _bun = StandIn::new("bun", |call: &Call| {
+                let install = call.args_text()[0] == "install";
+                Ok(Ran::exited(if install { 0 } else { 1 }, "", NO_WORKER))
+            });
+            target.current(&live(site_table()), &given())
+        });
+        let absent = absent.join().unwrap();
+        assert!(matches!(absent, Err(SeamError::Absent(_))), "{absent:?}");
     }
 
     #[test]

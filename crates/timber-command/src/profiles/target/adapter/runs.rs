@@ -40,7 +40,7 @@
 //! read, and a role its code runs, never has the terminal, since timber
 //! reads what it prints.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
@@ -63,7 +63,7 @@ use super::table::{Named, Table, TIMBER};
 use super::REPOSITORY;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
-use crate::profiles::run::{in_terminal, Ran, Tool};
+use crate::profiles::run::{in_terminal, Facts, Ran, Tool};
 use crate::profiles::worktree;
 
 /// The part of the reference that says where a run runs.
@@ -159,6 +159,8 @@ pub struct Operation<'a> {
     scratch: TempDir,
     credentials: Vec<(String, Held)>,
     at: OnceCell<String>,
+    /// What the newest run of [`run`](Operation::run) said.
+    facts: RefCell<Facts>,
 }
 
 /// What a code fills in a placeholder of its role's run: one text, inside
@@ -284,6 +286,7 @@ impl<'a> Runs<'a> {
             scratch,
             credentials: Vec::new(),
             at: OnceCell::new(),
+            facts: RefCell::default(),
         })
     }
 }
@@ -556,14 +559,29 @@ impl Operation<'_> {
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
             let tool = self.tool(&program);
+            self.facts.take();
             let ran = match terminal {
                 true => tool.attended(Some(&dir), &args, &drop, &set, &[0]),
-                false => tool.output(Some(&dir), &args, &drop, &set, &[0]),
+                false => tool
+                    .ran(Some(&dir), &args, &drop, &set)
+                    .and_then(|ran| match ran.code {
+                        Some(0) => Ok(ran),
+                        _ => {
+                            self.facts.replace(ran.facts.clone());
+                            Err(tool.failed(&args, &ran))
+                        }
+                    }),
             };
             let ran = ran.map_err(|not| self.beside_its_folder(&program, not.tried(tried)))?;
             last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
+    }
+
+    /// Whether the newest run of [`run`](Operation::run), which had no terminal,
+    /// failed and said `words`, as the program wrote them.
+    pub fn failed_saying(&self, words: &str) -> bool {
+        self.facts.borrow().say(|said| said.contains(words))
     }
 
     /// The definition's run of the role `role`, run once in the

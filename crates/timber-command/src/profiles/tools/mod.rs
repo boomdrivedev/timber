@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    without_keys, AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName,
-    RepositoryName, Revision, SeamError, SeamResult, Secret, Stores, Telling, ToolTold, Tools,
-    Untold, Version,
+    is_too_short_to_hide, without_keys, AppliedBy, CredentialName, Deploy, DeployState, Given,
+    IntegrationName, RepositoryName, Revision, SeamError, SeamResult, Secret, Stores, Telling,
+    ToolTold, Tools, Untold, Version,
 };
 use timber_verify::policy::{self, POLICY_FILE};
 
@@ -289,7 +289,8 @@ pub(crate) fn key_of(given: &Given) -> Option<(&CredentialName, &Secret)> {
 const LINE: usize = 8;
 
 /// `words` with the text of `key` taken out wherever a tool said it, the
-/// whole and each of its lines of [`LINE`] characters or more
+/// whole and each of its lines of [`LINE`] characters or more; a whole key of fewer
+/// than four characters stays ([`is_too_short_to_hide`])
 /// (no-tool-repeats-a-secret-or-a-private-name).
 fn without(key: Option<&Secret>, words: &str) -> String {
     let Some(key) = key else {
@@ -299,7 +300,7 @@ fn without(key: Option<&Secret>, words: &str) -> String {
     let lines = key.lines().map(str::trim);
     let lines = lines.filter(|line| line.chars().count() >= LINE);
     let mut parts: Vec<&str> = std::iter::once(key.as_ref()).chain(lines).collect();
-    parts.retain(|part| !part.is_empty());
+    parts.retain(|part| !is_too_short_to_hide(part.as_bytes()));
     // The longest first, so no part of one is left by another within it.
     parts.sort_by_key(|part| std::cmp::Reverse(part.len()));
     parts.iter().fold(words.to_string(), |words, part| {

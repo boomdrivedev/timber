@@ -138,7 +138,7 @@ impl Operation<'_> {
             return Ok(());
         }
         let said = last_words(&ran, &self.secrets()?);
-        if String::from_utf8_lossy(&ran.stderr).contains(MISFIT) {
+        if ran.facts.say(|said| said.contains(MISFIT)) {
             return Err(refused(format!(
                 "the lockfile in {} does not fit the packages that package.json names: run bun \
                  install there, commit the lockfile that it writes, and publish a version of that \

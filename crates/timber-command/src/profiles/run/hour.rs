@@ -264,12 +264,11 @@ pub(super) fn within_the_hour(call: &Call, hour: Hour) -> Result<Ran> {
         let quiet = closed(stdout.as_ref(), &mut printed)? && closed(stderr.as_ref(), &mut said)?;
         if quiet && has_exited(&leads.child)? {
             let status = leads.over()?;
-            return Ok(Ran {
-                code: status.code(),
-                status: status.to_string(),
-                stdout: printed.unwrap_or_default(),
-                stderr: said.unwrap_or_default(),
-            });
+            return Ok(Ran::of(
+                status,
+                printed.unwrap_or_default(),
+                said.unwrap_or_default(),
+            ));
         }
         if hour.is_over() {
             leads.end()?;

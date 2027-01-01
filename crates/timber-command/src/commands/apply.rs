@@ -3924,7 +3924,9 @@ mod tests {
                 })
                 .collect(),
         );
-        if let Some(token) = token {
+        // A short key is not hidden, and a time stays whole.
+        let hidden = |token: &&str| token.len() >= 4 && !CONVERGED.contains(*token);
+        if let Some(token) = token.filter(hidden) {
             let records = s.fakes.drive_store.applies_recorded();
             let claims = s.fakes.store.claims_of(&s.second).unwrap();
             for kept in [&printed, &format!("{records:?}"), &format!("{claims:?}")] {
@@ -3990,6 +3992,37 @@ mod tests {
                     "{runs:?}: {answer}"
                 );
             }
+        }
+    }
+
+    /// The time of the tool is read before a key is taken out of it: of a short key,
+    /// and of one that is the year.
+    #[test]
+    fn a_short_credential_in_the_tools_time_leaves_the_report_signed() {
+        for key in ["2", "-11", "2026"] {
+            assert!(CONVERGED.contains(key), "{key} is in no {CONVERGED}");
+            for runs in [Runs::Job, Runs::Kind] {
+                let (code, answer, _, reports) = site_applied(runs, Some(key));
+                assert_eq!(code, render::OK, "{runs:?}, {key}: {answer}");
+                assert_eq!(reports, [json!({ SITES: fingerprint(key) })], "{runs:?}");
+                assert_eq!(
+                    answer["value"]["running"]["value"]["converged_at"],
+                    CONVERGED
+                );
+            }
+        }
+    }
+
+    // Requirement: A key of fewer than four characters is not hidden
+
+    #[test]
+    fn a_credential_of_one_character_changes_no_word() {
+        const SAID: &str = "no route to 10.1.1.1, tried 1 time";
+        let fails = |call: &Call| (call.args_text()[0] == "x").then(|| Ran::exited(1, "", SAID));
+        for runs in [Runs::Job, Runs::Kind] {
+            let (code, answer, ..) = site_seen(runs, Some("1"), &Seen::default(), fails);
+            assert_eq!(code, render::UNREADABLE, "{runs:?}: {answer}");
+            assert!(answer.to_string().contains(SAID), "{runs:?}: {answer}");
         }
     }
 

@@ -21,8 +21,9 @@ use zeroize::Zeroizing;
 /// cleaning of what a store records leaves as it is.
 const SECRET: &str = "<secret>";
 
-/// How many characters a line of a longer key has at the least to be hidden by
-/// itself: a shorter one, such as the `{` of a key in JSON, is in too many words.
+/// How many characters a key, or a line of a longer one, has at the least to be
+/// hidden: a shorter one, such as a port or the `{` of a key in JSON, is in too many
+/// words.
 const LINE: usize = 4;
 
 /// One form in which a program can write a key.
@@ -34,7 +35,8 @@ thread_local! {
 }
 
 /// `key` is in no word that this thread makes from now on, nor is a line of it, as
-/// it is and as JSON, Base64 and an address write it.
+/// it is and as JSON, Base64 and an address write it; a key of fewer than four
+/// characters stays ([`is_too_short_to_hide`]).
 pub fn keep_out_of_words(key: &[u8]) {
     KEYS.with_borrow_mut(|keys| {
         for form in forms(key) {
@@ -59,13 +61,15 @@ pub fn without_keys_in(printed: Vec<u8>) -> Vec<u8> {
 }
 
 /// Each line of `key` that is hidden by itself, without the whitespace around it:
-/// its one line, and of a longer key each of four characters or more.
+/// each of four characters or more.
 pub fn lines_of_a_key(key: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let whole = key.trim_ascii();
-    let lines = whole
-        .split(|byte| matches!(byte, b'\n' | b'\r'))
-        .map(<[u8]>::trim_ascii);
-    lines.filter(move |line| !line.is_empty() && (line.len() == whole.len() || is_long(line)))
+    let lines = key.split(|byte| matches!(byte, b'\n' | b'\r'));
+    lines.map(<[u8]>::trim_ascii).filter(|line| is_long(line))
+}
+
+/// Whether `key` holds fewer than four characters, so that it stays in words.
+pub fn is_too_short_to_hide(key: &[u8]) -> bool {
+    !is_long(key.trim_ascii())
 }
 
 fn is_long(text: &[u8]) -> bool {
@@ -77,14 +81,10 @@ fn forms(key: &[u8]) -> Vec<Form> {
     let whole = key.trim_ascii();
     let mut forms = Vec::new();
     for text in std::iter::once(whole).chain(lines_of_a_key(key)) {
-        if text.is_empty() {
-            continue;
-        }
-        forms.push(Zeroizing::new(text.to_vec()));
-        // The other forms of so short a text are in too many words.
         if !is_long(text) {
             continue;
         }
+        forms.push(Zeroizing::new(text.to_vec()));
         if let Ok(text) = std::str::from_utf8(text) {
             let json = Zeroizing::new(serde_json::to_string(text).expect("a text is JSON"));
             forms.push(Zeroizing::new(json[1..json.len() - 1].into()));
@@ -207,9 +207,24 @@ mod tests {
             clean(key, "{ \"secret\": \"00aa11\" }"),
             format!("{{ {SECRET} }}")
         );
-        // A key that is short itself is one all the same.
-        assert_eq!(clean(b"abc", "no abc"), format!("no {SECRET}"));
         assert_eq!(clean(b" \n", "no abc"), "no abc");
+    }
+
+    // Requirement: A key of fewer than four characters is not hidden
+
+    #[test]
+    fn a_key_of_fewer_than_four_characters_changes_no_word() {
+        let said = "2 of 3 tries on port 443 at 2026-12-22T21:09:00Z";
+        for short in [
+            &b"1"[..],
+            b"443",
+            b"2\n",
+            b"2\n3",
+            "\u{e9}t\u{e9}".as_bytes(),
+        ] {
+            assert_eq!(clean(short, said), said);
+        }
+        assert_eq!(clean(b"2026", "in 2026"), format!("in {SECRET}"));
     }
 
     #[test]

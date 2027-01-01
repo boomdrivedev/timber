@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
-use timber_seams::lines_of_a_key;
+use timber_seams::{is_too_short_to_hide, lines_of_a_key};
 use zeroize::Zeroizing;
 
 use crate::profiles::setup::kept::in_a_job;
@@ -109,8 +109,8 @@ impl Masks {
     /// Each line of `value`, without the spaces around it, masked, and of a value of
     /// more lines the Base64 of the whole, which is that of no line: as it is, and
     /// as a variable holds it. Or why one may not be. A line of fewer than four
-    /// characters is left, where the value has others ([`lines_of_a_key`]). The
-    /// words hold nothing of the value.
+    /// characters is left ([`lines_of_a_key`]), and so is a whole value of so few.
+    /// The words hold nothing of the value.
     pub fn ask(&self, value: &[u8]) -> Result<(), String> {
         let to = self.to.as_ref().map_err(Clone::clone)?;
         let of_more_lines = value
@@ -118,7 +118,7 @@ impl Masks {
             .iter()
             .any(|b| matches!(b, b'\n' | b'\r'));
         let mut whole: Vec<Zeroizing<String>> = Vec::new();
-        if of_more_lines {
+        if of_more_lines && !is_too_short_to_hide(value) {
             for written in [value.trim_ascii_end(), value] {
                 let written = Zeroizing::new(STANDARD.encode(written));
                 if !whole.contains(&written) {
@@ -261,7 +261,9 @@ mod tests {
             asked(json),
             ["\"key\": \"made-up\"", &STANDARD.encode(json)]
         );
-        assert_eq!(asked("abc"), ["abc"], "the whole key is short");
+        for short in ["abc", "443\n", "a\nb"] {
+            assert_eq!(asked(short), [""; 0], "the whole key is short");
+        }
     }
 
     /// A late answer would count for the next key, so after one failure the socket

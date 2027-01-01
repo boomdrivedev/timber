@@ -62,13 +62,14 @@ const MISSING: [&str; 7] = [
 /// its last words are of. A program that `env` finds on no `PATH` is missing from no
 /// folder.
 fn misses_a_file(ran: &Ran) -> bool {
-    let said = match last_line(&ran.stderr) {
-        Some(_) => &ran.stderr,
-        None => &ran.stdout,
+    let misses = |said: &str| {
+        let mut lines = said.lines().filter(|line| !line.starts_with("env: "));
+        lines.any(|line| MISSING.iter().any(|words| line.contains(words)))
     };
-    let said = String::from_utf8_lossy(said);
-    let mut lines = said.lines().filter(|line| !line.starts_with("env: "));
-    lines.any(|line| MISSING.iter().any(|words| line.contains(words)))
+    match last_line(&ran.stderr) {
+        Some(_) => ran.facts.say(misses),
+        None => misses(&String::from_utf8_lossy(&ran.stdout)),
+    }
 }
 
 const WORDS: Words = Words {

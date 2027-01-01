@@ -24,15 +24,18 @@
 //! GitHub masks that itself. Wherever it runs, no answer repeats what it read,
 //! the sign-ins among it ([`keep_out_of_words`]).
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use timber_seams::{
-    keep_out_of_words, CredentialName, Credentials, Given, Installation, Place, Seam, SeamError,
-    SeamResult, Secret, Source,
+    is_too_short_to_hide, keep_out_of_words, CredentialName, Credentials, Given, Installation,
+    Place, Seam, SeamError, SeamResult, Secret, Source,
 };
 use zeroize::Zeroizing;
 
@@ -62,7 +65,15 @@ pub struct SecretSpec {
     sign_ins: SignIns,
     /// Who masks a job's keys.
     masks: Masks,
+    /// Each key that [`SecretSpec::keeps_out`] told of, by its name.
+    short: RefCell<BTreeSet<String>>,
+    /// Where it says so: timber's own stderr.
+    says: fn(&str),
 }
+
+/// What timber says once of a key that it can't hide.
+const SHORT: &str = "This key is shorter than four characters. Timber can't keep it out of its \
+                     words.";
 
 /// Unreadable naming the credential `name` of `installation`, for `said`.
 fn unread(installation: &Installation, name: &str, said: String) -> SeamError {
@@ -97,6 +108,20 @@ impl SecretSpec {
             tool: Tool::new(program, SecretSpec::source()),
             sign_ins,
             masks: Masks::bound(),
+            short: RefCell::default(),
+            says: |line| {
+                // A closed stderr takes no deploy down.
+                let _ = writeln!(std::io::stderr().lock(), "{line}");
+            },
+        }
+    }
+
+    /// `key`, by its `name`, is in no word from now on, or is told of once where it
+    /// is too short for that.
+    fn keeps_out(&self, name: &str, key: &[u8]) {
+        keep_out_of_words(key);
+        if is_too_short_to_hide(key) && self.short.borrow_mut().insert(name.to_string()) {
+            (self.says)(&format!("timber apply: {name}: {SHORT}"));
         }
     }
 
@@ -139,8 +164,8 @@ impl Credentials for SecretSpec {
             .sign_ins
             .of(installation, &place.sign_in)
             .map_err(|said| unread(first.as_str(), said))?;
-        for (_, sign_in) in &sign_ins {
-            keep_out_of_words(sign_in.as_bytes());
+        for (variable, sign_in) in &sign_ins {
+            self.keeps_out(variable, sign_in.as_bytes());
         }
         let request = Request {
             address: place.address.clone(),
@@ -184,7 +209,7 @@ impl Credentials for SecretSpec {
                     "timber's own reader answered no value of it".into(),
                 )
             })?;
-            keep_out_of_words(&value);
+            self.keeps_out(name.as_str(), &value);
             if self.sign_ins.in_a_job() {
                 let asked = self.masks.ask(&value);
                 asked.map_err(|not| unread(name.as_str(), not))?;
@@ -218,7 +243,7 @@ impl Credentials for SecretSpec {
                 };
                 unread(installation, name.as_str(), said)
             })?;
-            keep_out_of_words(token.as_bytes());
+            self.keeps_out(name.as_str(), token.as_bytes());
             Ok(given.with_job_token(name.clone(), token))
         })
     }
@@ -264,6 +289,7 @@ mod tests {
             status: format!("exit status: {code}"),
             stdout: stdout.to_vec(),
             stderr: stderr.to_vec(),
+            facts: Default::default(),
         }
     }
 
@@ -491,6 +517,34 @@ mod tests {
         assert!(what.contains("CLOUDFLARE_SITES"), "{what}");
         assert!(said.contains("another answer"), "{said}");
         assert!(!said.contains("cf-token"), "{said}");
+    }
+
+    // Requirement: A key of fewer than four characters is not hidden
+
+    thread_local! {
+        static SAID: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn a_key_too_short_to_hide_is_told_of_once_by_its_name() {
+        for (key, told) in [("443\n", 1), ("4430", 0)] {
+            let _reader = StandIn::new(
+                TIMBER,
+                answering(json!({ "read": { "PORT": {
+                    "value": STANDARD.encode(key),
+                    "fingerprint": "hmac-sha256:00",
+                } } })),
+            );
+            let says = |line: &str| SAID.with_borrow_mut(|said| said.push(line.to_string()));
+            let reader = SecretSpec { says, ..in_a_job() };
+            for _ in 0..2 {
+                let place = place(VAULT, &["service_account_token"]);
+                reader.read(&live(), &place, &names(&["PORT"])).unwrap();
+            }
+            let line = "timber apply: PORT: This key is shorter than four characters. Timber \
+                        can't keep it out of its words.";
+            assert_eq!(SAID.take(), vec![line; told], "{key}");
+        }
     }
 
     // Requirement: A job whose action can mask no key reads none
