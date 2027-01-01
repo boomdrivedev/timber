@@ -1975,8 +1975,7 @@ does, each naming the project. Your computer does not do the work in the
 build's place. So name `codebuild` only once a timber that starts it is out.
 
 **The workflow follows it.** Where `[publish]` names anything but
-`github-actions`, the timber workflow runs at no push and at no deletion of a
-branch. Only the cloud's dispatch runs it, for the installations that GitHub
+`github-actions`, the timber workflow runs at no push. Only the cloud's dispatch runs it, for the installations that GitHub
 Actions applies. So after a change of `[publish]`, write it again in the same
 change:
 
@@ -2599,9 +2598,9 @@ names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
   "# Written by `timber init actions` from the policy beside it:",
-  "# a push of main or of a branch that a channel pattern names, the",
-  "# deletion of such a branch, and the cloud's dispatch each run this one",
-  "# job, whose one step is timber's action",
+  "# a push of main or of a branch that a channel pattern names, and the",
+  "# cloud's dispatch each run this one job, whose one step is timber's",
+  "# action",
   "# (every-merge-and-each-deploy-runs-one-timber-workflow). The job is",
   "# handed where the keys of the dispatch's installation are, as GitHub",
   "# gives it to that installation",
@@ -2617,7 +2616,6 @@ export const timberWorkflow = [
   "on:",
   "  push:",
   "    branches: [main, 'bolt/**']",
-  "  delete:",
   "  workflow_dispatch:",
   "    inputs:",
   "      drive: {required: true}",
@@ -2630,17 +2628,13 @@ export const timberWorkflow = [
   "permissions: {}",
   "jobs:",
   "  timber:",
-  "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
   "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
   "    timeout-minutes: 60",
   "    environment:", // boom: allow environment
   "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
   "      deployment: false",
   "    concurrency:",
-  // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
-  // proposed, which ends it with the component. It departs from the
-  // accepted @cd1675e7209f until the person accepts @7f26827cd36a.
-  "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
+  "      group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
   "      cancel-in-progress: false",
   "    permissions:",
   "      contents: write",
@@ -2659,25 +2653,24 @@ export const timberWorkflow = [
 <Code code={timberWorkflow} lang="yaml" title=".github/workflows/timber.yml" />
 
 **What starts it.** A push of `main`, and of each branch a channel
-pattern names, its `branches = "bolt/*"` written `'bolt/**'`; the
-deletion of such a branch, which the job's `if` takes for those branches
-alone; and the cloud's dispatch, whose inputs are `drive`, `component`,
+pattern names, its `branches = "bolt/*"` written `'bolt/**'`; and the
+cloud's dispatch, whose inputs are `drive`, `component`,
 the installation's name, `channel`, `after`, `machine` and `start`, and no
 other. `start` is the start that the job's apply runs under, and the job ends
 within the hour that a run may hold it.
-With no channel pattern, the push names `main` alone and the workflow
-runs on no deletion. timber's action publishes a push of `main` today: a
+With no channel pattern, the push names `main` alone. The deletion of a
+branch runs nothing. timber's action publishes a push of `main` today: a
 bolt's run waits on timber-action to publish a bolt's push, and is
 refused until then, so a repository declares a channel pattern once its
 bolts should publish.
 
 **The machine.** The job runs on the machine the dispatch names, and on
-`ubuntu-latest` on a push, a deletion or a dispatch that names none.
+`ubuntu-latest` on a push or a dispatch that names none.
 
 **The installation's secrets.** On a dispatch the job names the GitHub
 environment of the installation the dispatch applies, {/* boom: allow environment */}
 `<component>-<installation>`, so it reads that installation's secrets
-alone; a push or a deletion names none and reads none. The component is
+alone; a push names none and reads none. The component is
 `repository` where the repository declares none. The job also takes the
 variable `SECRETSPEC_PROVIDER` that `timber init` keeps there, the address
 of the installation's keys. It names it with `deployment: false`, so GitHub records no
@@ -2685,12 +2678,8 @@ deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
 
-{/* As every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
-proposed, says. It departs from the accepted @cd1675e7209f until the
-person accepts @7f26827cd36a. */}
-**One run at a time.** The pushes and the deletion of one branch share
-a concurrency group, so a deleted branch's close runs after its last
-publish; a dispatch's apply of an installation, channel and component
+**One run at a time.** The pushes of one branch share a concurrency
+group; a dispatch's apply of an installation, channel and component
 has one, and a follow of an `after` channel, channel and component has
 one, so each component's follow of a channel runs one at a time, and a
 follow of one component never takes the place of another's. No running

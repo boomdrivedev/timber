@@ -508,8 +508,7 @@ when the person asks you to.
 ## 6. The workflow
 
 One workflow, `timber.yml`, runs at every merge into main or into a
-bolt, at each deploy that the cloud asks for, and when a bolt's branch
-is deleted. Where `[publish]` names anything but `github-actions`, it runs
+bolt and at each deploy that the cloud asks for. Where `[publish]` names anything but `github-actions`, it runs
 at the cloud's deploys alone. Its one job runs one step, timber's action, and timber
 writes the workflow from the policy
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
