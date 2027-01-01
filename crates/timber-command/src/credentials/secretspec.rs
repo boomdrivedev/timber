@@ -21,7 +21,8 @@
 //! In a job it has each key masked before it hands one on
 //! ([`super::mask`]), so no program has a key that the log would show, and it
 //! reads none where nobody can mask it. The job's own token it leaves, since
-//! GitHub masks that itself.
+//! GitHub masks that itself. Wherever it runs, no answer repeats what it read,
+//! the sign-ins among it ([`keep_out_of_words`]).
 
 use std::ffi::OsStr;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
@@ -30,8 +31,8 @@ use std::path::PathBuf;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use timber_seams::{
-    CredentialName, Credentials, Given, Installation, Place, Seam, SeamError, SeamResult, Secret,
-    Source,
+    keep_out_of_words, CredentialName, Credentials, Given, Installation, Place, Seam, SeamError,
+    SeamResult, Secret, Source,
 };
 use zeroize::Zeroizing;
 
@@ -122,6 +123,9 @@ impl Credentials for SecretSpec {
             .sign_ins
             .of(installation, &place.sign_in)
             .map_err(|said| unread(first.as_str(), said))?;
+        for (_, sign_in) in &sign_ins {
+            keep_out_of_words(sign_in.as_bytes());
+        }
         let request = Request {
             address: place.address.clone(),
             sign_in: place.sign_in.clone(),
@@ -164,6 +168,7 @@ impl Credentials for SecretSpec {
                     "timber's own reader answered no value of it".into(),
                 )
             })?;
+            keep_out_of_words(&value);
             if self.sign_ins.in_a_job() {
                 let asked = self.masks.ask(&value);
                 asked.map_err(|not| unread(name.as_str(), not))?;
@@ -197,6 +202,7 @@ impl Credentials for SecretSpec {
                 };
                 unread(installation, name.as_str(), said)
             })?;
+            keep_out_of_words(token.as_bytes());
             Ok(given.with_job_token(name.clone(), token))
         })
     }

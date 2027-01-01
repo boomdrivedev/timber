@@ -24,8 +24,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName,
-    Revision, SeamError, SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
+    without_keys, AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName,
+    RepositoryName, Revision, SeamError, SeamResult, Secret, Stores, Telling, ToolTold, Tools,
+    Untold, Version,
 };
 use timber_verify::policy::{self, POLICY_FILE};
 
@@ -319,7 +320,7 @@ pub(crate) fn exited(ran: Ran) -> Result<Ran, String> {
         return Ok(ran);
     }
     let last = last_line(&ran.stderr).or_else(|| last_line(&ran.stdout));
-    Err(last.unwrap_or(ran.status))
+    Err(last.map_or(ran.status, without_keys))
 }
 
 /// The address of the GitHub Actions run whose settings `setting` answers;

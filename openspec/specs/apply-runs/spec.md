@@ -363,7 +363,7 @@ give the system's words.
 #### Scenario: A target's program that repeats its key
 
 - **WHEN** the program of `live`'s target is handed a key, writes it to its output and exits 3
-- **THEN** the store's end `unreadable` holds no key and names exit code 3, and the run's own answer gives the program's words
+- **THEN** the store's end `unreadable` holds no key and names exit code 3, and the run's own answer gives the program's words with `<secret>` in the place of the key
 
 ### Requirement: An apply that never had a start records no run
 

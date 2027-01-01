@@ -13,8 +13,8 @@ use serde_json::{json, Value};
 
 use crate::printed::without_secrets;
 use crate::{
-    standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
-    CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
+    standing, without_keys, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId,
+    Check, CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
     MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, ProvenAt, Ran,
     RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
@@ -457,8 +457,10 @@ impl Source {
     /// history are read from git's remotes, whose addresses can hold a token
     /// that a person wrote there, and both timber's words and git's name the
     /// address: there each is shown with no secret
-    /// (timber-keeps-no-credential).
+    /// (timber-keeps-no-credential). No answer shows a key that timber read
+    /// ([`without_keys`]).
     fn shows(&self, words: String) -> String {
+        let words = without_keys(words);
         match self.seam {
             Seam::Landing | Seam::History if words.contains("://") => without_secrets(&words),
             _ => words,

@@ -56,9 +56,9 @@ use std::rc::Rc;
 use serde_json::Value;
 use tempfile::TempDir;
 use timber_seams::{
-    Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation,
-    InstallationName, OutputSetting, RepositoryName, Revision, Running, Seam, SeamError,
-    SeamResult, Source, Store, Target, TargetPlace, TargetProfile, Verified, Why,
+    without_keys, Adapters, AppliedBy, CredentialName, Digest, Given, Head, IndexMeta,
+    Installation, InstallationName, OutputSetting, RepositoryName, Revision, Running, Seam,
+    SeamError, SeamResult, Source, Store, Target, TargetPlace, TargetProfile, Verified, Why,
 };
 
 use crate::profiles::run::{Tool, GIT_REPOSITORY_ENV};
@@ -407,7 +407,7 @@ impl Adapter {
             ))
         })?;
         let converged_at = match at(&read.at)? {
-            Value::String(text) => text.clone(),
+            Value::String(text) => without_keys(text.clone()),
             other => {
                 return Err(unread(format!(
                     "the read's answer holds {other} at {}, which is no time as text",

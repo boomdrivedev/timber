@@ -2082,19 +2082,21 @@ mod tests {
     /// lockfile that fixes its packages: the deploy's mark is kept, and read
     /// back with [`CONVERGED`]; the mark beside it.
     fn worker(s: &Scratch) -> (StandIn, Rc<RefCell<Option<String>>>) {
-        worker_that(s, || {})
+        worker_that(s, |_| None)
     }
 
-    /// [`worker`], which does `runs` at each of its runs.
+    /// [`worker`], of which each run that `runs` answers ends so.
     fn worker_that(
         s: &Scratch,
-        runs: impl Fn() + 'static,
+        runs: impl Fn(&Call) -> Option<Ran> + 'static,
     ) -> (StandIn, Rc<RefCell<Option<String>>>) {
         fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
         let mark = Rc::new(RefCell::new(None::<String>));
         let kept = mark.clone();
         let bun = StandIn::new("bun", move |call: &Call| {
-            runs();
+            if let Some(ran) = runs(call) {
+                return Ok(ran);
+            }
             let args = call.args_text();
             Ok(match (args[0].as_str(), args.get(2)) {
                 ("-e", Some(index)) => {
@@ -3783,7 +3785,7 @@ mod tests {
     fn a_job_has_its_keys_masked_before_a_program_has_one() {
         for (runs, masks) in [(Runs::Job, &[TOKEN][..]), (Runs::Kind, &[])] {
             let seen = Seen::default();
-            let (code, answer, ..) = site_seen(runs, Some(TOKEN), &seen);
+            let (code, answer, ..) = site_seen(runs, Some(TOKEN), &seen, |_| None);
             assert_eq!(code, render::OK, "{runs:?}: {answer}");
             let seen = seen.lock().unwrap();
             let (before, after) = seen.split_at(masks.len());
@@ -3801,18 +3803,20 @@ mod tests {
         runs: Runs,
         token: Option<&'static str>,
     ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
-        site_seen(runs, token, &Seen::default())
+        site_seen(runs, token, &Seen::default(), |_| None)
     }
 
     /// `live`, a site on Cloudflare whose token the policy names, applied as
     /// `runs` does over a place that holds `token`: the exit code, the answer,
     /// the token that each run of the target's tool was handed, the
     /// credentials that each signed report names. `seen` holds what it was asked to
-    /// mask, with [`RAN`] for each run of that tool.
+    /// mask, with [`RAN`] for each run of that tool, which ends as `ends` answers
+    /// where it answers.
     fn site_seen(
         runs: Runs,
         token: Option<&'static str>,
         seen: &Seen,
+        ends: fn(&Call) -> Option<Ran>,
     ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
         use crate::credentials::mask;
         use crate::credentials::secretspec::SecretSpec;
@@ -3832,7 +3836,10 @@ mod tests {
         let secrets = timber_seams::Secrets::new(store, vec!["access_token".into()]);
         s.fakes.policy.names_secrets(secrets.unwrap());
         let (ran, asked) = (seen.clone(), seen.clone());
-        let (bun, _) = worker_that(&s, move || ran.lock().unwrap().push(RAN.into()));
+        let (bun, _) = worker_that(&s, move |call| {
+            ran.lock().unwrap().push(RAN.into());
+            ends(call)
+        });
         let _mkdir = StandIn::quiet("mkdir");
         let _tar = StandIn::quiet("tar");
         let _reader = place_holding(token);
@@ -3903,6 +3910,58 @@ mod tests {
         let reports = reports.filter(|claim| claim.kind == ClaimKind::Report);
         let credentials = reports.map(|claim| claim.body["credentials"].clone());
         (code, answer, handed.collect(), credentials.collect())
+    }
+
+    // Requirement: No answer and no record repeats a key that timber read
+
+    /// A made-up key in hexadecimal, which no known form of a secret finds.
+    const HEX: &str = "00aa11bb22cc33dd44ee55ff66778899";
+
+    /// The tool repeats its key where it fails, and where it answers what runs. Each
+    /// answer, each record of the store and each signed report is held to hold none
+    /// by [`site_seen`].
+    #[test]
+    fn a_tool_that_repeats_a_hex_key_leaves_none_in_the_store() {
+        let fails = |call: &Call| {
+            let said = format!("the key {HEX} is not taken");
+            (call.args_text()[0] == "x").then(|| Ran::exited(1, "", said))
+        };
+        let answers = |call: &Call| {
+            let args = call.args_text();
+            let reads = args[0] == "-e" && args.len() == 2 && !checks(&args[1]);
+            let at = json!({ "index": format!("of {HEX}"), "at": HEX });
+            reads.then(|| Ran::exited(0, at.to_string(), ""))
+        };
+        for runs in [Runs::Job, Runs::Kind] {
+            for ends in [fails as fn(&Call) -> Option<Ran>, answers] {
+                let (code, answer, ..) = site_seen(runs, Some(HEX), &Seen::default(), ends);
+                assert_eq!(code, render::UNREADABLE, "{runs:?}: {answer}");
+                assert!(
+                    answer.to_string().contains("<secret>"),
+                    "{runs:?}: {answer}"
+                );
+            }
+        }
+    }
+
+    /// In the forms in which a program writes a key: as it is, in Base64 behind a
+    /// name, and in an address.
+    #[test]
+    fn a_computers_answer_holds_no_key_that_its_tool_repeated() {
+        use base64::Engine as _;
+        const KEY: &str = "made/up +key";
+        let fails = |call: &Call| {
+            let basic = base64::engine::general_purpose::STANDARD.encode(format!("me:{KEY}"));
+            let said = format!("no {KEY}, {basic} or ?key=made%2Fup%20%2Bkey");
+            (call.args_text()[0] == "x").then(|| Ran::exited(1, "", said))
+        };
+        let (code, answer, ..) = site_seen(Runs::Kind, Some(KEY), &Seen::default(), fails);
+        assert_eq!(code, render::UNREADABLE, "{answer}");
+        let answer = answer.to_string();
+        assert_eq!(answer.matches("or ?key=<secret>").count(), 2, "{answer}");
+        for part in ["made/up", "bWFkZS91cCAra2V5", "1hZGUvdXAgK2tle", "made%2F"] {
+            assert!(!answer.contains(part), "{part} in {answer}");
+        }
     }
 
     #[test]

@@ -263,6 +263,25 @@ variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
 - **WHEN** a host's apply reads the sign-in of `docs/live` from weir's store
 - **THEN** no run of the target's tool sees it, and no argument of any program holds it
 
+### Requirement: No answer and no record repeats a key that timber read
+
+Each answer, each record of the store and each signed report SHALL hold `<secret>` in
+the place of each key, sign-in and job's token that timber read, in a job and on a
+computer alike (`no-tool-repeats-a-secret-or-a-private-name`): the whole, each of its
+lines of four characters or more, and each of these as JSON, Base64 and an address
+write it. What a place's store says of a failed read SHALL hold none either. What a
+program shows by itself at a person's terminal stays its own.
+
+#### Scenario: A tool that repeats its key in its error
+
+- **WHEN** the target's tool is handed the key `00aa11bb22cc33dd44ee55ff66778899` and fails with `the key 00aa11bb22cc33dd44ee55ff66778899 is not taken`
+- **THEN** the answer, as text and as JSON, says `the key <secret> is not taken`, and the drive's store holds no part of the key
+
+#### Scenario: A store that repeats a sign-in
+
+- **WHEN** the place's store fails at the second of two keys, and its words hold the first key and the place's sign-in
+- **THEN** the answer and the run's end hold `<secret>` in the place of each
+
 ### Requirement: A job has each key masked before a program has it
 
 In a GitHub Actions job, timber SHALL have its action mask each line of each key that

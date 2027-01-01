@@ -14,7 +14,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use timber_core::GitRan;
-use timber_seams::{Ended, SeamError, SeamResult, Source};
+use timber_seams::{without_keys, without_keys_in, Ended, SeamError, SeamResult, Source};
 
 pub(crate) mod hour;
 
@@ -378,10 +378,25 @@ pub(crate) fn last_line(said: &[u8]) -> Option<String> {
     line.map(str::to_string)
 }
 
-/// `call` run as a child process, what it printed and how it exited; the
-/// operating system's error where it cannot start.
-#[cfg(not(test))]
+/// `call` run, what it printed and how it exited; the operating system's error
+/// where it cannot start. Its stderr and its last words hold no key that timber
+/// read (no-tool-repeats-a-secret-or-a-private-name). Its stdout is as it was
+/// printed, since it is what a caller reads, as the keys themselves are.
 fn started(call: &Call) -> std::io::Result<Ran> {
+    match child(call) {
+        Ok(ran) => Ok(Ran {
+            stderr: without_keys_in(ran.stderr),
+            ..ran
+        }),
+        // The system's own words are of no program.
+        Err(e) if e.raw_os_error().is_some() => Err(e),
+        Err(e) => Err(std::io::Error::new(e.kind(), without_keys(e.to_string()))),
+    }
+}
+
+/// `call` run as a child process, its words as they came.
+#[cfg(not(test))]
+fn child(call: &Call) -> std::io::Result<Ran> {
     match call.limit {
         Some(limit) if call.input.is_some() => return fed_within(call, limit),
         Some(limit) => return within(call, limit),
@@ -464,7 +479,7 @@ fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
 /// naming it (logic-is-tested-as-units-and-few-tests-run-the-binary,
 /// timbers-unit-tests-answer-each-program-with-a-stand-in).
 #[cfg(test)]
-fn started(call: &Call) -> std::io::Result<Ran> {
+fn child(call: &Call) -> std::io::Result<Ran> {
     stand_in::answer(call).unwrap_or_else(|| {
         panic!(
             "a unit test starts no program, and {} has no stand-in on this thread",
