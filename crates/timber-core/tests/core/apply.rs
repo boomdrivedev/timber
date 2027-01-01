@@ -1254,13 +1254,22 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         .store
         .fault(StoreOp::Attach, Fault::Refused(WORDS.into()), Times::Once);
     let lost = applied(&world).unwrap();
-    assert!(lost.applied && lost.report.is_err(), "{lost:?}");
+    let signed_once = world.fakes.drive_store.reports_recorded()[0]
+        .envelope
+        .digest();
+    assert!(lost.applied, "{lost:?}");
+    assert_eq!(lost.report, Ok(signed_once), "the report is recorded");
+    let Some(SeamError::Refused(refused)) = &lost.unattached else {
+        panic!("the refusal of the copy answered {lost:?}")
+    };
+    assert_eq!(refused.said.as_deref(), Some(WORDS));
     assert!(reports_on(&world, &second).is_empty());
 
     let again = applied(&world).unwrap();
     assert!(!again.applied, "{again:?}");
     let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
     assert_eq!(again.report, Ok(report.digest()));
+    assert_eq!(again.unattached, None);
     assert_eq!(
         ops(&target)
             .iter()
@@ -4000,14 +4009,15 @@ fn tells_failed_where_the_versions_store_does_not_open_again() {
 }
 
 /// The version runs and its report counts once it is recorded, so a refused
-/// attach is told as no failure and is the apply's own answer; the apply
+/// attach is told as no failure and stands beside the report; the apply
 /// that attaches the same report tells nothing.
 #[test]
 fn tells_succeeded_once_where_the_store_refuses_the_report() {
     let it = applying_told();
     refuses_the_attach(&it);
     let lost = applied(&it.world).unwrap();
-    let not = lost.report.unwrap_err().to_string();
+    assert!(lost.report.is_ok());
+    let not = lost.unattached.unwrap().to_string();
     assert!(lost.applied && not.contains(WORDS), "{not}");
     assert!(reports_on(&it.world, &it.second).is_empty());
     assert_eq!(told(&it.world), ["started", "succeeded"]);

@@ -577,6 +577,11 @@ with the store's own answer beside where it was not written (33, 57).
 - **WHEN** `timber promote --signed` records a move of `stable` from 0.1.0 to 0.2.0 over the fakes, and the store's attach is unreadable
 - **THEN** it prints `stable`, 0.2.0 and 0.1.0 with their indexes, the claim's digest and its predecessor's, the member, and the store's unreadable answer beside
 
+#### Scenario: An earlier version's store that took no claim
+
+- **WHEN** the store of 0.2.0 followed that move, and the store of 0.1.0, another one, refused the claim of the move before it
+- **THEN** it prints that the store followed, and beneath it that the store of an earlier version took no copy of its move, with that store's refusal
+
 ### Requirement: Policy shows the givens held off beneath the table
 
 Beneath the table of channels, `timber policy` SHALL print each given

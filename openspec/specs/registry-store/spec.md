@@ -295,9 +295,9 @@ core.19).
 
 The registry profile SHALL reach a registry's credential at the moment of
 use through the Docker configuration and the credential helper it names,
-but for the registry that a sign-in marks hosted, whose credential is the
-job's identity token or the host's statement, and for a run's push, whose
-credential is the run's own login. It SHALL keep no credential,
+but for the cloud's own registry where a sign-in names it, whose
+credential is the job's identity token or the host's statement, and for a
+run's push, whose credential is the run's own login. It SHALL keep no credential,
 write none into any file, and name none in the bindings file (64, core.21).
 
 #### Scenario: A registry behind a credential helper
@@ -1044,8 +1044,9 @@ and against the reference distribution in the tools layer, run by hand.
 
 ### Requirement: A job signs in to the hosted registry with its identity token
 
-For the host of the registry that a job's sign-in marks hosted, the
-registry profile SHALL answer each `Bearer` challenge by posting
+For the host of the registry that a job's sign-in marks hosted, or of the
+cloud's own where it marks none, the registry profile SHALL answer each
+`Bearer` challenge by posting
 `grant_type=refresh_token` to its realm, with the job's identity token
 for the cloud's origin, asked at that moment, as the refresh token. It
 SHALL read no Docker configuration for that host. Every other host's
@@ -1273,8 +1274,9 @@ answered byte for byte. A layout on disk SHALL hold to the same.
 
 ### Requirement: A host signs in to the hosted registry with its statement
 
-For the registry that an attached host's sign-in marks hosted, the registry
-profile SHALL answer each `Bearer` challenge as a job's, with the host's
+For the registry that an attached host's sign-in marks hosted, or the
+cloud's own where it marks none, the registry profile SHALL answer each
+`Bearer` challenge as a job's, with the host's
 registry statement as the refresh token
 (`a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token`).
 It SHALL ask the serving process for a new statement at each challenge, and

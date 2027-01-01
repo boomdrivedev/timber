@@ -23,7 +23,7 @@ use registry::{Attached, Hosted, Registry};
 
 /// How each registry a binding builds signs in: through the host's Docker
 /// configuration, as the default signs in, or, at the host of the
-/// registry the cloud marks hosted, as the job, with its identity token for
+/// cloud's own registry, as the job, with its identity token for
 /// the cloud's origin, or as the attached host, with its registry statement
 /// (docker-credential-timber-signs-in-to-the-clouds-registry,
 /// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token).
@@ -44,10 +44,15 @@ impl SignIn {
         }
     }
 
+    /// [`SignIn::hosted`] at `own`, the cloud's own registry, where there is
+    /// one, and through the host's Docker configuration everywhere otherwise.
+    pub fn at_own(own: Option<Hosted>) -> SignIn {
+        own.map(SignIn::hosted).unwrap_or_default()
+    }
+
     /// The sign-in of a reader on an attached host: as the host where a
-    /// registry asks for a sign-in at the cloud and the cloud marks it
-    /// hosted for the drive, and through the host's Docker configuration at
-    /// every other.
+    /// registry asks for a sign-in at the cloud and is the cloud's own, and
+    /// through the host's Docker configuration at every other.
     pub fn attached_host(attached: Attached) -> SignIn {
         SignIn {
             attached: Some(attached),

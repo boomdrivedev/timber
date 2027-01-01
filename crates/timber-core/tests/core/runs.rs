@@ -1521,7 +1521,10 @@ fn an_installation_that_runs_its_version_starts_no_run() {
     let Ok(Some(Answered::Applied(applied))) = &first.answer else {
         panic!("answered {first:?}")
     };
-    assert!(applied.report.is_err(), "{applied:?}");
+    assert!(
+        applied.report.is_ok() && applied.unattached.is_some(),
+        "{applied:?}"
+    );
     assert_eq!(reports_on(&it.world, &it.second), []);
     let (held, handed) = (recorded(&it), ops(&it.target).len());
     let kept = went(&it, Goes::ByTheRule, &Computer::at(APPLIED_AT + 60));

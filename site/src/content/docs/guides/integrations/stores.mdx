@@ -298,7 +298,10 @@ that names a token service anywhere else is refused, naming it and the
 cloud's origin, and nothing is sent. It reads no Docker configuration
 for that host, so a password a job's step wrote for it is never sent.
 Every other host's credential is its Docker configuration's, as on any
-host. Where the account names no registry, each of them is
+host. Where `hosted` is false, the job signs in as itself at the cloud's own
+registry all the same, `registry.timber.dev`, where a version's record names
+it, so a version published before the account named another registry is still
+read there. Where the account names no registry, each of them is
 refused naming the drive and the account's setting, a refused publish
 recorded, and nothing is built or written. Where the cloud's answer
 names none, or names a registry in another form, each is unreadable
@@ -325,7 +328,8 @@ pushed.
 What reads an account's drive there, promote, follow, apply, verify, status
 and qualify, reads each version in the registry that its record names, and
 signs in the same way at the host of the registry that the cloud marks as its
-own for the drive. So a computer that published a version reads it back with
+own for the drive, and at the cloud's own registry where the account names
+another one now. So a computer that published a version reads it back with
 nothing set up beside its attachment. The cloud is asked which registry that
 is only once a registry names the cloud's token service. Every other registry
 is read with the host's Docker configuration, or with no login, and gets no

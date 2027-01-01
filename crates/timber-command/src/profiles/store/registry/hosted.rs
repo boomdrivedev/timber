@@ -1,5 +1,6 @@
-//! The sign-in of a job or of an attached host to the cloud's own registry:
-//! where the cloud marks the drive's registry hosted, the client of that
+//! The sign-in of a job or of an attached host to the cloud's own registry,
+//! the one it marks hosted for the drive, or the one that timber knows as the
+//! cloud's where the account names another now: the client of that
 //! registry's host answers each `Bearer` challenge with a token asked at
 //! that moment, as the refresh token of the challenge's realm: a job's
 //! identity token for the cloud's origin, or the registry statement for it
@@ -73,16 +74,19 @@ impl Hosted {
         }
     }
 
+    /// The own registry of `cloud`, whatever registry an account names now,
+    /// signed in to with the token that `asks` gives for it; none where the
+    /// cloud is none of timber's. Nothing is reached.
+    pub fn own(cloud: Origin, asks: Asks) -> Option<Hosted> {
+        own_host(&cloud).map(|host| Hosted::new(&host, cloud, asks))
+    }
+
     /// The own registry of `job`'s cloud, signed in to as the job, for a
     /// caller that no trade told the drive's registry; none where the cloud
     /// is none of timber's, and refused naming `TIMBER_CLOUD` where its
     /// address is no origin. Nothing is reached.
     pub fn of_job(job: &JobSync) -> SeamResult<Option<Hosted>> {
-        let cloud = job.cloud()?;
-        Ok(REGISTRIES
-            .iter()
-            .find(|(origin, _)| *origin == cloud.as_str())
-            .map(|(_, host)| Hosted::new(host, cloud.clone(), Asks::Job(job.clone()))))
+        Ok(Hosted::own(job.cloud()?.clone(), Asks::Job(job.clone())))
     }
 
     /// The hosted registry's host.
@@ -159,6 +163,19 @@ impl Hosted {
     }
 }
 
+/// The host that the own registry of `cloud` answers at, where the cloud is
+/// one of timber's.
+fn own_host(cloud: &Origin) -> Option<String> {
+    #[cfg(test)]
+    if let Some(host) = stand_ins::own_host(cloud) {
+        return Some(host);
+    }
+    REGISTRIES
+        .iter()
+        .find(|(origin, _)| *origin == cloud.as_str())
+        .map(|(_, host)| host.to_string())
+}
+
 /// Whether `realm`, a challenge's, is at the origin of one of timber's
 /// clouds.
 fn at_timbers_cloud(realm: &str) -> bool {
@@ -206,9 +223,12 @@ impl Attached {
 
     /// The host's sign-in at the registry `host`, whose challenge names
     /// `realm`: none where the realm is not at the cloud's origin, the cloud
-    /// not asked, or where the cloud marks no registry at `host` its own for
-    /// the drive. Unreadable saying so where the cloud cannot be asked by
-    /// `end`, which an ask with no end alone keeps for the next.
+    /// not asked, or where `host` is neither the one the cloud marks hosted
+    /// for the drive nor the cloud's own registry's, which keeps what was
+    /// published there before the account named another
+    /// (a-published-version-stays-where-it-was-published). Unreadable saying
+    /// so where the cloud cannot be asked by `end`, which an ask with no end
+    /// alone keeps for the next.
     pub(super) fn at(
         &self,
         host: &str,
@@ -244,17 +264,14 @@ impl Attached {
                 answered
             }
         };
-        match answered.map_err(|not| unread(not.to_string()))? {
+        let asks = Asks::Host(self.client.clone());
+        let hosted = match answered.map_err(|not| unread(not.to_string()))? {
             JobRegistry::Named(registry) if registry.hosted => {
-                let hosted = Hosted::new(
-                    registry.host(),
-                    cloud.clone(),
-                    Asks::Host(self.client.clone()),
-                );
-                Ok(Some(hosted).filter(|hosted| hosted.is_at(host)))
+                Some(Hosted::new(registry.host(), cloud.clone(), asks))
             }
-            _ => Ok(None),
-        }
+            _ => Hosted::own(cloud.clone(), asks),
+        };
+        Ok(hosted.filter(|hosted| hosted.is_at(host)))
     }
 }
 
@@ -267,20 +284,17 @@ pub(super) fn none_given(host: &str, realm: Option<&str>, attached: Option<&Atta
     let login = format!(
         "the Docker configuration holds no login for it, which `docker login {host}` gives"
     );
-    let cloud = attached.map(|attached| (attached, &attached.cloud));
+    let cloud = attached.map(|attached| &attached.cloud);
     let why = match (realm, cloud) {
-        (Some(_), Some((_, Err(words)))) => {
+        (Some(_), Some(Err(words))) => {
             format!("{login}, and this computer signs in as itself to no cloud, since {words}")
         }
-        (Some(realm), Some((attached, Ok(cloud))))
+        (Some(realm), Some(Ok(cloud)))
             if Origin::of_address(realm).ok().as_ref() == Some(cloud) =>
         {
-            format!(
-                "this computer signs in as itself only at the registry that the cloud names for \
-                 the drive {}, which is not this one, and the Docker configuration holds no \
-                 login for it",
-                attached.drive
-            )
+            "this computer signs in as itself only at the cloud's own registry, which is not this \
+             one, and the Docker configuration holds no login for it"
+                .into()
         }
         (Some(realm), _) if at_timbers_cloud(realm) => {
             "it takes the sign-in of a computer that is attached to the drive's account, or of a \
@@ -299,6 +313,7 @@ pub(crate) mod stand_ins {
     //! configuration holding a password for a stub's host, and a job's
     //! sign-in at a stub's host whose cloud is a served realm.
 
+    use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
     use base64::Engine as _;
@@ -341,10 +356,40 @@ pub(crate) mod stand_ins {
     /// Every request a realm was asked, in order.
     pub(crate) type Realm = Arc<Mutex<Vec<Realmed>>>;
 
+    thread_local! {
+        /// The stand-in of timber's cloud in this thread's test: its origin,
+        /// and the host of its own registry.
+        static OWN: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    }
+
+    /// The cloud served at the port `cloud` taken on this thread as one of
+    /// timber's, whose own registry is `stub`.
+    pub(crate) fn owns(cloud: u16, stub: &Stub) {
+        let origin = format!("http://127.0.0.1:{cloud}");
+        OWN.set(Some((origin, format!("127.0.0.1:{}", stub.port))));
+    }
+
+    /// The host of the own registry of `cloud`, where [`owns`] gave it one.
+    pub(super) fn own_host(cloud: &Origin) -> Option<String> {
+        OWN.with_borrow(|own| {
+            own.as_ref()
+                .filter(|(origin, _)| origin == cloud.as_str())
+                .map(|(_, host)| host.clone())
+        })
+    }
+
     /// A realm served in the test's process, answering each ask with a
     /// token that is the scope it was asked for; its port and every
     /// request it was asked.
     pub(crate) fn realm() -> (u16, Realm) {
+        realm_giving(|ask| Ok(ask.field("scope").unwrap_or_default()))
+    }
+
+    /// [`realm`] answering each ask with the token that `gives` makes of it,
+    /// or 403 in its words.
+    pub(crate) fn realm_giving(
+        gives: impl Fn(&Realmed) -> Result<String, String> + Send + Sync + 'static,
+    ) -> (u16, Realm) {
         let asked: Realm = Arc::default();
         let kept = asked.clone();
         let port = crate::profiles::store::registry::served::serve(move |request| {
@@ -358,12 +403,16 @@ pub(crate) mod stand_ins {
                     .map(|(_, v)| v),
                 body: String::from_utf8_lossy(&request.body).into_owned(),
             };
-            let token = realmed.field("scope").unwrap_or_default();
+            let given = gives(&realmed);
             kept.lock().unwrap().push(realmed);
-            let body = serde_json::json!({ "token": token }).to_string();
+            let (status, body) = match given {
+                Ok(token) => ("200 OK", serde_json::json!({ "token": token })),
+                Err(words) => ("403 Forbidden", serde_json::json!({ "words": words })),
+            };
+            let body = body.to_string();
             Some(
                 format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 )
