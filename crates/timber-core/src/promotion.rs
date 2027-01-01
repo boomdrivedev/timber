@@ -233,9 +233,12 @@ pub enum Promoted {
 /// channel's name followed the head
 /// (a-store-profile-declares-whether-its-names-take-a-condition), none
 /// where the head is a person's move that does not count for good, so the
-/// name was not moved; and each person's move held back, with why: the head,
+/// name was not moved; each person's move held back, with why: the head,
 /// and one before it that may yet count for good
-/// (a-release-moves-only-on-a-yes-that-counts-for-good).
+/// (a-release-moves-only-on-a-yes-that-counts-for-good); and the first refusal
+/// of another store than the head's, an earlier version's, to take that
+/// version's claim, which holds back nothing here
+/// (a-published-version-stays-where-it-was-published).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Mirrored {
     pub attached: Vec<Digest>,
@@ -243,6 +246,11 @@ pub struct Mirrored {
     pub name: Option<Followed>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_back: Vec<HeldBack>,
+    #[serde(
+        serialize_with = "one_refusal_where_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub refused: Option<SeamError>,
 }
 
 /// A move of a chain that the store does not follow, by its envelope's
@@ -333,6 +341,16 @@ fn one_answer<S: Serializer>(
 /// Why, in the one form every surface renders.
 fn one_refusal<S: Serializer>(why: &SeamError, serializer: S) -> Result<S::Ok, S::Error> {
     answer_json::<()>(&Err(why.clone())).serialize(serializer)
+}
+
+/// [`one_refusal`] of `not`, or null where there is none.
+pub(crate) fn one_refusal_where_any<S: Serializer>(
+    not: &Option<SeamError>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let not = not.as_ref();
+    not.map(|not| answer_json::<()>(&Err(not.clone())))
+        .serialize(serializer)
 }
 
 /// A move as an answer shows it: the claim's body with its moment `at` as
@@ -1634,8 +1652,8 @@ pub(crate) fn kept(
 /// A store that takes no write answers in its own words, naming it, and
 /// nothing is written to another in its place. Where that is the store of an
 /// earlier move's version alone, as the registry an account has left, the
-/// head's own store is brought to the chain first, and the refusal is the
-/// answer after it (a-published-version-stays-where-it-was-published). The
+/// head's own store is brought to the chain all the same, and the refusal
+/// stands beside that (a-published-version-stays-where-it-was-published). The
 /// drive store is written nothing, and a chain it answers as last read writes
 /// nothing to any store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A ledger
@@ -1675,6 +1693,7 @@ pub fn mirror(
             attached,
             name: None,
             held_back,
+            refused: None,
         });
     };
     let name = channel_name(channel);
@@ -1714,14 +1733,12 @@ pub fn mirror(
         Err(SeamError::Refused(_)) if waits => None,
         answer => Some(answer?),
     };
-    match refused {
-        Some(refused) => Err(refused),
-        None => Ok(Mirrored {
-            attached,
-            name,
-            held_back,
-        }),
-    }
+    Ok(Mirrored {
+        attached,
+        name,
+        held_back,
+        refused,
+    })
 }
 
 /// A chain's head once it counts and the store holds each claim of its chain

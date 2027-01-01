@@ -210,6 +210,14 @@ impl Drive {
     /// `stable` moved to `version`: how the registries were brought to the
     /// move, which stands in the chain.
     fn promotes(&self, version: &str) -> SeamResult<Mirrored> {
+        match self.promoted(version) {
+            Promoted::Moved { store, .. } => store,
+            other => panic!("{:?}: stable is there: {other:?}", self.runs),
+        }
+    }
+
+    /// The answer of `stable` moved to `version`, which stands in the chain.
+    fn promoted(&self, version: &str) -> Promoted {
         let seams = self.seams(self.bind(For::Promote));
         let ask = self
             .world
@@ -224,10 +232,11 @@ impl Drive {
             record_signed(&seams, &self.world.history(), &signed)
         });
         match moved {
-            Ok(Promoted::Moved { claim, store, .. }) => {
+            Ok(answer @ Promoted::Moved { .. }) => {
                 let chain = self.world.fakes.drive_store.chain(&stable()).unwrap();
-                assert_eq!(chain.claims.last().unwrap().digest(), claim);
-                store
+                let head = chain.claims.last().unwrap().digest();
+                assert!(matches!(&answer, Promoted::Moved { claim, .. } if *claim == head));
+                answer
             }
             other => panic!("{:?}: stable to {version} answered {other:?}", self.runs),
         }
@@ -345,6 +354,7 @@ const BOTH: [Runs; 2] = [Runs::Job, Runs::Computer];
 // Requirement: An attached host's writer signs in at the registry that its account left
 // Requirement: An attached host's reader signs in to the hosted registry
 // Requirement: A later claim is attached only in its version's store
+// Requirement: An earlier move's refused claim holds back no other store
 
 #[test]
 fn an_older_version_deploys_after_a_change_of_the_registry() {
@@ -386,7 +396,17 @@ fn an_older_version_is_promoted_and_gone_back_to_and_the_answer_names_the_clouds
         assert_eq!(drive.deploys(&drive.world.head).index, older);
 
         let newer = drive.published(&drive.world.head, &drive.other);
-        refused_by_the_cloud(&drive, drive.promotes("0.2.0"));
+        let answer = drive.promoted("0.2.0");
+        let mut said = Vec::new();
+        crate::commands::promote::text(&mut said, &Ok(answer)).unwrap();
+        let said = String::from_utf8(said).unwrap();
+        assert!(said.contains("; the store followed, attaching "), "{said}");
+        assert!(!said.contains("did not follow"), "{said}");
+        let line = "  the store of an earlier version took no copy of its move:";
+        assert!(said.lines().any(|l| l == line), "{said}");
+        for named in [REFUSED, &at(&drive.own).profile] {
+            assert!(said.contains(named), "no {named} in {said}");
+        }
         assert_eq!(drive.deploys(&drive.world.head).index, newer);
         // The claim of the older version that is written nowhere holds back
         // nothing of the newer one's registry.

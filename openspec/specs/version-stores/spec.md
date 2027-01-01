@@ -118,11 +118,9 @@ attach and hand over nothing.
 
 A promotion's claim and an installation's report SHALL be attached beside
 the index they are about, in the store that the index's record names,
-and in no other store. Where that store refuses the write, its refusal,
-naming it, SHALL be the answer's, and nothing SHALL be written elsewhere
-(`an-attestation-is-kept-only-beside-its-digest`). A store that refuses the
-claim of an earlier move SHALL hold back no write to the store of the head's
-version where that is another one.
+and in no other store. Where that store refuses the write, the answer SHALL
+name its refusal, naming it, and nothing SHALL be written elsewhere
+(`an-attestation-is-kept-only-beside-its-digest`).
 
 #### Scenario: A promotion's claim
 
@@ -139,10 +137,17 @@ version where that is another one.
 - **WHEN** the record of `0.1.0` names a store that refuses every write, and `stable` is promoted to `0.1.0`
 - **THEN** the promotion stands in the chain, its answer names that store's refusal, and no other store holds its claim
 
+### Requirement: An earlier move's refused claim holds back no other store
+
+A store that refuses the claim of an earlier move SHALL hold back no write
+to the store of the head's version where that is another one. The answer
+SHALL say how the head's store followed, with that refusal beside it
+(`a-published-version-stays-where-it-was-published`).
+
 #### Scenario: An earlier move's store that takes no write
 
 - **WHEN** `stable` was promoted to `0.1.0`, whose store `first` refuses every write, and is promoted to `0.2.0`, recorded in the store `second`
-- **THEN** the promotion's claim is attached beside `0.2.0`'s index in `second`, `stable`'s name there names that index, and the answer names `first`'s refusal
+- **THEN** the promotion's claim is attached beside `0.2.0`'s index in `second`, `stable`'s name there names that index, and the answer says that the store followed and names `first`'s refusal beside it
 
 ### Requirement: A channel's name is moved in the store of its version
 
