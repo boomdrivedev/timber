@@ -14,7 +14,7 @@
 //! variable that one reads
 //! (a-repository-names-once-where-its-deploys-keys-are). A GitHub release's
 //! credential in a job is the job's own token, which needs no place.
-//! [`mask`] asks GitHub to leave each key that a job read out of its log.
+//! [`mask`] has timber's action hide each key that a job read in its log.
 //! [`file`] holds a credential in a file in memory, for a target whose tool
 //! takes it by a path. No credential is written to a disk
 //! (timber-keeps-no-credential).

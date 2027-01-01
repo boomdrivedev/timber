@@ -263,25 +263,59 @@ variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
 - **WHEN** a host's apply reads the sign-in of `docs/live` from weir's store
 - **THEN** no run of the target's tool sees it, and no argument of any program holds it
 
-### Requirement: A job asks GitHub to mask each key that timber read
+### Requirement: A job has each key masked before a program has it
 
-In a GitHub Actions job, timber SHALL print `::add-mask::` with each line of each
-key that it read from the installation's place, on standard error alone, before it
-hands a key to any program. Where that can't be printed, the apply SHALL be
-unreadable and start no program with a key. The line SHALL be in no answer, no
-report and no event of the store (`no-tool-repeats-a-secret-or-a-private-name`).
-The job's own token GitHub masks itself. On a computer timber SHALL print no such
-line, since nobody masks it there.
+In a GitHub Actions job, timber SHALL have its action mask each line of each key that
+it read from the installation's place, before it hands a key to any program. Where
+the action does not answer `masked` within ten seconds, the apply SHALL be unreadable
+and hand on no key. timber SHALL print no key
+(`no-tool-repeats-a-secret-or-a-private-name`). It leaves the job's own token, which
+GitHub masks. On a computer it SHALL ask for nothing.
 
 #### Scenario: A key of two lines
 
 - **WHEN** a job reads a key whose value is `made` and `up` on two lines
-- **THEN** standard error holds `::add-mask::made` and `::add-mask::up`, each on a line of its own, before the target's tool runs, and standard output holds neither
+- **THEN** timber asks for a mask of `made` and then of `up`, and the target's tool runs only after both are answered
+
+#### Scenario: No answer
+
+- **WHEN** the action closes the socket, answers another word or says nothing for ten seconds
+- **THEN** the apply names the key and what went wrong, never its value, and no program of the target runs
 
 #### Scenario: The same key on a computer
 
 - **WHEN** a kind applies the same installation on a computer
-- **THEN** no output of timber holds `::add-mask::`
+- **THEN** timber asks for no mask, and the tool runs
+
+### Requirement: timber and its action speak of a mask over a socket of their own
+
+The action SHALL start timber with an open stream socket and give its number, in
+decimal, in the variable `TIMBER_MASKS_FD`. For each line timber SHALL write `mask `,
+the line in Base64 with its padding, and a newline, one at a time. The action SHALL
+answer `masked` and a newline once it gave GitHub the mask. timber SHALL take the
+variable out of its own variables and close the socket for every program it starts.
+
+#### Scenario: A mask asked for
+
+- **WHEN** a key is `made-up`
+- **THEN** timber writes `mask bWFkZS11cA==` and a newline, and goes on once it read `masked` and a newline
+
+#### Scenario: A program that timber starts
+
+- **WHEN** the target's tool runs
+- **THEN** it has neither the variable nor the socket
+
+### Requirement: A job whose action can mask no key reads none
+
+Where a job has no `TIMBER_MASKS_FD`, or one that names no open socket, an apply of an
+installation with a key SHALL be unreadable before the place is asked, and SHALL say
+how to update the action. A key that a log showed can't be taken back. An apply with
+no key of a place SHALL go on.
+
+#### Scenario: An older action
+
+- **WHEN** a job's action sets no `TIMBER_MASKS_FD`, and the policy names a key for `live`
+- **THEN** the apply names `TIMBER_MASKS_FD` and `timber init actions --force`, exits 3, and neither the place nor the target's tool is asked anything
 
 ### Requirement: A GitHub release's credential in a job is the job's own token
 

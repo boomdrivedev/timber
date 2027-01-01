@@ -406,6 +406,7 @@ pub fn main(build: Build) -> ! {
         std::process::exit(code);
     }
     credentials::job::take_sign_ins();
+    credentials::mask::take();
     // clap keeps a version's words for the length of the process.
     let words: &'static str = Box::leak(version::name(build).line().into_boxed_str());
     let matches = Cli::command().version(words).get_matches();

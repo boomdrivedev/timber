@@ -3639,56 +3639,49 @@ mod tests {
         Kind,
     }
 
-    thread_local! {
-        /// What the reader of keys logged and when the target's tool ran, in order.
-        static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-    }
-
-    /// A run of the target's tool, among [`LOGGED`].
+    /// A run of the target's tool, among what [`site_applied`] saw.
     const RAN: &str = "the target's tool ran";
 
-    /// The log of this thread's reader of keys.
-    struct Logged;
+    // Requirement: A job has each key masked before a program has it
 
-    impl Write for Logged {
-        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-            let text = String::from_utf8(bytes.to_vec()).unwrap();
-            LOGGED.with_borrow_mut(|log| log.push(text));
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> io::Result<()> {
-            Ok(())
-        }
-    }
-
-    // Requirement: A job asks GitHub to mask each key that timber read
-
-    /// The mask stands before the target's tool runs for the first time, and a
-    /// computer, whose log nobody masks, prints no such line.
+    /// The mask is there before the target's tool runs for the first time. A
+    /// computer asks for none.
     #[test]
-    fn a_job_asks_for_the_masks_before_a_program_has_a_key() {
-        for (runs, masks) in [
-            (Runs::Job, &[format!("::add-mask::{TOKEN}\n")][..]),
-            (Runs::Kind, &[]),
-        ] {
-            let (code, answer, ..) = site_applied(runs, Some(TOKEN));
+    fn a_job_has_its_keys_masked_before_a_program_has_one() {
+        for (runs, masks) in [(Runs::Job, &[TOKEN][..]), (Runs::Kind, &[])] {
+            let seen = Seen::default();
+            let (code, answer, ..) = site_seen(runs, Some(TOKEN), &seen);
             assert_eq!(code, render::OK, "{runs:?}: {answer}");
-            let logged = LOGGED.take();
-            let (before, after) = logged.split_at(masks.len());
+            let seen = seen.lock().unwrap();
+            let (before, after) = seen.split_at(masks.len());
             assert_eq!(before, masks, "{runs:?}");
             assert!(!after.is_empty() && after.iter().all(|line| line == RAN));
         }
     }
 
-    /// `live`, a site on Cloudflare whose token the policy names, applied as
-    /// `runs` does over a place that holds `token`: the exit code, the answer,
-    /// the token that each run of the target's tool was handed, the
-    /// credentials that each signed report names, and, in [`LOGGED`], what the
-    /// reader of keys logged, with [`RAN`] for each run of that tool.
+    /// Each mask that the job's action was asked for and each run of the target's
+    /// tool, in order.
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// [`site_seen`] by nobody.
     fn site_applied(
         runs: Runs,
         token: Option<&'static str>,
     ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
+        site_seen(runs, token, &Seen::default())
+    }
+
+    /// `live`, a site on Cloudflare whose token the policy names, applied as
+    /// `runs` does over a place that holds `token`: the exit code, the answer,
+    /// the token that each run of the target's tool was handed, the
+    /// credentials that each signed report names. `seen` holds what it was asked to
+    /// mask, with [`RAN`] for each run of that tool.
+    fn site_seen(
+        runs: Runs,
+        token: Option<&'static str>,
+        seen: &Seen,
+    ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
+        use crate::credentials::mask;
         use crate::credentials::secretspec::SecretSpec;
         use crate::credentials::sign_in::SignIns;
         use crate::profiles::setup::host::in_memory::InMemory;
@@ -3705,8 +3698,8 @@ mod tests {
         let store = "vault://b.acme.dev/{installation}";
         let secrets = timber_seams::Secrets::new(store, vec!["access_token".into()]);
         s.fakes.policy.names_secrets(secrets.unwrap());
-        LOGGED.take();
-        let (bun, _) = worker_that(&s, || LOGGED.with_borrow_mut(|log| log.push(RAN.into())));
+        let (ran, asked) = (seen.clone(), seen.clone());
+        let (bun, _) = worker_that(&s, move || ran.lock().unwrap().push(RAN.into()));
         let _mkdir = StandIn::quiet("mkdir");
         let _tar = StandIn::quiet("tar");
         let _reader = place_holding(token);
@@ -3746,7 +3739,10 @@ mod tests {
                 )
             }
         };
-        let keys = SecretSpec::new(READER, sign_ins).logging(Logged);
+        let masks = mask::answering("masked\n", move |line| {
+            asked.lock().unwrap().push(line.to_string());
+        });
+        let keys = SecretSpec::new(READER, sign_ins).masking(masks);
         binding.seams.credentials = Box::new(keys);
         binding.seams.kept = Box::new(kept);
 
@@ -3759,10 +3755,7 @@ mod tests {
             let records = s.fakes.drive_store.applies_recorded();
             let claims = s.fakes.store.claims_of(&s.second).unwrap();
             for kept in [&printed, &format!("{records:?}"), &format!("{claims:?}")] {
-                assert!(
-                    !kept.contains(token) && !kept.contains("add-mask"),
-                    "{kept}"
-                );
+                assert!(!kept.contains(token), "{kept}");
             }
         }
         let answer = serde_json::from_str(&printed).expect("one JSON document");

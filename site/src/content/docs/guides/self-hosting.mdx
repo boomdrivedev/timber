@@ -295,9 +295,10 @@ sign_in = ["service_account_token"]
 
 `live` of `site` reads its keys from the vault `boomdrive-site-live`, and
 from no other place: neither an entry of SecretSpec's own file nor its
-default provider stands in for it. In a job of GitHub Actions timber asks GitHub to
-mask each key that it read, line by line, before a program has it, so the job's log
-shows `***` where a program repeats one. `timber init` makes the policy's two
+default provider stands in for it. In a job of GitHub Actions timber has its
+action mask each key that it read, line by line, before a program has it, so the
+job's log shows `***` where a program repeats one. An action that is too old for that
+gets no key read: the apply says so, and changes nothing. `timber init` makes the policy's two
 lines work: it asks for each key and each sign-in, and keeps the address
 where the deploy runs, as
 [each installation's place](#each-installations-place) says.

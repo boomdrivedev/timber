@@ -558,21 +558,25 @@ cloud's reason.
 Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
 whatever its answer is. It SHALL say what was deployed; that timber's page does not
 know how the deploy ended; how long timber tried; and why, in the sync's or the
-store's words. It SHALL then say what to do next: to look at what the installation
-shows, and, once the run's hour is over, the command with `--again` that asks for
-the deploy once more at a computer. All of it SHALL be one line, the last on
-standard error, which timber's action shows as why the job failed. The answer's
-form SHALL stay as it is.
+store's words. The answer's form SHALL stay as it is.
 
 #### Scenario: No net for the whole hour
 
 - **WHEN** a job's target converged, and the cloud answers nothing for the whole hour
 - **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes, the sync's words and `timber apply live --again`, and exits 5, and the version and its report stay where they are
 
+### Requirement: A job that lost its run's end says last what to do next
+
+What a job says of an end that is not recorded SHALL be one line, the last on
+standard error, with `--json` and without, since timber's action shows that line as
+why the job failed. It SHALL end with what to do next: look at what the installation
+shows, and, once the run's hour is over, run the named command with `--again` at a
+computer, which asks for the deploy once more.
+
 #### Scenario: A signed record that could not be read
 
-- **WHEN** the same job's landing holds a signed record that can't be read
-- **THEN** the line that names the record stands before the one that says what was deployed, which is the last
+- **WHEN** a job's run has no recorded end, and its landing holds a signed record that can't be read
+- **THEN** the line that names the record stands before the one that says what was deployed, which is the last and names `timber apply live --again`
 
 ### Requirement: A job says of its deploy what its target answered
 
