@@ -1642,15 +1642,19 @@ pub fn bind_in(
         client.reach()?;
     }
     // How every registry the binding opens signs in: as the job, or as the
-    // attached host, at the host of the registry that the cloud marks
-    // hosted, which a reader on an attached host learns only where a
-    // registry asks for the cloud's sign-in, and through the host's Docker
-    // configuration at every other
-    // (docker-credential-timber-signs-in-to-the-clouds-registry).
+    // attached host, at the host of the cloud's own registry, whatever
+    // registry the account names now, and through the host's Docker
+    // configuration at every other. A reader on an attached host asks the
+    // cloud which registry it marks hosted only where a registry asks for
+    // the cloud's sign-in
+    // (docker-credential-timber-signs-in-to-the-clouds-registry,
+    // a-published-version-stays-where-it-was-published).
     let (bound_store, sign_in) = match from_file {
         Some(bound) => {
-            // A job's reader whose store was reached signs in where its
-            // trade said; any other binding reads the Docker configuration.
+            // A job's reader whose store was reached signs in by its trade,
+            // and one that made no trade yet at the own registry of the
+            // job's cloud, where the job can ask an identity token; any
+            // other binding reads the Docker configuration.
             let traded = client.registry().filter(|_| in_job);
             let sign_in = match (run_login, traded) {
                 (Some(login), _) => login,
@@ -1660,7 +1664,12 @@ pub fn bind_in(
                     cloud::cloud_of(place.cloud.as_deref()),
                     client.clone(),
                 )),
-                (None, None) => SignIn::default(),
+                (None, None) => match &place.job {
+                    Some(job) if in_job && command.reads_records() && job.gives_token().is_ok() => {
+                        SignIn::at_own(Hosted::of_job(job)?)
+                    }
+                    _ => SignIn::default(),
+                },
             };
             (bound, sign_in)
         }
@@ -2081,31 +2090,37 @@ fn unnamed(
 /// where the cloud named `registry` for the drive
 /// (docker-credential-timber-signs-in-to-the-clouds-registry,
 /// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token):
-/// where it is marked hosted, at that registry's host, the part of its
-/// `name` before its first `/`, a job's own, with its identity token for the
-/// job's cloud's origin, or the attached host's, with its registry statement
-/// for timber's cloud's, never for the origin its `host.toml` names; and the
-/// default, through the host's Docker configuration, for any other.
+/// a job's own, with its identity token for the job's cloud's origin, or the
+/// attached host's, with its registry statement for timber's cloud's, never
+/// for the origin its `host.toml` names. It is for one host: the registry's,
+/// the part of its `name` before its first `/`, where it is marked hosted,
+/// and that of the cloud's own registry otherwise, which holds each version
+/// published there before the account named another
+/// (a-published-version-stays-where-it-was-published). Any other registry
+/// signs in through the host's Docker configuration.
 fn sign_in_at(
     registry: &JobRegistry,
     place: &DriveStorePlace,
     client: &Client,
 ) -> SeamResult<SignIn> {
-    let JobRegistry::Named(signed) = registry else {
-        return Ok(SignIn::default());
+    let cloud = || match &place.job {
+        Some(job) => job.cloud().cloned(),
+        None => {
+            cloud::cloud_of(place.cloud.as_deref()).map_err(|words| cloud::cloud_refused(&words))
+        }
     };
-    if !signed.hosted {
-        return Ok(SignIn::default());
-    }
-    let (origin, asks) = match &place.job {
-        Some(job) => (job.cloud()?.clone(), Asks::Job(job.clone())),
-        None => (
-            cloud::cloud_of(place.cloud.as_deref())
-                .map_err(|words| cloud::cloud_refused(&words))?,
-            Asks::Host(client.clone()),
-        ),
+    let asks = match &place.job {
+        Some(job) => Asks::Job(job.clone()),
+        None => Asks::Host(client.clone()),
     };
-    Ok(SignIn::hosted(Hosted::new(signed.host(), origin, asks)))
+    Ok(match registry {
+        JobRegistry::Named(signed) if signed.hosted => {
+            SignIn::hosted(Hosted::new(signed.host(), cloud()?, asks))
+        }
+        // An outside registry needs no cloud, so an address that is none
+        // stops nothing.
+        _ => SignIn::at_own(cloud().ok().and_then(|cloud| Hosted::own(cloud, asks))),
+    })
 }
 
 /// A refusal of a run's push with `said`, before a token is asked or

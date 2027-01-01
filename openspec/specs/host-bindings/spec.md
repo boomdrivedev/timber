@@ -1147,8 +1147,8 @@ Where a job's trade answer marks its drive's registry `hosted`, the
 binding SHALL sign in as the job, with the job's cloud origin, at the
 host of that registry's `name`: in the store it binds, and in each store
 that a version's record names at that host. Where the answer's registry
-is not hosted, every store's credential SHALL be the host's Docker
-configuration's.
+is not hosted, each store at its host SHALL take the Docker
+configuration's credential.
 
 #### Scenario: A hosted publish
 
@@ -1163,7 +1163,37 @@ configuration's.
 #### Scenario: An outside registry
 
 - **WHEN** a job's trade answer's `registry` is `{ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": false }`
-- **THEN** no store of the binding signs in as the job, and each reaches its credential through the Docker configuration
+- **THEN** each store at `ghcr.io` reaches its credential through the Docker configuration, and no identity token is asked for it
+
+### Requirement: A job signs in at the registry that its account left
+
+Where a job's trade answer marks no registry `hosted`, the binding SHALL
+sign in as the job at the host of the cloud's own registry alone,
+`registry.timber.dev` for `https://app.timber.dev`, in each store that a
+version's record names there. Every other store's credential SHALL be the
+Docker configuration's.
+
+#### Scenario: A record at the registry that the account left
+
+- **WHEN** a job's trade answer names `ghcr.io/acme-inc`, not `hosted`, and its apply reads a version whose record names `registry registry.timber.dev/acme/shop`
+- **THEN** that store signs in with the job's identity token for the job's cloud origin, and the Docker configuration's login for `ghcr.io` is not sent there
+
+### Requirement: A job's read before any trade signs in at the cloud's own registry
+
+In a job that can ask an identity token, verify, status and qualify SHALL
+sign in as the job at the host of the cloud's own registry, with no trade
+made for it in binding. In a job that can ask none, each store's credential
+SHALL be the Docker configuration's.
+
+#### Scenario: A verify in a job
+
+- **WHEN** a job of the drive `d1` with `id-token: write` runs `timber verify 0.1.0`, and its record names `registry registry.timber.dev/acme/shop`
+- **THEN** the version is read with the job's identity token for the job's cloud origin
+
+#### Scenario: A job with no identity token
+
+- **WHEN** the same command runs in a job that is given no identity token, and its Docker configuration holds a login for `registry.timber.dev`
+- **THEN** the version is read with that login
 
 ### Requirement: A table that the file does not bind is unreadable
 
@@ -1297,11 +1327,24 @@ and never the origin in `host.toml`.
 - **WHEN** the Docker configuration of the same host holds a login for `registry.timber.dev`
 - **THEN** the push reads no Docker configuration, and that login is never sent
 
+### Requirement: An attached host's writer signs in at the registry that its account left
+
+Where the cloud marks the registry of an attached host's drive not
+`hosted`, publish, rebuild and prune SHALL sign in as the host at the host
+of the cloud's own registry alone, in each store that a version's record
+names there.
+
+#### Scenario: A publish after the account named another registry
+
+- **WHEN** publish runs for `d1` on an attached host, the cloud names `ghcr.io/acme-inc`, not `hosted`, and the newest record names `registry registry.timber.dev/acme/shop`
+- **THEN** the cache entries that `ghcr.io/acme-inc/shop` lacks are read at `registry.timber.dev` with the host's statement, and are written to `ghcr.io` with the Docker configuration's login
+
 ### Requirement: An attached host's reader signs in to the hosted registry
 
 Outside a job, for an account's drive, a command that binds no registry of
 the cloud's SHALL sign in as the host, as a push does, at the host of the
-registry that the cloud marks `hosted` for the drive, and at no other. It
+registry that the cloud marks `hosted` for the drive, or, where it marks
+none, at that of the cloud's own registry, and at no other. It
 SHALL ask the cloud for that registry one time, and only once a registry
 names a realm at the cloud's origin. Every other sign-in SHALL be the Docker
 configuration's.
@@ -1309,6 +1352,11 @@ configuration's.
 #### Scenario: A verify on the computer that published
 
 - **WHEN** `timber verify 0.3.0` runs for `d1` on an attached host, its record names `registry registry.timber.dev/acme/shop`, and the cloud names `registry.timber.dev/acme`, `hosted`
+- **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
+
+#### Scenario: A version from before the account named another registry
+
+- **WHEN** a record names `registry registry.timber.dev/acme/shop`, and the cloud names `ghcr.io/acme-inc`, not `hosted`, for `d1`, or no registry
 - **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
 
 #### Scenario: A deploy in the version's own folder

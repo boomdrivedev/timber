@@ -1632,8 +1632,12 @@ pub(crate) fn kept(
 /// store has it.
 ///
 /// A store that takes no write answers in its own words, naming it, and
-/// nothing is written to another. The drive store is written nothing, and a
-/// chain it answers as last read writes nothing to any store
+/// nothing is written to another in its place. Where that is the store of an
+/// earlier move's version alone, as the registry an account has left, the
+/// head's own store is brought to the chain first, and the refusal is the
+/// answer after it (a-published-version-stays-where-it-was-published). The
+/// drive store is written nothing, and a chain it answers as last read writes
+/// nothing to any store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A ledger
 /// that cannot be read holds a person's move back too, so a CI job, which
 /// holds none, brings the policy's own move and leaves a person's to a host
@@ -1664,6 +1668,7 @@ pub fn mirror(
         left,
         records,
         at,
+        mut refused,
     }) = bring(held(drive_store, channel)?)?
     else {
         return Ok(Mirrored {
@@ -1693,6 +1698,9 @@ pub fn mirror(
         if last.as_ref() != Some(&claim) {
             let later = bring(chain)?;
             waits = later.is_none();
+            if let Some(later) = &later {
+                refused = refused.take().or_else(|| later.refused.clone());
+            }
             newest = later
                 .filter(|later| later.at.name == at.name)
                 .map(|later| later.index);
@@ -1706,23 +1714,29 @@ pub fn mirror(
         Err(SeamError::Refused(_)) if waits => None,
         answer => Some(answer?),
     };
-    Ok(Mirrored {
-        attached,
-        name,
-        held_back,
-    })
+    match refused {
+        Some(refused) => Err(refused),
+        None => Ok(Mirrored {
+            attached,
+            name,
+            held_back,
+        }),
+    }
 }
 
 /// A chain's head once it counts and the store holds each claim of its chain
-/// that counts: its claim's digest, the index that it is about, the index
-/// that the last move before it left the channel's name at, the component's
-/// records, and the version in the store its record names.
+/// that counts, but for one that another store refused: its claim's digest,
+/// the index that it is about, the index that the last move before it left
+/// the channel's name at, the component's records, and the version in the
+/// store its record names; and the first refusal of another store than that
+/// one to take an earlier move's claim.
 struct Headed<'a> {
     claim: Digest,
     index: Digest,
     left: Option<Digest>,
     records: Vec<Publish>,
     at: Stored<'a>,
+    refused: Option<SeamError>,
 }
 
 /// The head of `chain`, `channel`'s, checked by `moves` before anything is
@@ -1764,7 +1778,8 @@ fn headed<'a>(
         }
         Ok(())
     };
-    let mut left = None;
+    let index = promotion.to.index;
+    let (mut left, mut refused) = (None, None);
     for envelope in before {
         let (digest, earlier) = (envelope.digest(), promotion_of(channel, envelope)?);
         if !is_on(&earlier.to.index, &digest)? {
@@ -1775,11 +1790,18 @@ fn headed<'a>(
                 }
                 continue;
             }
-            attach(&earlier.to.index, envelope)?;
+            match attach(&earlier.to.index, envelope) {
+                Err(not @ SeamError::Refused(_))
+                    if stored::of_index_among(seams, &records, &earlier.to.index)?.name
+                        != stored::of_index_among(seams, &records, &index)?.name =>
+                {
+                    refused.get_or_insert(not);
+                }
+                answer => answer?,
+            }
         }
         left = Some(earlier.to.index);
     }
-    let index = promotion.to.index;
     if !is_on(&index, &claim)? {
         attach(&index, last)?;
     }
@@ -1790,6 +1812,7 @@ fn headed<'a>(
         left,
         records,
         at,
+        refused,
     }))
 }
 
