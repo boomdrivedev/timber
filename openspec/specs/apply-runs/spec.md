@@ -426,8 +426,8 @@ would say.
 Where the store can't take a run's end, the apply SHALL say why it waits and write
 the end again until it is recorded or the run's hour is over
 (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`). Before each
-write it SHALL read whether the store holds an end of the run. At the first wait it
-SHALL say which version is live, where the run converged, and that Ctrl-C leaves
+write it SHALL read whether the store holds an end of the run. At the first wait,
+outside a CI job, it SHALL say which version is live, where the target reported it, and that Ctrl-C leaves
 only the record open.
 
 #### Scenario: A store that comes back
@@ -456,8 +456,8 @@ runs before it hands it a version.
 
 Where the store holds a run's end and the cloud has not taken it, the apply SHALL
 wait up to 30 seconds for the cloud, and then SHALL say in its text and its JSON
-that the end waits on this computer, with the sync's words. In a CI job, whose copy
-of the store goes with it, the text SHALL say that the end is not recorded. An end
+that the end waits on this computer, with the sync's words. A CI job, whose copy of
+the store goes with it, SHALL wait on as the next requirement says. An end
 SHALL be taken as recorded only where the store is read from its source.
 
 #### Scenario: The cloud goes away during the run
@@ -469,6 +469,100 @@ SHALL be taken as recorded only where the store is read from its source.
 
 - **WHEN** a write of the end is taken, its answer is lost, and the next look finds the end while the cloud is away
 - **THEN** the apply writes no second end, waits for the cloud, and says that the end waits
+
+### Requirement: A job hands over its run's end until 50 minutes after its begin
+
+In a CI job, where the cloud has not taken a run's end after those 30 seconds, the
+apply SHALL look again until the cloud took it or 50 minutes passed since the begin,
+before GitHub ends the job, with pauses that grow from one second to 32
+(`a-ci-jobs-command-answers-after-its-writes-reach-the-cloud`). It SHALL do so as
+the run's last act, once the report is beside the index. It SHALL say once a minute
+on standard error what was deployed and what it waits for.
+
+#### Scenario: Ten minutes with no net
+
+- **WHEN** a job's target converged, and the cloud answers nothing for ten minutes and then takes the end
+- **THEN** the job says each minute what it waits for, says nothing of an end that is not recorded, and exits 0
+
+#### Scenario: A deploy of 55 minutes
+
+- **WHEN** a job's deploy ends 55 minutes after its begin, and the cloud is away
+- **THEN** the job still tries for 30 seconds, and exits 5 where the end is not recorded then
+
+#### Scenario: An end taken at the third try
+
+- **WHEN** the store of a job can't take the end twice, and takes it at the third try
+- **THEN** the store holds one end of the run, and the job exits 0
+
+#### Scenario: A computer that keeps its copy
+
+- **WHEN** the same cloud is away at the end of a run that is in no job
+- **THEN** the apply waits no longer than 30 seconds, and says that the end waits on this computer
+
+### Requirement: A job whose store can't take the end stops as early
+
+In a CI job, the apply SHALL write again an end that the store can't take until 50
+minutes after the run's begin, and for 30 seconds where the deploy ended later. It
+SHALL say once a minute the same as while it waits for the cloud.
+
+#### Scenario: A full disk after 55 minutes
+
+- **WHEN** a job's deploy ends 55 minutes after its begin, and its store can't take the end
+- **THEN** the job tries for 30 seconds and exits 5 with the store's words
+
+### Requirement: A job stops waiting once its token is refused
+
+Where the cloud refused the token of a job's sync, the apply SHALL wait for the
+cloud no longer, since the sync then asks for no token for an hour
+(`a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour`).
+
+#### Scenario: A lapsed token that is refused
+
+- **WHEN** the token of a job's sync lapses while the job hands over the end, and the cloud refuses the next one
+- **THEN** the job exits 5 at its next look, with the cloud's words
+
+### Requirement: A job stops waiting once its push is refused
+
+Where the cloud refused a push of a job's store, the apply SHALL wait for the cloud
+no longer, since another try of the same event brings nothing
+(`a-refused-push-waits-on-its-copy-and-is-shown`). It SHALL name the event and the
+cloud's reason.
+
+#### Scenario: An event that the cloud refuses
+
+- **WHEN** the cloud takes the token of a job's sync and refuses the push while the job hands over the end
+- **THEN** the job exits 5 at its next look, with the event and the cloud's reason
+
+### Requirement: A job whose run has no recorded end fails
+
+Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
+whatever its answer is. It SHALL say what was deployed; that timber's page does not
+know how the deploy ended; how long timber tried; and why, in the sync's or the
+store's words. With `--json` it SHALL say so on standard error, and leave the
+answer's form as it is.
+
+#### Scenario: No net for the whole hour
+
+- **WHEN** a job's target converged, and the cloud answers nothing for the whole hour
+- **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes and the sync's words, and exits 5, and the version and its report stay where they are
+
+### Requirement: A job says of its deploy what its target answered
+
+Where a job says what was deployed, it SHALL say that the version was deployed where
+the target took it or reports that it runs it, and that timber could not confirm how
+the deploy ended where the target answered neither. It SHALL say that the
+installation may show the version already, or, where the target was handed none, that
+nothing was deployed.
+
+#### Scenario: A report that can't be signed
+
+- **WHEN** a job's target took the version and reports that it runs it, the report can't be signed, and the end is not recorded
+- **THEN** the job says that the version was deployed, and not that the deploy did not converge
+
+#### Scenario: A target that can't be asked what runs
+
+- **WHEN** a job's target took the version, timber can't read what it runs, and the end is not recorded
+- **THEN** the job says that the version was deployed, and that timber could not confirm that the installation runs it
 
 ### Requirement: A host's run ends itself one hour after its begin
 

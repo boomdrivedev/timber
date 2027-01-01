@@ -18,7 +18,9 @@
 //! A store with the cloud is ordered by the cloud, so what a host wrote counts
 //! once the cloud took it, and a host waits up to 30 seconds for that. A store
 //! with no backend is its own order, and its computer alone writes a lapse
-//! (one-apply-of-an-installation-runs-at-a-time).
+//! (one-apply-of-an-installation-runs-at-a-time). A CI job's copy goes with the
+//! job, so a job hands its run's end over for most of the run's hour
+//! (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
 //!
 //! An event that the rule does not know stops the apply just before it, unless
 //! its schema lets a reader pass over it
@@ -28,6 +30,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use jiff::Timestamp;
 use serde::Serialize;
@@ -58,9 +61,18 @@ pub trait Host {
     fn waits(&self, waited: u32) -> bool;
     /// Waits before the write of the run's end is tried again, after it was
     /// tried `tried` times and answered `not`, and says so to a person, with
-    /// what is `live`, such as `0.4.0 on live of site`, where the run converged:
-    /// false once the run's hour is over, since no end of it counts then.
-    fn tries_again(&self, tried: u32, live: Option<&str>, not: &SeamError) -> bool;
+    /// what the run `reached`: false once the run's hour is over, since no end of
+    /// it counts then.
+    fn tries_again(&self, tried: u32, reached: &Reached, not: &SeamError) -> bool;
+    /// Whether this computer's copy of the store goes with it, as a CI job's
+    /// does: what the cloud did not take is then lost.
+    fn loses_its_copy(&self) -> bool;
+    /// Waits, on a computer that loses its copy, before the next look at whether
+    /// the cloud took the run's end, `waited` times before this one, and says to
+    /// a person what the run `reached` and, in the sync's words `said`, what it
+    /// waits for: false once it has to end, which is some time before the run's hour
+    /// is over, so that it can still say why.
+    fn waits_for_its_end(&self, waited: u32, reached: &Reached, said: &str) -> bool;
     /// The run begins now: its hour counts from here.
     fn begins(&self);
     /// The target's programs run from here on in the folder in which the version
@@ -72,9 +84,30 @@ pub trait Host {
     /// Whether the hour since the begin is over, by a clock that counts the
     /// time that the computer sleeps.
     fn is_over(&self) -> bool;
+    /// How long ago the run began, by a clock that counts the time that the
+    /// computer sleeps.
+    fn since_begin(&self) -> Duration;
     /// The version of this timber, where its installer wrote one, which an
     /// answer names where a later one knows an event that it does not.
     fn version(&self) -> Option<String>;
+}
+
+/// How far a run came with its target, which a person is told where the run's end
+/// is not recorded. Each version is named with its installation, such as
+/// `0.4.0 on live of site`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Reached {
+    /// The target was handed no version.
+    #[default]
+    Nothing,
+    /// The target was handed this version, and did not answer that it took it.
+    Handed(String),
+    /// The target took this version, and timber could not read from it that it runs
+    /// there.
+    Taken(String),
+    /// The target runs this version, by its own report, whether or not timber could
+    /// sign that.
+    Live(String),
 }
 
 /// What an apply goes by.
@@ -117,6 +150,11 @@ pub struct Went {
     /// The sync's words where the run's end is on this computer's copy alone and
     /// waits for the cloud.
     pub waiting: Option<String>,
+    /// How far the run came with its target, where its end is not recorded or
+    /// waits.
+    pub reached: Reached,
+    /// How long the run tried to have its end recorded, where it is not.
+    pub tried: Duration,
     /// Each event that the rule passed over since its schema lets it, once.
     pub warnings: Vec<String>,
 }
@@ -129,6 +167,8 @@ impl Went {
             answer,
             unrecorded: None,
             waiting: None,
+            reached: Reached::Nothing,
+            tried: Duration::ZERO,
             warnings: Vec::new(),
         }
     }
@@ -844,7 +884,7 @@ impl<'a> Apply<'a> {
             ..self.refusing()
         };
         under.stopped(self.seams, not, refusing);
-        Some(under.went(Went::of(Err(not.clone()))))
+        Some(under.went(self.seams, Went::of(Err(not.clone()))))
     }
 
     /// What the person said to the version that `asked`'s channel names: agreed
@@ -1244,7 +1284,7 @@ impl<'a> Apply<'a> {
             // installation for an hour with no run at work.
             Err(not) => {
                 under.stopped(self.seams, &not, self.refusing());
-                return Ok(under.went(Went::of(Err(not))));
+                return Ok(under.went(self.seams, Went::of(Err(not))));
             }
         };
         let judged = self.judged(&facts, asked, self.host.now());
@@ -1263,7 +1303,7 @@ impl<'a> Apply<'a> {
             let what = format!("whether {} is free", asked.of);
             let not = SeamError::unreadable(&source, what, Some(why.clone()));
             let _ = under.end(self.seams, ApplyAnswer::stopped(&not), None);
-            return Ok(under.went(Went::nothing(why)));
+            return Ok(under.went(self.seams, Went::nothing(why)));
         }
         let ask = ApplyAsk {
             component: Some(asked.of.component.clone()),
@@ -1275,7 +1315,7 @@ impl<'a> Apply<'a> {
             Came::Answered(answered) => Some(answered),
             _ => unreachable!("a run is applied, declined or stopped"),
         });
-        Ok(under.went(Went::of(answer)))
+        Ok(under.went(self.seams, Went::of(answer)))
     }
 
     /// Why no run begins under the start `start`, which `counts` or not, where
@@ -1417,6 +1457,14 @@ pub(crate) struct Under<'a> {
     late: RefCell<Option<SeamError>>,
     unrecorded: RefCell<Option<SeamError>>,
     waiting: RefCell<Option<String>>,
+    /// The version that the target was handed.
+    handed: RefCell<Option<Version>>,
+    /// Whether the target answered that it took that version.
+    taken: Cell<bool>,
+    /// The index that the target reported.
+    live: RefCell<Option<Digest>>,
+    /// When the end was first handed to the store, from the run's begin.
+    first_tried: Cell<Option<Duration>>,
 }
 
 impl<'a> Under<'a> {
@@ -1440,6 +1488,10 @@ impl<'a> Under<'a> {
             late: RefCell::new(None),
             unrecorded: RefCell::new(None),
             waiting: RefCell::new(None),
+            handed: RefCell::new(None),
+            taken: Cell::new(false),
+            live: RefCell::new(None),
+            first_tried: Cell::new(None),
         }
     }
 
@@ -1453,13 +1505,103 @@ impl<'a> Under<'a> {
         })
     }
 
-    /// `went` with how the record of the run's end stands.
-    fn went(&self, went: Went) -> Went {
+    /// `went` with how the record of the run's end stands. This is the last that a
+    /// run does, so its report is beside the index and its tools are told before a
+    /// job's long wait for the cloud.
+    fn went(&self, seams: &Seams, went: Went) -> Went {
+        let (unrecorded, waiting) = (self.unrecorded.take(), self.handed_over(seams));
+        let (reached, tried) = match (&unrecorded, &waiting) {
+            (None, None) => (Reached::Nothing, Duration::ZERO),
+            _ => (self.reached(seams), self.tried()),
+        };
         Went {
-            unrecorded: self.unrecorded.take(),
-            waiting: self.waiting.take(),
+            unrecorded,
+            waiting,
+            reached,
+            tried,
             ..went
         }
+    }
+
+    /// How long ago the end was first handed to the store.
+    fn tried(&self) -> Duration {
+        let now = self.host.since_begin();
+        now.saturating_sub(self.first_tried.get().unwrap_or(now))
+    }
+
+    /// How far the run came with its target.
+    fn reached(&self, seams: &Seams) -> Reached {
+        if let Some(index) = &*self.live.borrow() {
+            let version = version_name(seams, &self.of.component, index.as_str());
+            return Reached::Live(format!("{version} on {}", self.of));
+        }
+        match &*self.handed.borrow() {
+            Some(version) => {
+                let version = format!("{version} on {}", self.of);
+                if self.taken.get() {
+                    Reached::Taken(version)
+                } else {
+                    Reached::Handed(version)
+                }
+            }
+            None => Reached::Nothing,
+        }
+    }
+
+    /// The sync's words where the cloud has not taken the run's end. A computer
+    /// that keeps its copy hands the end over later. One that loses it waits here
+    /// until the cloud took the end or its host ends the wait, and no longer once
+    /// the cloud refused the store's push, which another try does not change
+    /// (a-refused-push-waits-on-its-copy-and-is-shown), or the sync's token: the
+    /// sync then asks for none for an hour
+    /// (a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour).
+    fn handed_over(&self, seams: &Seams) -> Option<String> {
+        let mut said = self.waiting.take()?;
+        let mut waited = 0;
+        while self.host.loses_its_copy() {
+            if let Ok(StoreSync::Cloud(sync)) = seams.drive_store.sync() {
+                if let Some(refusal) = sync.push_refusal {
+                    let (event, reason) = (refusal.event, refusal.reason);
+                    return Some(format!("the cloud refused the push of {event}: {reason}"));
+                }
+                if let Some(refusal) = sync.token_refusal {
+                    return Some(refusal);
+                }
+            }
+            let reached = self.reached(seams);
+            if !self.host.waits_for_its_end(waited, &reached, &said) {
+                break;
+            }
+            waited += 1;
+            said = self.not_taken(seams)?;
+        }
+        Some(said)
+    }
+
+    /// The sync's words where the store is not read from its source, so the
+    /// cloud has not taken all that this computer wrote.
+    fn not_taken(&self, seams: &Seams) -> Option<String> {
+        match seams.drive_store.apply_events(Some(self.of)) {
+            Ok(events) => events.read.away().map(|(_, words)| words.to_string()),
+            Err(not) => Some(not.to_string()),
+        }
+    }
+
+    /// The target is handed `version` next.
+    pub(crate) fn hands(&self, version: &Version) {
+        self.handed.replace(Some(version.clone()));
+        self.taken.set(false);
+        self.live.replace(None);
+    }
+
+    /// The target answered that it took the version that it was handed.
+    pub(crate) fn takes(&self) {
+        self.taken.set(true);
+    }
+
+    /// The target reported that it runs `index`, the version of this run.
+    pub(crate) fn runs(&self, index: &Digest) {
+        self.live.replace(Some(index.clone()));
     }
 
     /// Absent naming both where the installation follows `channel` at `head`,
@@ -1584,10 +1726,10 @@ impl<'a> Under<'a> {
     /// words are kept for the answer, and the start lapses.
     fn end(&self, seams: &Seams, answer: ApplyAnswer, with: Option<EndsWith>) -> SeamResult<()> {
         self.ended.set(true);
-        let live = match &answer {
-            ApplyAnswer::Converged { index } => Some(index.clone()),
-            _ => None,
-        };
+        self.first_tried.set(Some(self.host.since_begin()));
+        if let ApplyAnswer::Converged { index } = &answer {
+            self.live.replace(Some(index.clone()));
+        }
         let record = ApplyRecord::End {
             end: ApplyEnd {
                 of: self.of.clone(),
@@ -1610,11 +1752,7 @@ impl<'a> Under<'a> {
                 Err(not) => not,
             };
             let again = matches!(not, SeamError::Unreadable(_));
-            let live = live.as_ref().map(|index| {
-                let version = version_name(seams, &self.of.component, index.as_str());
-                format!("{version} on {}", self.of)
-            });
-            if !again || !self.host.tries_again(tried, live.as_deref(), &not) {
+            if !again || !self.host.tries_again(tried, &self.reached(seams), &not) {
                 self.unrecorded.replace(Some(not.clone()));
                 return Err(not);
             }
@@ -1641,18 +1779,15 @@ impl<'a> Under<'a> {
         }))
     }
 
-    /// Waits as long as for a start until the cloud took the end, since a job's
-    /// copy goes with its computer, and keeps the sync's words where it did not.
+    /// Waits as long as for a start until the cloud took the end, and keeps the
+    /// sync's words where it did not.
     fn waits_for_the_cloud(&self, seams: &Seams, mut said: String) {
         let mut waited = 0;
         while self.host.waits(waited) {
             waited += 1;
-            match seams.drive_store.apply_events(Some(self.of)) {
-                Ok(events) => match events.read.away() {
-                    None => return,
-                    Some((_, words)) => said = words.to_string(),
-                },
-                Err(not) => said = not.to_string(),
+            match self.not_taken(seams) {
+                None => return,
+                Some(words) => said = words,
             }
         }
         self.waiting.replace(Some(said));

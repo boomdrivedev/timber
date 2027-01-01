@@ -1246,7 +1246,13 @@ fn converge(
         judged.in_time().map_err(at(Step::Apply))?;
         told.started();
         seams.drive_store.let_go();
+        if let How::Run(under) = judged.how {
+            under.hands(verified.version());
+        }
         let made = target.apply(installation, &verified, &given);
+        if let (How::Run(under), Ok(_)) = (judged.how, &made) {
+            under.takes();
+        }
         // A program that the hour ended is told of by the hour, beside its own
         // words.
         made.map_err(|not| judged.beside_the_hour(not))
@@ -1291,6 +1297,11 @@ fn converge(
     // report claim the host makes of it
     // (timber-signs-only-what-its-own-party-observed).
     let running = kept.and_then(|()| target.report(installation, &given));
+    if let (How::Run(under), Ok(running)) = (judged.how, &running) {
+        if running.digest == *index {
+            under.runs(index);
+        }
+    }
     let mut recorded = None;
     let reported = reported(
         &Observed {

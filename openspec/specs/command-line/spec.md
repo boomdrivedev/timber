@@ -45,7 +45,8 @@ that is answered on its own SHALL take the same two forms.
 
 Each command SHALL exit 0 on an answer, 1 on a refusal, 3 on an
 unreadable answer and 4 on an absence, and 2 on arguments it cannot
-read; a refusal or an unreadable answer SHALL print the source's own
+read, but that `timber apply` exits 5 in a CI job whose run has no
+recorded end (`apply-runs`); a refusal or an unreadable answer SHALL print the source's own
 words verbatim beside timber's (58, 59, core.19).
 
 #### Scenario: Three answers, three exit codes

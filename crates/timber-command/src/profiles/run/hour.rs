@@ -87,6 +87,14 @@ pub(crate) fn left() -> Option<Duration> {
     Some(hour.until.saturating_sub((hour.clock)()))
 }
 
+/// How long ago the run that this thread works for began, also once its hour is
+/// over: nothing where none goes on.
+pub(crate) fn passed() -> Duration {
+    of_the_run().map_or(Duration::ZERO, |hour| {
+        ((hour.clock)() + HOUR).saturating_sub(hour.until)
+    })
+}
+
 /// Whether the hour of the run is over.
 pub(crate) fn is_over() -> bool {
     of_the_run().is_some_and(Hour::is_over)
