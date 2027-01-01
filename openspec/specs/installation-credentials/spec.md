@@ -263,6 +263,26 @@ variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
 - **WHEN** a host's apply reads the sign-in of `docs/live` from weir's store
 - **THEN** no run of the target's tool sees it, and no argument of any program holds it
 
+### Requirement: A job asks GitHub to mask each key that timber read
+
+In a GitHub Actions job, timber SHALL print `::add-mask::` with each line of each
+key that it read from the installation's place, on standard error alone, before it
+hands a key to any program. Where that can't be printed, the apply SHALL be
+unreadable and start no program with a key. The line SHALL be in no answer, no
+report and no event of the store (`no-tool-repeats-a-secret-or-a-private-name`).
+The job's own token GitHub masks itself. On a computer timber SHALL print no such
+line, since nobody masks it there.
+
+#### Scenario: A key of two lines
+
+- **WHEN** a job reads a key whose value is `made` and `up` on two lines
+- **THEN** standard error holds `::add-mask::made` and `::add-mask::up`, each on a line of its own, before the target's tool runs, and standard output holds neither
+
+#### Scenario: The same key on a computer
+
+- **WHEN** a kind applies the same installation on a computer
+- **THEN** no output of timber holds `::add-mask::`
+
 ### Requirement: A GitHub release's credential in a job is the job's own token
 
 The credential of a `github_release` target that `github-actions` runs

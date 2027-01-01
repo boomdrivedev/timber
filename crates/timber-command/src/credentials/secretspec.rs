@@ -17,8 +17,14 @@
 //! A GitHub release's credential in a job is the job's own token, which it
 //! reads from the job's variable and not through SecretSpec
 //! (a-github-release-target-runs-gh-with-a-token-read-at-use).
+//!
+//! In a job it asks GitHub to mask each key before it hands one on
+//! ([`super::mask`]), so no program has a key that the log would show. The
+//! job's own token it leaves, since GitHub masks that itself.
 
+use std::cell::RefCell;
 use std::ffi::OsStr;
+use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
@@ -30,6 +36,7 @@ use timber_seams::{
 };
 use zeroize::Zeroizing;
 
+use super::mask;
 use super::reader::{Answer, Request, WORD};
 use super::sign_in::{blank, SignIns};
 use crate::profiles::run::Tool;
@@ -53,6 +60,8 @@ const DROPPED: [&str; 5] = [
 pub struct SecretSpec {
     tool: Tool,
     sign_ins: SignIns,
+    /// The job's log: timber's standard error.
+    log: RefCell<Box<dyn Write>>,
 }
 
 /// Unreadable naming the credential `name` of `installation`, for `said`.
@@ -71,6 +80,16 @@ impl SecretSpec {
         SecretSpec {
             tool: Tool::new(program, SecretSpec::source()),
             sign_ins,
+            log: RefCell::new(Box::new(std::io::stderr())),
+        }
+    }
+
+    /// It with `log` in place of this process's standard error.
+    #[cfg(test)]
+    pub(crate) fn logging(self, log: impl Write + 'static) -> SecretSpec {
+        SecretSpec {
+            log: RefCell::new(Box::new(log)),
+            ..self
         }
     }
 
@@ -145,6 +164,13 @@ impl Credentials for SecretSpec {
                     "timber's own reader answered no value of it".into(),
                 )
             })?;
+            if self.sign_ins.in_a_job() {
+                let asked = mask::ask(&mut **self.log.borrow_mut(), &value);
+                asked.map_err(|not| {
+                    let said = format!("the job's log took no mask of it, which hides it: {not}");
+                    unread(name.as_str(), said)
+                })?;
+            }
             Ok(given.with(name.clone(), Secret::new(value), fingerprint))
         })
     }
@@ -386,6 +412,78 @@ mod tests {
         }
     }
 
+    // Requirement: A job asks GitHub to mask each key that timber read
+
+    /// A log that a test reads while the reader holds it.
+    #[derive(Clone, Default)]
+    struct Log(std::rc::Rc<RefCell<Vec<u8>>>);
+
+    impl Write for Log {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.borrow_mut().write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A log that takes nothing.
+    struct Closed;
+
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_job_asks_for_a_mask_of_each_key_and_a_computer_for_none() {
+        let two = |_: &Call| {
+            let key = |value: &str| json!({ "value": STANDARD.encode(value), "fingerprint": "hmac-sha256:00" });
+            let read = json!({ "A": key("made-up-a\n"), "B": key("made\nup-b") });
+            Ok(printed(
+                0,
+                json!({ "read": read }).to_string().as_bytes(),
+                b"",
+            ))
+        };
+        let _reader = StandIn::new(TIMBER, two);
+        let asked = names(&["A", "B"]);
+        for (reader, sign_in, masks) in [
+            (
+                in_a_job(),
+                &["service_account_token"][..],
+                "::add-mask::made-up-a\n::add-mask::made\n::add-mask::up-b\n",
+            ),
+            (on_a_host(), &[], ""),
+        ] {
+            let log = Log::default();
+            let reader = reader.logging(log.clone());
+            reader
+                .read(&live(), &place(VAULT, sign_in), &asked)
+                .unwrap();
+            assert_eq!(String::from_utf8(log.0.take()).unwrap(), masks);
+        }
+    }
+
+    /// With no mask no key is handed on, so no program is started with one.
+    #[test]
+    fn a_job_whose_log_takes_no_mask_hands_on_no_key() {
+        let _reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_SITES")));
+        let given = in_a_job().logging(Closed).read(
+            &live(),
+            &place(VAULT, &["service_account_token"]),
+            &names(&["CLOUDFLARE_SITES"]),
+        );
+        let (what, said) = unreadable(given);
+        assert!(what.contains("CLOUDFLARE_SITES"), "{what}");
+        assert!(said.contains("mask"), "{said}");
+        assert!(!said.contains("cf-token"), "{said}");
+    }
+
     // Requirement: A GitHub release's credential in a job is the job's own
     // token
 
@@ -393,10 +491,13 @@ mod tests {
     fn a_jobs_token_is_read_from_its_variable_with_no_fingerprint() {
         let reader = StandIn::quiet(TIMBER);
         let asked = names(&["TIMBER_RELEASES"]);
+        let log = Log::default();
         let given = under_env(&[("TIMBER_RELEASES", "ghs_1")], || {
-            in_a_job().job_token(&live(), &asked)
+            let reader = in_a_job().logging(log.clone());
+            reader.job_token(&live(), &asked)
         })
         .unwrap();
+        assert!(log.0.take().is_empty(), "GitHub masks it by itself");
         assert_eq!(given.secret(&asked[0]).unwrap().as_bytes(), b"ghs_1");
         assert!(given.fingerprints().is_empty());
         assert!(reader.calls().is_empty(), "the reader was run");
