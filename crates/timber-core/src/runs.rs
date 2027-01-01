@@ -100,9 +100,13 @@ pub enum Reached {
     /// The target was handed no version.
     #[default]
     Nothing,
-    /// The target was handed this version, and did not report that it runs it.
+    /// The target was handed this version, and did not answer that it took it.
     Handed(String),
-    /// The target runs this version.
+    /// The target took this version, and timber could not read from it that it runs
+    /// there.
+    Taken(String),
+    /// The target runs this version, by its own report, whether or not timber could
+    /// sign that.
     Live(String),
 }
 
@@ -1455,6 +1459,8 @@ pub(crate) struct Under<'a> {
     waiting: RefCell<Option<String>>,
     /// The version that the target was handed.
     handed: RefCell<Option<Version>>,
+    /// Whether the target answered that it took that version.
+    taken: Cell<bool>,
     /// The index that the target reported.
     live: RefCell<Option<Digest>>,
     /// When the end was first handed to the store, from the run's begin.
@@ -1483,6 +1489,7 @@ impl<'a> Under<'a> {
             unrecorded: RefCell::new(None),
             waiting: RefCell::new(None),
             handed: RefCell::new(None),
+            taken: Cell::new(false),
             live: RefCell::new(None),
             first_tried: Cell::new(None),
         }
@@ -1529,7 +1536,14 @@ impl<'a> Under<'a> {
             return Reached::Live(format!("{version} on {}", self.of));
         }
         match &*self.handed.borrow() {
-            Some(version) => Reached::Handed(format!("{version} on {}", self.of)),
+            Some(version) => {
+                let version = format!("{version} on {}", self.of);
+                if self.taken.get() {
+                    Reached::Taken(version)
+                } else {
+                    Reached::Handed(version)
+                }
+            }
             None => Reached::Nothing,
         }
     }
@@ -1576,6 +1590,18 @@ impl<'a> Under<'a> {
     /// The target is handed `version` next.
     pub(crate) fn hands(&self, version: &Version) {
         self.handed.replace(Some(version.clone()));
+        self.taken.set(false);
+        self.live.replace(None);
+    }
+
+    /// The target answered that it took the version that it was handed.
+    pub(crate) fn takes(&self) {
+        self.taken.set(true);
+    }
+
+    /// The target reported that it runs `index`, the version of this run.
+    pub(crate) fn runs(&self, index: &Digest) {
+        self.live.replace(Some(index.clone()));
     }
 
     /// Absent naming both where the installation follows `channel` at `head`,

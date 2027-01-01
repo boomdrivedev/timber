@@ -262,9 +262,13 @@ fn deployed(reached: &Reached) -> String {
         Reached::Live(version) => {
             format!("{version} was deployed, and the installation may show it already.")
         }
+        Reached::Taken(version) => format!(
+            "{version} was deployed, and timber could not confirm that the installation runs it. \
+             The installation may show it already."
+        ),
         Reached::Handed(version) => format!(
-            "The deploy of {version} began and did not converge, and the installation may show it \
-             already."
+            "The deploy of {version} began, and timber could not confirm how it ended. The \
+             installation may show it already."
         ),
         Reached::Nothing => "Nothing was deployed.".into(),
     }
@@ -985,7 +989,9 @@ mod tests {
 
     use clap::Parser;
     use tempfile::TempDir;
-    use timber_fakes::{FakeSigner, FakeTarget, Fakes, Fault, TargetOp, Times, NO_MARKER};
+    use timber_fakes::{
+        FakeSigner, FakeTarget, Fakes, Fault, SignerOp, TargetOp, Times, NO_MARKER,
+    };
     use timber_seams::keys::{LedgerKeys, Standing};
     use timber_seams::{
         AgentRules, ApplyRecord, Approvers, Artifact, ArtifactMeta, AskedOf, Audience, ChannelId,
@@ -3345,6 +3351,49 @@ mod tests {
         let said = SAID.take();
         assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].1.contains("disk full"), "{said:?}");
+    }
+
+    /// With no net after the deploy, the target can't be asked what runs or the
+    /// report can't be signed: the job says what is known, and never that the deploy
+    /// did not converge.
+    #[test]
+    fn a_job_that_could_not_confirm_its_deploy_says_what_is_known() {
+        let (no_net, once) = (|| Fault::Unreadable(NO_NET.into()), Times::Once);
+        type Faults<'a> = &'a dyn Fn(&Scratch);
+        let cases: [(Faults<'_>, &str); 3] = [
+            (
+                &|s| s.target.fault(TargetOp::Report, no_net(), once),
+                "0.4.0 on cache of swancloud-srv was deployed, and timber could not confirm that \
+                 the installation runs it",
+            ),
+            (
+                &|s| s.fakes.signer.fault(SignerOp::Sign, no_net(), once),
+                "on cache of swancloud-srv was deployed, and the installation may show it already",
+            ),
+            (
+                &|s| s.target.fault(TargetOp::Apply, no_net(), once),
+                "The deploy of 0.4.0 on cache of swancloud-srv began, and timber could not \
+                 confirm how it ended",
+            ),
+        ];
+        for (faults, known) in cases {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.starts("cache");
+            DISK_FULL(&s.fakes.drive_store);
+            faults(&s);
+            NOW.set(Duration::ZERO);
+            SAID.take();
+            AT.take();
+            let given = ["apply", "cache", "--start", START];
+            let (code, printed) = in_a_job(|| s.run(&given));
+            assert_eq!(code, render::NO_END, "{printed}");
+            for words in [&printed, &SAID.take().last().unwrap().1] {
+                assert!(words.contains(known), "no {known} in {words}");
+                assert!(words.contains("may show it already"), "{words}");
+                assert!(!words.contains("did not converge"), "{words}");
+            }
+        }
     }
 
     /// A run that the target's own failure ends names the version that it was

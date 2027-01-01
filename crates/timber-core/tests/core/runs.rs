@@ -18,7 +18,7 @@ use timber_core::runs::{
 use timber_core::{
     overview, Answered, ApplyAsk, ApplyShown, History, OverviewAsk, Question, To, Yes,
 };
-use timber_fakes::{FakeTreeMerge, Fault, Recording, TargetOp, Times};
+use timber_fakes::{FakeTreeMerge, Fault, Recording, SignerOp, TargetOp, Times};
 use timber_seams::{
     utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart,
     Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, Ended, EndsWith,
@@ -1192,6 +1192,32 @@ fn an_end_that_could_not_be_written_is_written_again() {
     let (went, _, left) = ends(Times::UntilHealed);
     assert!(went.unrecorded.is_some(), "{went:?}");
     assert_eq!(left, 0);
+}
+
+/// How far a run came is what the target itself answered, also where the run ends
+/// with no report: it took the version, it runs it, or neither is known.
+#[test]
+fn how_far_a_run_came_is_what_its_target_answered() {
+    let reached = |faults: &dyn Fn(&Applying, Fault)| {
+        let it = declared();
+        let full = Fault::Unreadable("disk full".into());
+        let store = &it.world.fakes.drive_store;
+        store.fault_recording(Recording::End, full, Times::UntilHealed);
+        faults(&it, Fault::Unreadable("no net".into()));
+        let went = went(&it, Goes::ByTheRule, &Computer::new());
+        assert!(went.unrecorded.is_some(), "{went:?}");
+        went.reached
+    };
+    let version = || "0.2.0 on cache of lib".to_string();
+    let of_the_target =
+        |op: TargetOp| reached(&|it, no_net| it.target.fault(op, no_net, Times::Once));
+    assert_eq!(of_the_target(TargetOp::Apply), Reached::Handed(version()));
+    assert_eq!(of_the_target(TargetOp::Report), Reached::Taken(version()));
+    let unsigned = reached(&|it, no_net| {
+        let signer = &it.world.fakes.signer;
+        signer.fault(SignerOp::Sign, no_net, Times::Once);
+    });
+    assert_eq!(unsigned, Reached::Live(version()));
 }
 
 /// The cloud goes away before the end, which waits on this computer's copy: the

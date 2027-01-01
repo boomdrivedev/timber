@@ -427,7 +427,7 @@ Where the store can't take a run's end, the apply SHALL say why it waits and wri
 the end again until it is recorded or the run's hour is over
 (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`). Before each
 write it SHALL read whether the store holds an end of the run. At the first wait,
-outside a CI job, it SHALL say which version is live, where the run converged, and that Ctrl-C leaves
+outside a CI job, it SHALL say which version is live, where the target reported it, and that Ctrl-C leaves
 only the record open.
 
 #### Scenario: A store that comes back
@@ -536,16 +536,33 @@ cloud's reason.
 ### Requirement: A job whose run has no recorded end fails
 
 Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
-whatever its answer is. It SHALL say which version was deployed, or was handed to
-the target with no converged report, or that nothing was deployed; that the
-installation may show that version already; that timber's page does not know how the
-deploy ended; how long timber tried; and why, in the sync's or the store's words. With `--json` it SHALL
-say so on standard error, and leave the answer's form as it is.
+whatever its answer is. It SHALL say what was deployed; that timber's page does not
+know how the deploy ended; how long timber tried; and why, in the sync's or the
+store's words. With `--json` it SHALL say so on standard error, and leave the
+answer's form as it is.
 
 #### Scenario: No net for the whole hour
 
 - **WHEN** a job's target converged, and the cloud answers nothing for the whole hour
 - **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes and the sync's words, and exits 5, and the version and its report stay where they are
+
+### Requirement: A job says of its deploy what its target answered
+
+Where a job says what was deployed, it SHALL say that the version was deployed where
+the target took it or reports that it runs it, and that timber could not confirm how
+the deploy ended where the target answered neither. It SHALL say that the
+installation may show the version already, or, where the target was handed none, that
+nothing was deployed.
+
+#### Scenario: A report that can't be signed
+
+- **WHEN** a job's target took the version and reports that it runs it, the report can't be signed, and the end is not recorded
+- **THEN** the job says that the version was deployed, and not that the deploy did not converge
+
+#### Scenario: A target that can't be asked what runs
+
+- **WHEN** a job's target took the version, timber can't read what it runs, and the end is not recorded
+- **THEN** the job says that the version was deployed, and that timber could not confirm that the installation runs it
 
 ### Requirement: A host's run ends itself one hour after its begin
 
