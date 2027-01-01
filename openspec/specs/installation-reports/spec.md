@@ -95,10 +95,10 @@ words, and with the convergence reported as made (59).
 Where the drive store holds the report, and the store refuses its copy beside
 the index or doesn't answer, apply's answer for the report SHALL be the
 report's digest, with the store's words beside it, verbatim, so the exit is 0.
-The next apply attaches the copy
-(`timber-records-a-report-before-it-attaches-it`). The same SHALL hold for an
-apply that attaches a held report again. Where the drive store did not record the
-report, the exit SHALL be that answer's.
+Only another apply of the same version attaches the copy, and timber starts
+none by itself (`timber-records-a-report-before-it-attaches-it`). That apply
+SHALL answer alike. Where the drive store did not record the report, the exit
+SHALL be that answer's.
 
 #### Scenario: A job that the cloud started
 
@@ -108,7 +108,7 @@ report, the exit SHALL be that answer's.
 #### Scenario: A registry that is silent
 
 - **WHEN** the version's registry answers 503, or nothing in time, as the copy is attached, and the drive store holds the report
-- **THEN** the exit is 0, the text says that the next apply makes the copy, with the registry's words, the JSON names them as `unreadable` under `unattached`, and the next apply that the registry answers attaches the same report
+- **THEN** the exit is 0, the text gives the registry's words and says that the copy is made only when the version is applied again, that timber does not start that by itself, and that `timber apply srv --component lib` at a computer does it while the channel names the version, the JSON names the registry's words as `unreadable` under `unattached`, and that command attaches the same report once the registry answers
 
 #### Scenario: A job whose run has no recorded end
 

@@ -99,7 +99,11 @@ deploy of a site, for example, the answer can hold an `error` for what ran
 there before, and the command still exits 0. So too where the version's
 registry refuses the copy of a deploy's report that the drive's store holds, or
 doesn't answer: the answer names the report, with the registry's words as
-`unattached` beside it, and the next apply makes the copy.
+`unattached` beside it. The copy is made only when the same version is applied
+again, and timber never starts that by itself. Once the registry answers, run
+`timber apply <installation>` at a computer while the channel still names that
+version: it makes the copy of the report. Where the registry refused the copy,
+it must first allow the upload.
 
 The exit code of these commands does not follow from that rule alone:
 

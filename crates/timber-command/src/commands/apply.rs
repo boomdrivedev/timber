@@ -940,7 +940,8 @@ fn part<T>(
 /// after, each its digest or its unread answer, and beneath it the report's
 /// note, where it holds one; and the report claim's
 /// digest, or the answer given in its place, and beneath it why the
-/// version's store took no copy of it, where it took none, and, where the
+/// version's store took no copy of it, where it took none, with the command that
+/// makes the copy where the store refused none, and, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
 /// (a-report-signer-that-names-installations-counts-only-for-them).
@@ -984,10 +985,22 @@ fn applied_text(out: &mut dyn Write, applied: &Applied) -> io::Result<()> {
     if let Some(not) = &applied.unattached {
         let why = match not {
             SeamError::Refused(_) => "was refused, and the drive's store holds it:",
-            _ => "is not made, and the drive's store holds it; the next apply makes the copy:",
+            _ => "is not made, and the drive's store holds it:",
         };
         writeln!(out, "    its copy beside the version {why}")?;
         render::not(out, "      ", not)?;
+        if !matches!(not, SeamError::Refused(_)) {
+            writeln!(
+                out,
+                "    the copy is made only when {version} is applied again, which timber does \
+                 not start by itself: while {} names {version}, run `timber apply {} --component {}` \
+                 at a computer",
+                applied.channel,
+                applied.installation,
+                applied.component,
+                version = applied.version
+            )?;
+        }
     }
     match &applied.uncounted {
         None => {}
@@ -3160,8 +3173,7 @@ mod tests {
             Fault::Unreadable(SILENT.into()),
             SILENT,
             "unreadable",
-            "    its copy beside the version is not made, and the drive's store holds it; the next \
-             apply makes the copy:",
+            "    its copy beside the version is not made, and the drive's store holds it:",
         );
         let each = [true, false].map(|job| [(job, refused.clone()), (job, silent.clone())]);
         for (job, (fault, words, kind, line)) in each.into_iter().flatten() {
@@ -3186,6 +3198,15 @@ mod tests {
             );
             assert!(printed.lines().any(|l| l == line), "{printed}");
             assert!(printed.contains(words), "{printed}");
+            // A silent registry may answer later, so the answer names the
+            // command that the end of this test makes the copy with.
+            let way = format!(
+                "    the copy is made only when 0.4.0 is applied again, which timber \
+                 does not start by itself: while beta names 0.4.0, run `timber apply cache \
+                 --component {COMPONENT}` at a computer"
+            );
+            let told = printed.lines().any(|l| l == way);
+            assert_eq!(told, kind == "unreadable", "{printed}");
             assert_eq!(s.reports_on(&s.second), []);
 
             // It runs already, and is put there once more: each a success, and
@@ -3212,7 +3233,7 @@ mod tests {
             // Once the registry takes it, the report is beside the version, and
             // nothing more is said of it.
             store.heal(timber_fakes::StoreOp::Attach);
-            let (code, printed) = s.run(&["apply", "cache"]);
+            let (code, printed) = s.run(&["apply", "cache", "--component", COMPONENT]);
             assert_eq!(code, render::OK, "{printed}");
             assert!(!printed.contains("its copy"), "{printed}");
             let newest = s.fakes.drive_store.reports_recorded();

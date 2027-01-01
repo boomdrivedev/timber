@@ -1415,8 +1415,8 @@ struct Report {
 
 /// `report`, which the drive store holds, attached to `index` in `store`: none
 /// where it is there, and otherwise why it is not, such as a refusal or a store that
-/// is silent, which undoes nothing of the report: the next apply attaches it
-/// (timber-records-a-report-before-it-attaches-it).
+/// is silent, which undoes nothing of the report: an apply of the same version
+/// attaches it, and timber starts none for that (timber-records-a-report-before-it-attaches-it).
 fn copied(store: &dyn Store, index: &Digest, report: &Envelope) -> Option<SeamError> {
     store.attach(index, report).err()
 }
