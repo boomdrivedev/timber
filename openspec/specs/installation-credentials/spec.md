@@ -291,11 +291,6 @@ and hand on no key. timber SHALL print no key
 (`no-tool-repeats-a-secret-or-a-private-name`). It leaves the job's own token, which
 GitHub masks. On a computer it SHALL ask for nothing.
 
-#### Scenario: A key of two lines
-
-- **WHEN** a job reads a key whose value is `made` and `up` on two lines
-- **THEN** timber asks for a mask of `made` and then of `up`, and the target's tool runs only after both are answered
-
 #### Scenario: No answer
 
 - **WHEN** the action closes the socket, answers another word or says nothing for ten seconds
@@ -306,11 +301,27 @@ GitHub masks. On a computer it SHALL ask for nothing.
 - **WHEN** a kind applies the same installation on a computer
 - **THEN** timber asks for no mask, and the tool runs
 
+### Requirement: A key of more lines is masked whole in Base64 too
+
+Of a key of more lines than one, timber SHALL have masked the Base64 of the whole too,
+which is that of no line: with the line's end that the key ends with, and without. A
+line of fewer than four characters SHALL get no mask of its own there.
+
+#### Scenario: A key of two lines
+
+- **WHEN** a job reads a key whose value is `made` and `up-b` on two lines, with no line's end after them
+- **THEN** timber asks for a mask of `made`, of `up-b` and of `bWFkZQp1cC1i`, and the target's tool runs only after each is answered
+
+#### Scenario: A key in JSON
+
+- **WHEN** a job reads a key that is JSON over several lines, the first of them `{`
+- **THEN** timber asks for no mask of `{`, which would put `***` all over the log
+
 ### Requirement: timber and its action speak of a mask over a socket of their own
 
 The action SHALL start timber with an open stream socket and give its number, in
-decimal, in the variable `TIMBER_MASKS_FD`. For each line timber SHALL write `mask `,
-the line in Base64 with its padding, and a newline, one at a time. The action SHALL
+decimal, in the variable `TIMBER_MASKS_FD`. For each text to mask timber SHALL write `mask `,
+the text in Base64 with its padding, and a newline, one at a time. The action SHALL
 answer `masked` and a newline once it gave GitHub the mask. timber SHALL take the
 variable out of its own variables and close the socket for every program it starts.
 

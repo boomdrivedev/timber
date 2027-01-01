@@ -1,5 +1,5 @@
 //! The masks that a job asks timber's action for: one for each line of each key
-//! that timber read for its apply, so that no program that repeats a key shows it
+//! that timber read for its apply, and one for the Base64 of a key of more lines, so that no program that repeats a key shows it
 //! in the job's log (no-tool-repeats-a-secret-or-a-private-name). timber reads the
 //! keys itself, so the action knows none of them until it is asked.
 //!
@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use timber_seams::lines_of_a_key;
 use zeroize::Zeroizing;
 
 use crate::profiles::setup::kept::in_a_job;
@@ -105,15 +106,33 @@ impl Masks {
         self.to.as_ref().map(|_| ()).map_err(Clone::clone)
     }
 
-    /// Each line of `value`, without the spaces around it, masked, or why one may
-    /// not be. The words hold nothing of the value.
+    /// Each line of `value`, without the spaces around it, masked, and of a value of
+    /// more lines the Base64 of the whole, which is that of no line: as it is, and
+    /// as a variable holds it. Or why one may not be. A line of fewer than four
+    /// characters is left, where the value has others ([`lines_of_a_key`]). The
+    /// words hold nothing of the value.
     pub fn ask(&self, value: &[u8]) -> Result<(), String> {
         let to = self.to.as_ref().map_err(Clone::clone)?;
-        value
-            .split(|byte| matches!(byte, b'\n' | b'\r'))
-            .map(<[u8]>::trim_ascii)
-            .filter(|line| !line.is_empty())
+        let of_more_lines = value
+            .trim_ascii()
+            .iter()
+            .any(|b| matches!(b, b'\n' | b'\r'));
+        let mut whole: Vec<Zeroizing<String>> = Vec::new();
+        if of_more_lines {
+            for written in [value.trim_ascii_end(), value] {
+                let written = Zeroizing::new(STANDARD.encode(written));
+                if !whole.contains(&written) {
+                    whole.push(written);
+                }
+            }
+        }
+        let mut lines = lines_of_a_key(value);
+        lines
             .try_for_each(|line| self.one(to, line))
+            .and_then(|()| {
+                let mut whole = whole.iter();
+                whole.try_for_each(|text| self.one(to, text.as_bytes()))
+            })
             .map_err(|not| {
                 // A late answer would count for the next line.
                 let _ = to.shutdown(Shutdown::Both);
@@ -205,11 +224,44 @@ mod tests {
     #[test]
     fn each_line_of_a_key_has_a_mask_of_its_own() {
         assert_eq!(asked("cf-made-up\n"), ["cf-made-up"]);
+        let lines = asked("-----BEGIN-----\r\n  bWFkZQ== \n\n \n::up%25\rlast");
         assert_eq!(
-            asked("-----BEGIN-----\r\n  bWFkZQ== \n\n \n::up%25\rlast"),
+            lines[..4],
             ["-----BEGIN-----", "bWFkZQ==", "::up%25", "last"]
         );
         assert_eq!(asked(" \n"), [""; 0]);
+    }
+
+    /// GitHub masks the Base64 of each line, and the Base64 of the whole key is that
+    /// of no line. A file of the key ends with a line's end, and its variable with
+    /// none.
+    #[test]
+    fn a_key_of_two_lines_is_masked_as_one_base64() {
+        let base64 = |text: &str| STANDARD.encode(text);
+        assert_eq!(
+            asked("made\nup-too\n"),
+            [
+                "made",
+                "up-too",
+                &base64("made\nup-too"),
+                &base64("made\nup-too\n")
+            ]
+        );
+        assert_eq!(
+            asked("made\nup-too"),
+            ["made", "up-too", &base64("made\nup-too")]
+        );
+    }
+
+    /// A mask of `{` would put `***` all over the log.
+    #[test]
+    fn a_short_line_of_a_key_has_no_mask_of_its_own() {
+        let json = "{\n  \"key\": \"made-up\"\n}";
+        assert_eq!(
+            asked(json),
+            ["\"key\": \"made-up\"", &STANDARD.encode(json)]
+        );
+        assert_eq!(asked("abc"), ["abc"], "the whole key is short");
     }
 
     /// A late answer would count for the next key, so after one failure the socket

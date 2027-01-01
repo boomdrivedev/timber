@@ -449,7 +449,7 @@ mod tests {
             (
                 in_a_job(),
                 &["service_account_token"][..],
-                &["made-up-a", "made", "up-b"][..],
+                &["made-up-a", "made", "up-b", "bWFkZQp1cC1i"][..],
             ),
             (on_a_host(), &[], &[]),
         ] {
