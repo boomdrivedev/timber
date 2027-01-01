@@ -29,7 +29,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::runs::{self, Goes, Host, Went};
+use timber_core::runs::{self, Goes, Host, Reached, Went};
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{
     Call, DriveStoreOp, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp,
@@ -1338,7 +1338,13 @@ impl Host for Computer {
     fn waits(&self, _: u32) -> bool {
         false
     }
-    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
+    fn tries_again(&self, _: u32, _: &Reached, _: &SeamError) -> bool {
+        false
+    }
+    fn loses_its_copy(&self) -> bool {
+        false
+    }
+    fn waits_for_its_end(&self, _: u32, _: &Reached, _: &str) -> bool {
         false
     }
     fn begins(&self) {}

@@ -55,17 +55,24 @@
 //! not declare the installation or a job has no start. A run on a host ends itself one hour after its begin
 //! ([`hour`]).
 //!
+//! A job's copy of the store goes with the job, so a job hands its run's end over
+//! for as long as the run's hour lasts, and says once a minute on standard error
+//! what it waits for. Where the end is not recorded then, the job says what was
+//! deployed and exits 5, whatever the apply's answer is
+//! (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
+//!
 //! `--params` gives the drive, the component, the installation and the start
 //! from a file, as a kind's launch carries them ([`params`]). It is no yes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use clap::Args;
 use serde_json::{json, Value};
 use timber_core::release::AsOf;
-use timber_core::runs::{self, Goes, RanUnder, Went};
+use timber_core::runs::{self, Goes, RanUnder, Reached, Went};
 use timber_core::{
     answer_json, previews, Answered, Applied, ApplyAsk, ApplyShown, History, PreviewOf, Previews,
     Yes,
@@ -182,12 +189,46 @@ fn in_job() -> bool {
     tests::JOB.get()
 }
 
+/// What a wait goes by: a clock, a sleep, and where a person reads meanwhile.
+#[derive(Clone, Copy)]
+struct Ticks {
+    clock: hour::Clock,
+    sleep: fn(Duration),
+    say: fn(&str),
+}
+
+/// This computer's own, which says on standard error.
+#[cfg(not(test))]
+fn ticks() -> Ticks {
+    Ticks {
+        clock: hour::since_boot,
+        sleep: std::thread::sleep,
+        say: |words| eprintln!("timber: {}", printable(words)),
+    }
+}
+
+/// A unit test's, whose clock its sleeps alone move.
+#[cfg(test)]
+fn ticks() -> Ticks {
+    tests::TICKS
+}
+
+/// How often a job says what it waits for.
+const SAID_EVERY: Duration = Duration::from_secs(60);
+
+/// The pause before another look or try, after `before` of them: a second at
+/// first, each twice as long as the one before, and 32 seconds at most.
+fn pause(before: u32) -> Duration {
+    Duration::from_secs(1 << before.min(5))
+}
+
 /// What a person is told once where the end of their run could not be written,
-/// for `not`, and timber tries again: what is `live`, and what Ctrl-C leaves.
-fn not_recorded_yet(live: Option<&str>, not: &SeamError) -> String {
-    let done = match live {
-        Some(live) => format!("{live} is live"),
-        None => "the deploy is over".into(),
+/// for `not`, and timber tries again: what the run `reached`, and what Ctrl-C
+/// leaves.
+fn not_recorded_yet(reached: &Reached, not: &SeamError) -> String {
+    let done = match reached {
+        Reached::Live(live) => format!("{live} is live"),
+        _ => "the deploy is over".into(),
     };
     format!(
         "{done}, and only the record of its end is open. timber tries to write it until one hour \
@@ -196,17 +237,47 @@ fn not_recorded_yet(live: Option<&str>, not: &SeamError) -> String {
     )
 }
 
-/// What is said of an end that the cloud has not taken, in the sync's words
-/// `said`: a CI job's copy of the store goes with the job.
-fn waits_for_the_cloud(said: &str, in_job: bool) -> String {
-    if in_job {
-        format!(
-            "the end of the run is not recorded: the cloud did not take it, and this job's copy \
-             goes with the job: {said}"
-        )
-    } else {
-        format!("the end of the run waits on this computer for the cloud: {said}")
+/// What a job's run did, as its log says it where the run's end is not recorded.
+fn deployed(reached: &Reached) -> String {
+    match reached {
+        Reached::Live(version) => {
+            format!("{version} was deployed, and the installation may show it already.")
+        }
+        Reached::Handed(version) => format!(
+            "The deploy of {version} began and did not converge, and the installation may show it \
+             already."
+        ),
+        Reached::Nothing => "Nothing was deployed.".into(),
     }
+}
+
+/// What a job says while it hands over its run's end: what the run `reached`, and
+/// in the words `said` what it waits for.
+fn hands_over(reached: &Reached, said: &str) -> String {
+    format!(
+        "{} timber's page does not know yet how the deploy ended. timber tries to hand over the \
+         end of the run until one hour after the run's begin, and this job fails if it can't. It \
+         waits for this: {said}",
+        deployed(reached)
+    )
+}
+
+/// What a job fails with where its run's end is not recorded: a job's copy of the
+/// store goes with the job.
+fn not_handed_over(reached: &Reached, said: &str) -> String {
+    format!(
+        "{} timber's page does not know how the deploy ended: the end of the run is not recorded, \
+         and this job's copy of it goes with the job: {said}",
+        deployed(reached)
+    )
+}
+
+/// [`not_handed_over`] of `went`, where this is a job and its run's end is not
+/// recorded: none otherwise.
+fn lost(went: &Went) -> Option<String> {
+    let not = went.unrecorded.as_ref().map(ToString::to_string);
+    let said = not.or_else(|| went.waiting.clone()).filter(|_| in_job())?;
+    Some(not_handed_over(&went.reached, &said))
 }
 
 /// The computer that a run is made on, whose checkout is `at`.
@@ -219,6 +290,9 @@ struct Here<'a> {
     /// That folder, once a run made it, and the targets' runs there. They end
     /// before the folder goes.
     stands: RefCell<Option<(RunsHere<'a>, Worktree)>>,
+    ticks: Ticks,
+    /// When a job last said what it waits for, by the clock of `ticks`.
+    said: Cell<Option<Duration>>,
 }
 
 impl<'a> Here<'a> {
@@ -228,7 +302,31 @@ impl<'a> Here<'a> {
             seams,
             bolts,
             stands: RefCell::new(None),
+            ticks: ticks(),
+            said: Cell::new(None),
         }
+    }
+
+    /// Waits in a job for the record of its run's end, after `before` waits, and
+    /// says `words` where a minute passed since the last: false once the run's
+    /// hour is over.
+    fn waits_in_its_hour(&self, before: u32, words: impl FnOnce() -> String) -> bool {
+        let left = hour::left().unwrap_or_default();
+        if left.is_zero() {
+            return false;
+        }
+        let now = (self.ticks.clock)();
+        let since = self.said.get().map(|said| now.saturating_sub(said));
+        let next = match since.filter(|since| *since < SAID_EVERY) {
+            Some(since) => SAID_EVERY - since,
+            None => {
+                (self.ticks.say)(&words());
+                self.said.set(Some(now));
+                SAID_EVERY
+            }
+        };
+        (self.ticks.sleep)(pause(before).min(next).min(left));
+        true
     }
 }
 
@@ -243,41 +341,39 @@ impl runs::Host for Here<'_> {
         now()
     }
 
-    #[cfg(not(test))]
     fn waits(&self, waited: u32) -> bool {
         /// How long timber waits for the cloud, and between two looks. A
         /// healthy one takes an event in under a second.
         const LOOKS: u32 = 120;
-        const LOOK: std::time::Duration = std::time::Duration::from_millis(250);
-        std::thread::sleep(LOOK);
+        const LOOK: Duration = Duration::from_millis(250);
+        (self.ticks.sleep)(LOOK);
         waited < LOOKS
     }
 
-    /// No unit test waits.
-    #[cfg(test)]
-    fn waits(&self, _: u32) -> bool {
-        false
-    }
-
-    #[cfg(not(test))]
-    fn tries_again(&self, tried: u32, live: Option<&str>, not: &SeamError) -> bool {
+    fn tries_again(&self, tried: u32, reached: &Reached, not: &SeamError) -> bool {
+        if in_job() {
+            return self.waits_in_its_hour(tried - 1, || hands_over(reached, &not.to_string()));
+        }
         if hour::is_over() {
             return false;
         }
         if tried == 1 {
-            eprintln!("timber: {}", printable(&not_recorded_yet(live, not)));
+            (self.ticks.say)(&not_recorded_yet(reached, not));
         }
-        std::thread::sleep(std::time::Duration::from_secs(1 << (tried - 1).min(5)));
+        (self.ticks.sleep)(pause(tried - 1));
         true
     }
 
-    #[cfg(test)]
-    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
-        false
+    fn loses_its_copy(&self) -> bool {
+        in_job()
+    }
+
+    fn waits_for_its_end(&self, waited: u32, reached: &Reached, said: &str) -> bool {
+        self.waits_in_its_hour(waited, || hands_over(reached, said))
     }
 
     fn begins(&self) {
-        hour::begins(hour::since_boot);
+        hour::begins(self.ticks.clock);
     }
 
     fn stands(&self) -> SeamResult<()> {
@@ -347,6 +443,7 @@ fn run_before(
     ]
     .concat();
     let _ = if args.json {
+        says_lost(&went);
         json(out, &went, args.start.as_ref(), drive, &warnings)
     } else {
         text(out, &went)
@@ -468,6 +565,7 @@ fn each(
             }
         }
         if args.json {
+            says_lost(&went);
             let mut value = value_of(&went, None);
             value["branch"] = branch.as_str().into();
             value["channel"] = channel.name.as_str().into();
@@ -504,8 +602,20 @@ fn each(
     render::worst(codes)
 }
 
-/// The exit of `went`: the worst of the apply's and its report's.
+/// Says beside an answer in JSON, whose form has no place for it, that the job's
+/// run has no recorded end.
+fn says_lost(went: &Went) {
+    if let Some(words) = lost(went) {
+        (ticks().say)(&words);
+    }
+}
+
+/// The exit of `went`: the worst of the apply's and its report's, and one of its
+/// own where a job's run has no recorded end, so that the job fails.
 fn code(went: &Went) -> i32 {
+    if lost(went).is_some() {
+        return render::NO_END;
+    }
     match &went.answer {
         Ok(None) => render::OK,
         Ok(Some(Answered::Applied(applied))) => render::exit(&applied.report),
@@ -522,6 +632,7 @@ fn stopped(answer: SeamResult<Option<Answered>>) -> Went {
         answer,
         unrecorded: None,
         waiting: None,
+        reached: Reached::Nothing,
         warnings: Vec::new(),
     }
 }
@@ -733,8 +844,12 @@ fn text(out: &mut dyn Write, went: &Went) -> io::Result<()> {
         }
         Err(not) => render::not(out, "", not)?,
     }
+    if let Some(words) = lost(went) {
+        return writeln!(out, "{}", printable(&words));
+    }
     if let Some(said) = &went.waiting {
-        writeln!(out, "{}", printable(&waits_for_the_cloud(said, in_job())))?;
+        let waits = "the end of the run waits on this computer for the cloud";
+        writeln!(out, "{waits}: {}", printable(said))?;
     }
     match &went.unrecorded {
         None => Ok(()),
@@ -859,7 +974,36 @@ mod tests {
     thread_local! {
         /// Whether this thread's test runs timber in a CI job.
         pub(super) static JOB: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// The time by this thread's test clock.
+        static NOW: Cell<Duration> = const { Cell::new(Duration::ZERO) };
+        /// What timber said meanwhile, each with the clock's time.
+        static SAID: RefCell<Vec<(Duration, String)>> = const { RefCell::new(Vec::new()) };
+        /// What happens as the clock passes each moment.
+        static AT: RefCell<Vec<(Duration, Happens)>> = const { RefCell::new(Vec::new()) };
+        /// What happens at each read of the clock.
+        static READ: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
     }
+
+    type Happens = Box<dyn FnOnce()>;
+
+    /// A clock that the sleeps of this thread's test alone move.
+    pub(super) const TICKS: Ticks = Ticks {
+        clock: || {
+            READ.with_borrow(|read| read.as_ref().map(|happens| happens()));
+            NOW.get()
+        },
+        sleep: |pause| {
+            NOW.set(NOW.get() + pause);
+            let due = AT.with_borrow_mut(|at| {
+                at.extract_if(.., |(at, _)| *at <= NOW.get())
+                    .collect::<Vec<_>>()
+            });
+            for (_, happens) in due {
+                happens();
+            }
+        },
+        say: |words| SAID.with_borrow_mut(|said| said.push((NOW.get(), words.to_string()))),
+    };
 
     /// What `f` answers with timber in a CI job, on this thread alone.
     fn in_a_job<T>(f: impl FnOnce() -> T) -> T {
@@ -2910,22 +3054,214 @@ mod tests {
     fn an_end_that_is_tried_again_says_what_is_live_and_what_ctrl_c_leaves() {
         let source = Source::new(Seam::DriveStore, "drive");
         let not = SeamError::unreadable(&source, "the end", Some("disk full".into()));
-        let said = not_recorded_yet(Some("0.4.0 on live of site"), &not);
+        let live = Reached::Live("0.4.0 on live of site".into());
+        let said = not_recorded_yet(&live, &not);
         assert!(said.starts_with("0.4.0 on live of site is live"), "{said}");
         assert!(
             said.contains("Ctrl-C") && said.contains("disk full"),
             "{said}"
         );
-        assert!(!not_recorded_yet(None, &not).contains("is live"));
+        assert!(!not_recorded_yet(&Reached::Nothing, &not).contains("is live"));
     }
 
-    /// A CI job's copy goes with the job, so its end is not said to wait.
+    // Requirement: A job hands over its run's end for as long as the run's hour lasts
+
+    /// What the cloud's sync says while the net is gone.
+    const NO_NET: &str = "the drive's service did not answer";
+
+    /// A deploy of `cache` whose cloud goes away as the target is handed the
+    /// version.
+    struct Away {
+        scratch: Scratch,
+        code: i32,
+        printed: String,
+        /// How long it took by the test's clock.
+        took: Duration,
+        said: Vec<(Duration, String)>,
+    }
+
+    fn sync_of(token_refusal: Option<&str>) -> timber_seams::StoreSync {
+        timber_seams::StoreSync::Cloud(timber_seams::CloudSync {
+            connected: token_refusal.is_none(),
+            waiting: 0,
+            last_error: None,
+            token_refusal: token_refusal.map(str::to_string),
+            push_refusal: None,
+        })
+    }
+
+    /// `timber apply cache` with `more`, in a job or not, each of `then` happening
+    /// at its time after the cloud went away.
+    fn away(
+        job: bool,
+        more: &[&str],
+        then: Vec<(Duration, fn(&timber_fakes::FakeDriveStore))>,
+    ) -> Away {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        let store = s.fakes.drive_store.clone();
+        store.set_sync(sync_of(None));
+        let mut args = vec!["apply", "cache"];
+        if job {
+            s.starts("cache");
+            args.extend(["--start", START]);
+        }
+        args.extend(more);
+        NOW.set(Duration::ZERO);
+        SAID.take();
+        AT.take();
+        let happens = then.into_iter().map(|(at, does)| {
+            let store = store.clone();
+            (at, Box::new(move || does(&store)) as Happens)
+        });
+        AT.set(happens.collect());
+        // The run asks for its hour once its begin counts, just before the target
+        // is handed the version.
+        let goes = store.clone();
+        READ.set(Some(Box::new(move || {
+            if let Some(ApplyRecord::Begin(_)) = goes.applies_recorded().last() {
+                goes.cloud_away(NO_NET);
+            }
+        })));
+        let (code, printed) = match job {
+            true => in_a_job(|| s.run(&args)),
+            false => s.run(&args),
+        };
+        READ.take();
+        assert_eq!(s.recorded().last(), Some(&"end"), "{printed}");
+        Away {
+            code,
+            printed,
+            took: NOW.get(),
+            said: SAID.take(),
+            scratch: s,
+        }
+    }
+
+    const MINUTE: Duration = Duration::from_secs(60);
+    const HOUR: Duration = Duration::from_secs(3_600);
+
+    /// The net is gone for ten minutes: the job says each minute what it waits
+    /// for, hands the end over and is a success.
     #[test]
-    fn an_end_that_the_cloud_did_not_take_is_not_recorded_in_a_job() {
-        let words = "the drive's service did not answer";
-        let job = waits_for_the_cloud(words, true);
-        assert!(job.contains("not recorded") && job.contains(words), "{job}");
-        assert!(waits_for_the_cloud(words, false).contains("waits on this computer"));
+    fn a_job_hands_over_its_end_once_the_net_is_back_after_ten_minutes() {
+        let went = away(true, &[], vec![(10 * MINUTE, |store| store.cloud_back())]);
+        assert_eq!(went.code, render::OK, "{}", went.printed);
+        assert!(!went.printed.contains("not recorded"), "{}", went.printed);
+        let (took, said) = (went.took, &went.said);
+        assert!(took >= 10 * MINUTE && took <= 11 * MINUTE, "{took:?}");
+        assert!((9..=10).contains(&said.len()), "{said:?}");
+        for pair in said.windows(2) {
+            assert_eq!(pair[1].0 - pair[0].0, MINUTE, "{said:?}");
+        }
+        for (_, words) in said {
+            for part in ["on cache of swancloud-srv was deployed", NO_NET, "one hour"] {
+                assert!(words.contains(part), "no {part} in {words}");
+            }
+        }
+    }
+
+    /// The net is gone for longer than the run's hour: the job stops at the hour
+    /// and fails, and its log says what was deployed and that no page knows it.
+    #[test]
+    fn a_job_whose_end_the_cloud_never_took_fails_at_the_hour() {
+        for more in [&[][..], &["--json"]] {
+            let went = away(true, more, vec![]);
+            assert_eq!(went.code, render::NO_END, "{}", went.printed);
+            assert_eq!(went.took, HOUR);
+            let last = &went.said.last().unwrap().1;
+            let words = match more {
+                [] => &went.printed,
+                _ => last,
+            };
+            for part in [
+                "on cache of swancloud-srv was deployed, and the installation may show it already",
+                "timber's page does not know",
+                "goes with the job",
+                NO_NET,
+            ] {
+                assert!(words.contains(part), "no {part} in {words}");
+            }
+            if let ["--json"] = more {
+                let answer: Value = serde_json::from_str(&went.printed).unwrap();
+                assert_eq!(answer["answer"], "ok", "{answer}");
+                assert_eq!(answer["waiting"], NO_NET, "{answer}");
+            }
+            // The version stays where it is, and its report beside it.
+            let s = &went.scratch;
+            assert!(s.ops().contains(&TargetOp::Apply));
+            assert_eq!(s.reports_on(&s.second).len(), 1);
+        }
+    }
+
+    /// The token lapsed and the cloud refuses the next one: the sync asks for none
+    /// for an hour, so the job fails at once with the cloud's words.
+    #[test]
+    fn a_job_whose_lapsed_token_is_refused_fails_with_the_clouds_words() {
+        let refused: fn(&timber_fakes::FakeDriveStore) = |store| {
+            store.set_sync(sync_of(Some(
+                "404 `store`: No drive holds this repository.",
+            )))
+        };
+        let went = away(true, &[], vec![(5 * MINUTE, refused)]);
+        assert_eq!(went.code, render::NO_END, "{}", went.printed);
+        assert!(went.took < 6 * MINUTE, "{:?}", went.took);
+        for part in ["was deployed", "No drive holds this repository."] {
+            assert!(went.printed.contains(part), "{}", went.printed);
+        }
+    }
+
+    /// A store that takes the end at the third try holds it once, and the job is a
+    /// success.
+    #[test]
+    fn a_job_whose_end_is_taken_at_the_third_try_succeeds() {
+        let s = Scratch::new();
+        s.declares("cache", "beta", "fake", json!({}));
+        s.starts("cache");
+        let store = s.fakes.drive_store.clone();
+        let fault = Fault::Unreadable("disk full".into());
+        store.fault_recording(timber_fakes::Recording::End, fault, Times::UntilHealed);
+        NOW.set(Duration::ZERO);
+        SAID.take();
+        // The tries are at 0, 1 and 3 seconds.
+        let heals = Box::new(move || store.heal_recording(timber_fakes::Recording::End)) as Happens;
+        AT.set(vec![(Duration::from_secs(2), heals)]);
+        let given = ["apply", "cache", "--start", START];
+        let (code, printed) = in_a_job(|| s.run(&given));
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(s.recorded(), ["begin", "end"]);
+        assert_eq!(NOW.get(), Duration::from_secs(3));
+        let said = SAID.take();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].1.contains("disk full"), "{said:?}");
+    }
+
+    /// A run that the target's own failure ends names the version that it was
+    /// handed, and one that handed it none says that nothing was deployed.
+    #[test]
+    fn a_job_says_how_far_its_run_came() {
+        let handed = Reached::Handed("0.4.0 on live of site".into());
+        let words = not_handed_over(&handed, NO_NET);
+        assert!(words.contains("0.4.0 on live of site began"), "{words}");
+        assert!(words.contains("may show it already"), "{words}");
+        let words = not_handed_over(&Reached::Nothing, NO_NET);
+        assert!(words.starts_with("Nothing was deployed."), "{words}");
+    }
+
+    /// A computer keeps its copy, so it waits 30 seconds and no longer, and the
+    /// end goes up later.
+    #[test]
+    fn a_computer_waits_no_longer_for_the_cloud_than_half_a_minute() {
+        let went = away(false, &[], vec![]);
+        assert_eq!(went.code, render::OK, "{}", went.printed);
+        assert!(
+            went.took <= Duration::from_millis(30_250),
+            "{:?}",
+            went.took
+        );
+        assert!(went.said.is_empty(), "{:?}", went.said);
+        let waits = "waits on this computer";
+        assert!(went.printed.contains(waits), "{}", went.printed);
     }
 
     #[test]

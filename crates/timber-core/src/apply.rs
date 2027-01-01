@@ -1246,6 +1246,9 @@ fn converge(
         judged.in_time().map_err(at(Step::Apply))?;
         told.started();
         seams.drive_store.let_go();
+        if let How::Run(under) = judged.how {
+            under.hands(verified.version());
+        }
         let made = target.apply(installation, &verified, &given);
         // A program that the hour ended is told of by the hour, beside its own
         // words.

@@ -28,6 +28,8 @@ pub const ARGUMENTS: i32 = 2;
 pub const UNREADABLE: i32 = 3;
 /// An absence.
 pub const ABSENT: i32 = 4;
+/// A CI job's apply whose run has no recorded end, whatever its answer is.
+pub const NO_END: i32 = 5;
 
 /// The exit code of `not`.
 pub fn code(not: &SeamError) -> i32 {
@@ -43,10 +45,11 @@ pub fn exit<T>(answer: &SeamResult<T>) -> i32 {
     answer.as_ref().err().map_or(OK, code)
 }
 
-/// The worst of several exit codes: unreadable over refused over absent
-/// over an answer.
+/// The worst of several exit codes: a run with no recorded end over
+/// unreadable over refused over absent over an answer.
 pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
     let rank = |c: i32| match c {
+        NO_END => 4,
         UNREADABLE => 3,
         REFUSED => 2,
         ABSENT => 1,

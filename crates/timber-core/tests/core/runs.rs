@@ -12,7 +12,8 @@ use std::sync::Arc;
 use serde_json::json;
 use timber_core::release::AsOf;
 use timber_core::runs::{
-    preview_started, run, Goes, Host, NextTry, RanUnder, StartShown, StartState, Went, HOUR,
+    preview_started, run, Goes, Host, NextTry, RanUnder, Reached, StartShown, StartState, Went,
+    HOUR,
 };
 use timber_core::{
     overview, Answered, ApplyAsk, ApplyShown, History, OverviewAsk, Question, To, Yes,
@@ -55,8 +56,11 @@ struct Computer {
     at_wait: RefCell<Option<AtBegin>>,
     /// How many times more it tries to write an end.
     tries: Cell<u32>,
-    /// What was said to be live as an end was tried again.
-    live: RefCell<Option<String>>,
+    /// How far the run was said to have come as an end was tried again.
+    reached: RefCell<Option<Reached>>,
+    /// Whether its copy of the store goes with it, and what happens at each wait
+    /// for its end: false at the last.
+    job: RefCell<Option<Box<dyn Fn(u32, &Reached, &str) -> bool>>>,
     /// What happens before the next write of an end is tried again.
     at_try: RefCell<Option<AtBegin>>,
     at_begin: RefCell<Option<AtBegin>>,
@@ -75,7 +79,8 @@ impl Computer {
             at_id: RefCell::new(None),
             at_wait: RefCell::new(None),
             tries: Cell::new(0),
-            live: RefCell::new(None),
+            reached: RefCell::new(None),
+            job: RefCell::new(None),
             at_try: RefCell::new(None),
             at_begin: RefCell::new(None),
             folder: RefCell::new(None),
@@ -113,14 +118,23 @@ impl Host for Computer {
         left > 0
     }
 
-    fn tries_again(&self, _: u32, live: Option<&str>, _: &SeamError) -> bool {
-        self.live.replace(live.map(str::to_string));
+    fn tries_again(&self, _: u32, reached: &Reached, _: &SeamError) -> bool {
+        self.reached.replace(Some(reached.clone()));
         if let Some(happens) = self.at_try.take() {
             happens();
         }
         let left = self.tries.get();
         self.tries.set(left.saturating_sub(1));
         left > 0
+    }
+
+    fn loses_its_copy(&self) -> bool {
+        self.job.borrow().is_some()
+    }
+
+    fn waits_for_its_end(&self, waited: u32, reached: &Reached, said: &str) -> bool {
+        let job = self.job.borrow();
+        job.as_ref().expect("a job")(waited, reached, said)
     }
 
     fn begins(&self) {
@@ -1159,8 +1173,8 @@ fn an_end_that_could_not_be_written_is_written_again() {
         let on = Computer::new();
         on.tries.set(3);
         let went = went(&it, Goes::ByTheRule, &on);
-        let live = on.live.take();
-        assert_eq!(live.as_deref(), Some("0.2.0 on cache of lib"));
+        let live = Reached::Live("0.2.0 on cache of lib".into());
+        assert_eq!(on.reached.take(), Some(live));
         (went, it, on.tries.get())
     };
     let (went, it, left) = ends(Times::Once);
@@ -1194,6 +1208,39 @@ fn an_end_that_waits_for_the_cloud_is_said() {
     converged(&went);
     let said = went.waiting.as_deref();
     assert_eq!(said, Some("the drive's service did not answer"));
+}
+
+/// A job waits for the cloud as the last act of its run: the report is beside the
+/// index by then, so a cloud that is away for long keeps it from no reader of the
+/// registry.
+#[test]
+fn a_job_waits_for_its_end_once_its_report_is_beside_the_index() {
+    let waits = |more: u32| {
+        let it = std::rc::Rc::new(declared());
+        it.world.fakes.drive_store.set_sync(connected());
+        let on = Computer::new();
+        let away = std::rc::Rc::clone(&it);
+        on.over_once.replace(Some(Box::new(move || {
+            away.world.fakes.drive_store.cloud_away("no net");
+            false
+        })));
+        let held = std::rc::Rc::clone(&it);
+        on.job.replace(Some(Box::new(move |waited, reached, said| {
+            let live = Reached::Live("0.2.0 on cache of lib".into());
+            assert_eq!((reached, said), (&live, "no net"));
+            assert_eq!(reports_on(&held.world, &held.second).len(), 1);
+            if more > 0 && waited == more {
+                held.world.fakes.drive_store.cloud_back();
+            }
+            more > 0
+        })));
+        let went = went(&it, Goes::ByTheRule, &on);
+        converged(&went);
+        (went.waiting, went.reached)
+    };
+    let live = Reached::Live("0.2.0 on cache of lib".into());
+    assert_eq!(waits(0), (Some("no net".into()), live));
+    assert_eq!(waits(3), (None, Reached::Nothing));
 }
 
 /// The store took the end and its answer was lost, and the cloud is away when
