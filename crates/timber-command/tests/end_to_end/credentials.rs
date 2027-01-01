@@ -569,7 +569,7 @@ fn a_vault_is_opened_by_a_sign_in_that_op_alone_sees() {
     world.unread(&absent, &[NAME, VAULT, "1Password CLI"]);
 
     let unmasked = [job[0], job[1], job[2], (masks::MASKS, "")];
-    world.unread(&unmasked, &[NAME, masks::MASKS]);
+    world.stopped("absent", &unmasked, &[NAME, masks::MASKS]);
     assert_eq!(world.read("op.asked"), "", "op was run with no one to mask");
 }
 
