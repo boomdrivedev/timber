@@ -771,7 +771,7 @@ fn a_job_leaves_a_start_to_the_computer_that_the_policy_names() {
         let it = given_to(Some(applied_by));
         let left = went(&it, Goes::Under(&id(91)), &in_a_job());
         let why = nothing(&left);
-        let runs_it = format!("`timber apply cache --start {}`", id(91));
+        let runs_it = format!("`timber apply cache --component lib --start {}`", id(91));
         for part in ["cache of lib", named, "on a computer", &runs_it] {
             assert!(why.contains(part), "no {part} in {why}");
         }
