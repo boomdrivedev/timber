@@ -52,6 +52,26 @@ start of another installation, or for one that has a run, is over or was replace
 - **WHEN** the policy names `codebuild` for `live`, and `timber apply live --start <id>` runs on a host
 - **THEN** it exits 1, and the start's end is `refused` with the same words
 
+### Requirement: A job leaves a start to the computer that the policy names
+
+In a CI job, an apply under a start that waits for its run SHALL change nothing where
+the newest policy gives its installation's `runs` a kind, a schedule or a preview,
+since a person can start the workflow by hand with any start
+(`an-apply-runs-wherever-the-operator-binds-it`). It SHALL write no event, so the
+start still waits for its computer
+(`a-refused-apply-starts-again-only-on-a-new-fact`). It SHALL say what deploys the
+installation and the command that runs the start there, and exit 0.
+
+#### Scenario: A kind's start, given to a job by hand
+
+- **WHEN** the policy names `runs = { kind = "timber/apply" }` for `live`, and a job runs `timber apply live --start <id>` with a start that waits
+- **THEN** it prints `nothing:` with `timber/apply` and that command, exits 0, reads no key and writes no event, and the computer that takes the start runs it
+
+#### Scenario: An installation that GitHub deploys
+
+- **WHEN** the policy names `runs = { ci = "github-actions" }` for `live`, or no `runs`
+- **THEN** the job runs the start as any other
+
 ### Requirement: An apply that a waiting start turns away names the way out
 
 Where a start of the installation waits for its run, `timber apply <installation>`

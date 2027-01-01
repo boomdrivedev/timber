@@ -3470,6 +3470,33 @@ mod tests {
         assert_eq!(s.recorded(), ["begin", "end"]);
     }
 
+    // Requirement: A job leaves a start to the computer that the policy names
+
+    #[test]
+    fn a_job_says_that_a_start_waits_for_a_computer_and_is_a_success() {
+        let s = cache_applied_by(Some(timber_seams::AppliedBy::Kind("timber/apply".into())));
+        s.starts("cache");
+        let given = ["apply", "cache", "--start", START];
+        let (code, printed) = in_a_job(|| s.run(&given));
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(printed.starts_with("nothing: "), "{printed}");
+        let (code, printed) = in_a_job(|| s.run(&[&given[..], &["--json"]].concat()));
+        assert_eq!(code, render::OK, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        let why = printed["nothing"].as_str().unwrap();
+        assert!(why.contains("the kind timber/apply"), "{why}");
+        assert_eq!(
+            (&printed["answer"], &printed["start"]),
+            (&json!("ok"), &json!(START))
+        );
+        assert_eq!(s.recorded(), [""; 0]);
+        assert!(s.target.calls().is_empty(), "the target was asked");
+
+        let (code, printed) = s.run(&given);
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(s.recorded(), ["begin", "end"]);
+    }
+
     // Requirement: Again asks for a deploy that did not converge
 
     #[test]

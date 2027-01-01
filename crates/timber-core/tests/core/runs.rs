@@ -20,10 +20,10 @@ use timber_core::{
 };
 use timber_fakes::{FakeTreeMerge, Fault, Recording, SignerOp, TargetOp, Times};
 use timber_seams::{
-    utc, ActId, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart,
-    Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, Ended, EndsWith,
-    PushedRef, Seam, SeamError, SeamResult, SharedHistory, Source, StoreEvent, StoreSync, Version,
-    Why,
+    utc, ActId, AppliedBy, AppliedTo, ApplyAnswer, ApplyBegin, ApplyEnd, ApplyLapse, ApplyRecord,
+    ApplyStart, Audience, ChannelName, CloudSync, ComponentName, Digest, DriveStore, Ended,
+    EndsWith, PushedRef, Seam, SeamError, SeamResult, SharedHistory, Source, StoreEvent, StoreSync,
+    Version, Why,
 };
 use timber_starts::{Answer, Event, Subject, Why as NoStart};
 
@@ -738,6 +738,59 @@ fn a_start_that_is_not_held_or_is_of_another_installation_begins_no_run() {
     assert!(said.contains("cache of web") && said.contains("cache of lib"));
     assert_eq!(recorded(&it), Vec::<String>::new());
     unchanged(&it);
+}
+
+// Requirement: A job leaves a start to the computer that the policy names
+
+/// Whoever starts the workflow by hand can name the start of an installation that
+/// a computer deploys. The job has no address of its keys, and a refusal would end
+/// the start, so the job writes nothing and the computer's own run goes on.
+#[test]
+fn a_job_leaves_a_start_to_the_computer_that_the_policy_names() {
+    let given_to = |applied_by: Option<AppliedBy>| {
+        let it = declared();
+        let cache = timber_seams::DeclaredInstallation {
+            applied_by,
+            ..cache_on(stable(), Some("fake"))
+        };
+        it.world.fakes.policy.declares_at(&it.world.head, cache);
+        let given = ApplyRecord::Start(start(&it, &id(91), APPLIED_AT));
+        it.world.fakes.drive_store.place_apply(&given);
+        it
+    };
+    let in_a_job = || {
+        let job = Computer::new();
+        job.job.replace(Some(Box::new(|_, _, _| false)));
+        job
+    };
+    for (applied_by, named) in [
+        (AppliedBy::Kind("timber/apply".into()), "timber/apply"),
+        (AppliedBy::Schedule("dagu".into()), "dagu"),
+        (AppliedBy::Preview("sluice".into()), "sluice"),
+    ] {
+        let it = given_to(Some(applied_by));
+        let left = went(&it, Goes::Under(&id(91)), &in_a_job());
+        let why = nothing(&left);
+        let runs_it = format!("`timber apply cache --start {}`", id(91));
+        for part in ["cache of lib", named, "on a computer", &runs_it] {
+            assert!(why.contains(part), "no {part} in {why}");
+        }
+        assert!(matches!(left.answer, Ok(None)), "{left:?}");
+        assert_eq!(left.under.unwrap().start, id(91));
+        assert_eq!(recorded(&it), Vec::<String>::new());
+        unchanged(&it);
+
+        let on_the_computer = went(&it, Goes::Under(&id(91)), &Computer::new());
+        converged(&on_the_computer);
+    }
+    // GitHub's own, and one that the policy gives to nobody, go out as ever.
+    for applied_by in [Some(AppliedBy::Ci("github-actions".into())), None] {
+        converged(&went(
+            &given_to(applied_by),
+            Goes::Under(&id(91)),
+            &in_a_job(),
+        ));
+    }
 }
 
 // Requirement: A given start that is refused before its run ends with the refusal

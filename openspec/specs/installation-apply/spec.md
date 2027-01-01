@@ -102,7 +102,9 @@ In a CI job, whichever service's, the apply under a start of an installation tha
 pattern, or a channel that a pattern makes, SHALL be refused by whichever branch it
 goes, before a key is read or a program started. The refusal SHALL say in one line
 which variable shows the job, and to run the apply from a computer. Every other
-installation SHALL be applied there as elsewhere.
+installation SHALL be applied there as elsewhere. In a job of GitHub Actions, a
+start of an installation that the policy gives to a computer is left to that
+computer before this is asked (`apply-runs`).
 
 #### Scenario: A job of the default branch's
 

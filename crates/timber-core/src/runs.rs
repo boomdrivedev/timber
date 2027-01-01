@@ -35,10 +35,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde::Serialize;
 use timber_seams::{
-    utc, Act, ActId, ActRefused, AppliedTo, ApplyAgain, ApplyAnswer, ApplyBegin, ApplyEnd,
-    ApplyLapse, ApplyRecord, ApplyStart, ChannelId, ChannelName, ComponentName, Digest, Ended,
-    EndsWith, InstallationName, InstallationReport, Revision, Seam, SeamError, SeamResult, Seams,
-    Source, Stood, StoreEvent, StoreSync, Version, Why, BOUND,
+    utc, Act, ActId, ActRefused, AppliedBy, AppliedTo, ApplyAgain, ApplyAnswer, ApplyBegin,
+    ApplyEnd, ApplyLapse, ApplyRecord, ApplyStart, ChannelId, ChannelName, ComponentName, Digest,
+    Ended, EndsWith, InstallationName, InstallationReport, Revision, Seam, SeamError, SeamResult,
+    Seams, Source, Stood, StoreEvent, StoreSync, Version, Why, BOUND,
 };
 use timber_starts::event::ApplyStarted;
 use timber_starts::{Answer, Event, Judgement, Newest, State, Subject, Why as NoStart};
@@ -64,8 +64,8 @@ pub trait Host {
     /// what the run `reached`: false once the run's hour is over, since no end of
     /// it counts then.
     fn tries_again(&self, tried: u32, reached: &Reached, not: &SeamError) -> bool;
-    /// Whether this computer's copy of the store goes with it, as a CI job's
-    /// does: what the cloud did not take is then lost.
+    /// Whether this is a CI job, whose copy of the store goes with it: what the
+    /// cloud did not take is then lost.
     fn loses_its_copy(&self) -> bool;
     /// Waits, on a computer that loses its copy, before the next look at whether
     /// the cloud took the run's end, `waited` times before this one, and says to
@@ -818,6 +818,9 @@ impl<'a> Apply<'a> {
             return Err(self.of_another(start, &of));
         }
         self.has(&started, start);
+        if let Some(why) = self.left_to_a_computer(&facts, &started, yes) {
+            return Ok(Went::nothing(why));
+        }
         let channel = ChannelName::new(&started.channel);
         let governed = Governed::of_an_apply(self.seams, &self.ask.branch);
         let of_branch =
@@ -854,6 +857,45 @@ impl<'a> Apply<'a> {
             Ok(own) => self.begun(&asked, &own, asking),
             Err(none) => Ok(idle(&facts, *none)),
         }
+    }
+
+    /// Why a CI job leaves the start `started` as it is: the newest policy has a
+    /// computer apply its installation (an-apply-runs-wherever-the-operator-binds-it).
+    /// Such an apply would be refused in the job, which keeps no address of the
+    /// installation's keys, and the refusal would end the start that the computer is
+    /// to take (a-refused-apply-starts-again-only-on-a-new-fact). None where the
+    /// policy can't be read, which the run meets again, and for a start that waits
+    /// for no run.
+    fn left_to_a_computer(
+        &self,
+        facts: &Facts,
+        started: &ApplyStarted,
+        yes: Yes,
+    ) -> Option<String> {
+        if !self.host.loses_its_copy() || !facts.waits_for_its_run(&started.id) {
+            return None;
+        }
+        let (seams, branch) = (self.seams, &self.ask.branch);
+        let landed = yes.newest(seams, self.history, branch).ok()?.landed;
+        let governed = Governed::of_an_apply(seams, branch).ok()?;
+        let declared = governed.installations(seams.policy.as_ref(), &landed);
+        let of = of_the_start(started);
+        let declared = declared
+            .ok()?
+            .into_iter()
+            .find(|it| it.name == of.installation && it.channel.component_name() == of.component)?;
+        let runs = match declared.applied_by? {
+            AppliedBy::Ci(_) => return None,
+            AppliedBy::Kind(kind) => format!("the kind {kind}"),
+            AppliedBy::Schedule(scheduler) => format!("the scheduler {scheduler}"),
+            AppliedBy::Preview(program) => program,
+        };
+        let command = command(self.ask, &of, &format!("--start {}", started.id));
+        Some(format!(
+            "by the policy {runs} deploys {of} on a computer, so this CI job leaves the start {} \
+             to it and changes nothing. There `{command}` runs it now",
+            started.id
+        ))
     }
 
     /// The apply that begins no run under the start `started`, which something

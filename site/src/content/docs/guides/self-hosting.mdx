@@ -1883,7 +1883,9 @@ time, or a person asked once more.
   everyone on the drive can read how a deploy went, also one that failed.
 - In a CI job, the cloud writes the start and hands the job its id, and the job
   runs `timber apply <installation> --start <id>`. A job with no start applies
-  nothing, exits 4 and says what to update.
+  nothing, exits 4 and says what to update. A job that someone hands the start of an
+  installation that the policy gives to a computer leaves it to that computer, exits
+  0 and says so.
 
 While a start of the cloud waits for its run, `timber apply <installation>` starts
 none beside it. It says until when that start waits, and names the command that runs
@@ -1894,7 +1896,7 @@ says why, and its exit says whether the channel's version is there:
 
 | Exit | What it says |
 |---|---|
-| 0 | the version is there, another run is at work on it, or the channel names none; the line begins with `nothing:` |
+| 0 | the version is there, another run is at work on it, a CI job left it to the computer that the policy names, or the channel names none; the line begins with `nothing:` |
 | 1 | the last deploy was refused, or the target runs something else: mend it and do what the answer names |
 | 3 | the last deploy could not read something and its next try waits, or the target can't be read |
 | 4 | the policy in timber's store doesn't declare the installation or has it follow another channel, or a CI job was given no start |
