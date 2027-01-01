@@ -73,6 +73,22 @@ fn unread(installation: &Installation, name: &str, said: String) -> SeamError {
     )
 }
 
+/// Absent, for `not`: a job that lacks what masks the key `name` of `installation`.
+/// A start tries an unreadable end again with no end, and no wait makes an older
+/// action newer, so this one ends it until somebody asks
+/// (a-refused-apply-starts-again-only-on-a-new-fact).
+fn unmasked(installation: &Installation, name: &CredentialName, not: &str) -> SeamError {
+    SeamError::absent(
+        &SecretSpec::source(),
+        format!(
+            "way to hide the credential {name} of {} in the job's log: {not}. Then ask for the \
+             deploy once more, with `timber apply {} --again` at a computer",
+            Named(installation),
+            installation.name
+        ),
+    )
+}
+
 impl SecretSpec {
     /// The reader over the sign-ins that `sign_ins` finds, running timber's
     /// own binary at `program`.
@@ -117,7 +133,7 @@ impl Credentials for SecretSpec {
         };
         if self.sign_ins.in_a_job() {
             let ready = self.masks.ready();
-            ready.map_err(|not| unread(first.as_str(), not))?;
+            ready.map_err(|not| unmasked(installation, first, &not))?;
         }
         let sign_ins = self
             .sign_ins
@@ -487,9 +503,14 @@ mod tests {
             &place(VAULT, &["service_account_token"]),
             &names(&["CLOUDFLARE_SITES"]),
         );
-        let (what, said) = unreadable(given);
-        assert!(what.contains("CLOUDFLARE_SITES"), "{what}");
-        assert!(said.contains(mask::MASKS), "{said}");
+        // No wait makes an older action newer, so it is absent, which no timer tries
+        // again.
+        let Err(SeamError::Absent(none)) = given else {
+            panic!("answered {given:?}")
+        };
+        for part in ["CLOUDFLARE_SITES", mask::MASKS] {
+            assert!(none.what.contains(part), "no {part} in {}", none.what);
+        }
         assert!(reader.calls().is_empty(), "the place was read");
     }
 

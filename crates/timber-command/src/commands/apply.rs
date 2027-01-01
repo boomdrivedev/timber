@@ -3818,6 +3818,21 @@ mod tests {
         seen: &Seen,
         ends: fn(&Call) -> Option<Ran>,
     ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
+        site_masked(runs, token, Some(seen), ends)
+    }
+
+    thread_local! {
+        /// How each run of the newest [`site_masked`] ended.
+        static ENDED: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// [`site_seen`], in a job whose action masks nothing where there is no `seen`.
+    fn site_masked(
+        runs: Runs,
+        token: Option<&'static str>,
+        seen: Option<&Seen>,
+        ends: fn(&Call) -> Option<Ran>,
+    ) -> (i32, Value, Vec<Option<String>>, Vec<Value>) {
         use crate::credentials::mask;
         use crate::credentials::secretspec::SecretSpec;
         use crate::credentials::sign_in::SignIns;
@@ -3835,7 +3850,8 @@ mod tests {
         let store = "vault://b.acme.dev/{installation}";
         let secrets = timber_seams::Secrets::new(store, vec!["access_token".into()]);
         s.fakes.policy.names_secrets(secrets.unwrap());
-        let (ran, asked) = (seen.clone(), seen.clone());
+        let ran = seen.cloned().unwrap_or_default();
+        let asked = seen.cloned();
         let (bun, _) = worker_that(&s, move |call| {
             ran.lock().unwrap().push(RAN.into());
             ends(call)
@@ -3879,9 +3895,12 @@ mod tests {
                 )
             }
         };
-        let masks = mask::answering("masked\n", move |line| {
-            asked.lock().unwrap().push(line.to_string());
-        });
+        let masks = match asked {
+            Some(asked) => mask::answering("masked\n", move |line| {
+                asked.lock().unwrap().push(line.to_string());
+            }),
+            None => mask::Masks::bound(),
+        };
         let keys = SecretSpec::new(READER, sign_ins).masking(masks);
         binding.seams.credentials = Box::new(keys);
         binding.seams.kept = Box::new(kept);
@@ -3891,6 +3910,20 @@ mod tests {
             Runs::Job => in_a_job(|| s.run_over(&binding, &args)),
             Runs::Kind => s.run_over(&binding, &args),
         };
+        let ended = s.fakes.drive_store.applies_recorded().into_iter();
+        ENDED.set(
+            ended
+                .filter_map(|record| match record {
+                    ApplyRecord::End { end, .. } => Some(match end.answer {
+                        timber_seams::ApplyAnswer::Converged { .. } => "converged",
+                        timber_seams::ApplyAnswer::Refused { .. } => "refused",
+                        timber_seams::ApplyAnswer::Unreadable { .. } => "unreadable",
+                        timber_seams::ApplyAnswer::Absent { .. } => "absent",
+                    }),
+                    _ => None,
+                })
+                .collect(),
+        );
         if let Some(token) = token {
             let records = s.fakes.drive_store.applies_recorded();
             let claims = s.fakes.store.claims_of(&s.second).unwrap();
@@ -3910,6 +3943,22 @@ mod tests {
         let reports = reports.filter(|claim| claim.kind == ClaimKind::Report);
         let credentials = reports.map(|claim| claim.body["credentials"].clone());
         (code, answer, handed.collect(), credentials.collect())
+    }
+
+    // Requirement: A job whose action can mask no key reads none
+
+    /// The start is over: no timer tries an absent end again, and no wait makes an
+    /// older action newer.
+    #[test]
+    fn a_start_in_a_job_with_no_one_to_mask_ends_absent() {
+        let (code, answer, handed, _) = site_masked(Runs::Job, Some(TOKEN), None, |_| None);
+        assert_eq!(code, render::ABSENT, "{answer}");
+        assert!(handed.is_empty(), "the target's tool ran");
+        let said = answer.to_string();
+        for part in [crate::credentials::mask::MASKS, "timber apply live --again"] {
+            assert!(said.contains(part), "no {part} in {said}");
+        }
+        assert_eq!(ENDED.take(), ["absent"]);
     }
 
     // Requirement: No answer and no record repeats a key that timber read

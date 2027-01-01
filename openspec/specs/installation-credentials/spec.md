@@ -338,14 +338,16 @@ variable out of its own variables and close the socket for every program it star
 ### Requirement: A job whose action can mask no key reads none
 
 Where a job has no `TIMBER_MASKS_FD`, or one that names no open socket, an apply of an
-installation with a key SHALL be unreadable before the place is asked, and SHALL say
-how to update the action. A key that a log showed can't be taken back. An apply with
-no key of a place SHALL go on.
+installation with a key SHALL be absent before the place is asked, and SHALL say
+how to update the action and how to ask for the deploy once more. No timer tries its
+start again, since no wait makes an older action newer
+(`a-refused-apply-starts-again-only-on-a-new-fact`). A key that a log showed can't be
+taken back. An apply with no key of a place SHALL go on.
 
 #### Scenario: An older action
 
 - **WHEN** a job's action sets no `TIMBER_MASKS_FD`, and the policy names a key for `live`
-- **THEN** the apply names `TIMBER_MASKS_FD` and `timber init actions --force`, exits 3, and neither the place nor the target's tool is asked anything
+- **THEN** the apply names `TIMBER_MASKS_FD` and `timber init actions --force`, exits 4, its start ends `absent`, and neither the place nor the target's tool is asked anything
 
 ### Requirement: A GitHub release's credential in a job is the job's own token
 
