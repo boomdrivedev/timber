@@ -472,16 +472,12 @@ SHALL be taken as recorded only where the store is read from its source.
 
 ### Requirement: A job hands over its run's end for as long as the run's hour lasts
 
-In a CI job, where the store holds a run's end and the cloud has not taken it after
-those 30 seconds, the apply SHALL look again until the cloud took the end or the
-run's hour is over, with pauses that grow from one second to 32
+In a CI job, where the cloud has not taken a run's end after those 30 seconds, the
+apply SHALL look again until the cloud took it or the run's hour is over, with
+pauses that grow from one second to 32
 (`a-ci-jobs-command-answers-after-its-writes-reach-the-cloud`). It SHALL do so as
-the last act of the run, once the report is beside the index and each tool is told.
-While it waits, or writes again an end that the store can't take, it SHALL say once
-a minute on standard error what was deployed and, in the sync's or the store's
-words, what it waits for. Where the cloud refused the sync's token, it SHALL wait no
-longer, since the sync then asks for none for an hour
-(`a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour`).
+the run's last act, once the report is beside the index. It SHALL say once a minute
+on standard error what was deployed and what it waits for.
 
 #### Scenario: Ten minutes with no net
 
@@ -498,6 +494,17 @@ longer, since the sync then asks for none for an hour
 - **WHEN** the same cloud is away at the end of a run that is in no job
 - **THEN** the apply waits no longer than 30 seconds, and says that the end waits on this computer
 
+### Requirement: A job stops waiting once its token is refused
+
+Where the cloud refused the token of a job's sync, the apply SHALL wait for the
+cloud no longer, since the sync then asks for no token for an hour
+(`a-stores-sync-keeps-the-clouds-refusal-of-its-token-for-an-hour`).
+
+#### Scenario: A lapsed token that is refused
+
+- **WHEN** the token of a job's sync lapses while the job hands over the end, and the cloud refuses the next one
+- **THEN** the job exits 5 at its next look, with the cloud's words
+
 ### Requirement: A job whose run has no recorded end fails
 
 Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
@@ -511,11 +518,6 @@ say so on standard error, and leave the answer's form as it is.
 
 - **WHEN** a job's target converged, and the cloud answers nothing until one hour after the run's begin
 - **THEN** the job ends then, names the version and the sync's words, and exits 5, and the version and its report stay where they are
-
-#### Scenario: A lapsed token that is refused
-
-- **WHEN** the token of a job's sync lapses while the job hands over the end, and the cloud refuses the next one
-- **THEN** the job exits 5 at its next look, with the cloud's words
 
 ### Requirement: A host's run ends itself one hour after its begin
 
