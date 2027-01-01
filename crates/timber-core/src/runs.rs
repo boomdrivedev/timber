@@ -155,6 +155,9 @@ pub struct Went {
     pub reached: Reached,
     /// How long the run tried to have its end recorded, where it is not.
     pub tried: Duration,
+    /// The command that asks for the start's deploy once more, where the apply had a
+    /// start, and empty otherwise.
+    pub again: String,
     /// Each event that the rule passed over since its schema lets it, once.
     pub warnings: Vec<String>,
 }
@@ -169,6 +172,7 @@ impl Went {
             waiting: None,
             reached: Reached::Nothing,
             tried: Duration::ZERO,
+            again: String::new(),
             warnings: Vec::new(),
         }
     }
@@ -631,9 +635,13 @@ impl<'a> Apply<'a> {
 
     /// `went` with the start that this apply had and what it was warned of.
     fn over(&self, went: Went) -> Went {
+        let had = self.had.take();
         Went {
             warnings: self.warned.take().into_iter().collect(),
-            under: self.had.take().map(|had| RanUnder {
+            again: had
+                .as_ref()
+                .map_or_else(String::new, |had| again(self.ask, &had.of)),
+            under: had.map(|had| RanUnder {
                 version: version_name(self.seams, &had.of.component, &had.index),
                 start: had.start,
                 run: had.run,

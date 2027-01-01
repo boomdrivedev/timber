@@ -558,13 +558,21 @@ cloud's reason.
 Where a CI job's run ends and its end is not recorded, `timber apply` SHALL exit 5,
 whatever its answer is. It SHALL say what was deployed; that timber's page does not
 know how the deploy ended; how long timber tried; and why, in the sync's or the
-store's words. With `--json` it SHALL say so on standard error, and leave the
-answer's form as it is.
+store's words. It SHALL then say what to do next: to look at what the installation
+shows, and, once the run's hour is over, the command with `--again` that asks for
+the deploy once more at a computer. All of it SHALL be one line, the last on
+standard error, which timber's action shows as why the job failed. The answer's
+form SHALL stay as it is.
 
 #### Scenario: No net for the whole hour
 
 - **WHEN** a job's target converged, and the cloud answers nothing for the whole hour
-- **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes and the sync's words, and exits 5, and the version and its report stay where they are
+- **THEN** the job ends 50 minutes after the begin, names the version, the 50 minutes, the sync's words and `timber apply live --again`, and exits 5, and the version and its report stay where they are
+
+#### Scenario: A signed record that could not be read
+
+- **WHEN** the same job's landing holds a signed record that can't be read
+- **THEN** the line that names the record stands before the one that says what was deployed, which is the last
 
 ### Requirement: A job says of its deploy what its target answered
 

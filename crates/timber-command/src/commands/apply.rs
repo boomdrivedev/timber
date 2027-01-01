@@ -287,12 +287,16 @@ fn hands_over(reached: &Reached, said: &str) -> String {
 
 /// What a job fails with where its run's end is not recorded: a job's copy of the
 /// store goes with the job.
-fn not_handed_over(reached: &Reached, tried: Duration, said: &str) -> String {
+/// The command `again` asks for the deploy once more.
+fn not_handed_over(reached: &Reached, tried: Duration, said: &str, again: &str) -> String {
     format!(
         "{} timber's page does not know how the deploy ended: the end of the run is not recorded, \
-         and this job's copy of it goes with the job. timber tried for {} to hand it over: {said}",
+         and this job's copy of it goes with the job. timber tried for {} to hand it over: {}. \
+         Look at what the installation shows. Then, once an hour passed since the run's begin, \
+         run `{again}` at a computer: it asks for the deploy once more and records how it ends",
         deployed(reached),
-        lasted(tried)
+        lasted(tried),
+        said.trim_end_matches('.')
     )
 }
 
@@ -301,7 +305,12 @@ fn not_handed_over(reached: &Reached, tried: Duration, said: &str) -> String {
 fn lost(went: &Went) -> Option<String> {
     let not = went.unrecorded.as_ref().map(ToString::to_string);
     let said = not.or_else(|| went.waiting.clone()).filter(|_| in_job())?;
-    Some(not_handed_over(&went.reached, went.tried, &said))
+    Some(not_handed_over(
+        &went.reached,
+        went.tried,
+        &said,
+        &went.again,
+    ))
 }
 
 /// The computer that a run is made on, whose checkout is `at`.
@@ -477,7 +486,6 @@ fn run_before(
     ]
     .concat();
     let _ = if args.json {
-        says_lost(&went);
         json(out, &went, args.start.as_ref(), drive, &warnings)
     } else {
         text(out, &went)
@@ -485,6 +493,7 @@ fn run_before(
             .and_then(|()| start_line(out, went.under.as_ref(), args.start.as_ref()))
             .and_then(|()| render::drive_line(out, drive))
     };
+    says_lost(&went, binding);
     code(&went)
 }
 
@@ -599,7 +608,6 @@ fn each(
             }
         }
         if args.json {
-            says_lost(&went);
             let mut value = value_of(&went, None);
             value["branch"] = branch.as_str().into();
             value["channel"] = channel.name.as_str().into();
@@ -636,10 +644,15 @@ fn each(
     render::worst(codes)
 }
 
-/// Says beside an answer in JSON, whose form has no place for it, that the job's
-/// run has no recorded end.
-fn says_lost(went: &Went) {
+/// Says on standard error that the job's run has no recorded end. It is the last
+/// line there, which timber's action shows as why the job failed, so each record
+/// that the landing passed over is told before it, and [`crate::main`] tells none
+/// after it.
+fn says_lost(went: &Went, binding: &SeamResult<Binding>) {
     if let Some(words) = lost(went) {
+        for line in crate::passed_over(binding) {
+            (ticks().say)(&line);
+        }
         (ticks().say)(&words);
     }
 }
@@ -668,6 +681,7 @@ fn stopped(answer: SeamResult<Option<Answered>>) -> Went {
         waiting: None,
         reached: Reached::Nothing,
         tried: Duration::ZERO,
+        again: String::new(),
         warnings: Vec::new(),
     }
 }
@@ -865,7 +879,7 @@ fn value_of(went: &Went, given: Option<&ActId>) -> Value {
 
 /// The answer as a person reads it: on a line that begins with `nothing:` why
 /// nothing was started, the apply's own answer, and why the run's end is not
-/// recorded, where it is not.
+/// recorded, where it is not. A job says that last on standard error ([`says_lost`]).
 fn text(out: &mut dyn Write, went: &Went) -> io::Result<()> {
     if let Some(why) = &went.nothing {
         writeln!(out, "nothing: {}", printable(why))?;
@@ -879,8 +893,8 @@ fn text(out: &mut dyn Write, went: &Went) -> io::Result<()> {
         }
         Err(not) => render::not(out, "", not)?,
     }
-    if let Some(words) = lost(went) {
-        return writeln!(out, "{}", printable(&words));
+    if lost(went).is_some() {
+        return Ok(());
     }
     if let Some(said) = &went.waiting {
         let waits = "the end of the run waits on this computer for the cloud";
@@ -3118,6 +3132,8 @@ mod tests {
     /// A deploy of `cache` whose cloud goes away as the target is handed the
     /// version.
     struct Away {
+        /// The last line of standard error.
+        last: String,
         scratch: Scratch,
         code: i32,
         printed: String,
@@ -3188,11 +3204,15 @@ mod tests {
             false => s.run(&args),
         };
         READ.take();
+        let said = SAID.take();
         Away {
             code,
             printed,
             took: NOW.get(),
-            said: SAID.take(),
+            last: said
+                .last()
+                .map_or_else(String::new, |(_, words)| words.clone()),
+            said,
             scratch: s,
         }
     }
@@ -3236,17 +3256,20 @@ mod tests {
             let went = away(true, more, (Duration::ZERO, NET_GONE), vec![]);
             assert_eq!(went.code, render::NO_END, "{}", went.printed);
             assert_eq!(went.took, 50 * MINUTE);
-            let last = &went.said.last().unwrap().1;
-            let words = match more {
-                [] => &went.printed,
-                _ => last,
-            };
+            let words = &went.last;
+            assert!(
+                !went.printed.contains("goes with the job"),
+                "{}",
+                went.printed
+            );
             for part in [
                 "on cache of swancloud-srv was deployed, and the installation may show it already",
                 "timber's page does not know",
                 "goes with the job",
                 "tried for 50 minutes",
                 NO_NET,
+                "Look at what the installation shows",
+                "`timber apply cache --again` at a computer",
             ] {
                 assert!(words.contains(part), "no {part} in {words}");
             }
@@ -3272,7 +3295,7 @@ mod tests {
             let tried = went.took - 55 * MINUTE;
             assert!(tried >= TRIES_FOR && tried < MINUTE, "{said}: {tried:?}");
             for part in ["tried for 30 seconds", said] {
-                assert!(went.printed.contains(part), "{}", went.printed);
+                assert!(went.last.contains(part), "{}", went.last);
             }
         }
         let back: Fails = |store| store.cloud_back();
@@ -3298,8 +3321,9 @@ mod tests {
         );
         assert_eq!(went.code, render::NO_END, "{}", went.printed);
         assert!(went.took < 6 * MINUTE, "{:?}", went.took);
-        for part in ["was deployed", "No drive holds this repository."] {
-            assert!(went.printed.contains(part), "{}", went.printed);
+        // The cloud's words end a sentence, which goes on with one full stop.
+        for part in ["was deployed", "No drive holds this repository. Look at"] {
+            assert!(went.last.contains(part), "{}", went.last);
         }
     }
 
@@ -3333,7 +3357,7 @@ mod tests {
             "refused the push of v1.ApplyFinished",
             "its schema is not known here",
         ] {
-            assert!(went.printed.contains(part), "no {part} in {}", went.printed);
+            assert!(went.last.contains(part), "no {part} in {}", went.last);
         }
     }
 
@@ -3397,11 +3421,40 @@ mod tests {
             let given = ["apply", "cache", "--start", START];
             let (code, printed) = in_a_job(|| s.run(&given));
             assert_eq!(code, render::NO_END, "{printed}");
-            for words in [&printed, &SAID.take().last().unwrap().1] {
-                assert!(words.contains(known), "no {known} in {words}");
-                assert!(words.contains("may show it already"), "{words}");
+            let said = SAID.take();
+            let words = &said.last().unwrap().1;
+            assert!(words.contains(known), "no {known} in {words}");
+            assert!(words.contains("may show it already"), "{words}");
+            for words in [&printed, words] {
                 assert!(!words.contains("did not converge"), "{words}");
             }
+        }
+    }
+
+    /// timber's action shows the last line of standard error as why the job failed, so
+    /// what else timber has to tell there comes before it.
+    #[test]
+    fn a_job_that_lost_its_end_says_so_after_all_else() {
+        let source = Source::new(Seam::Landing, "sluice");
+        let record = SeamError::unreadable(&source, "box:a.json", Some("no envelope".into()));
+        for more in [&[][..], &["--json"]] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            s.starts("cache");
+            s.fakes.landing.passes_over(record.clone());
+            DISK_FULL(&s.fakes.drive_store);
+            NOW.set(Duration::ZERO);
+            SAID.take();
+            AT.take();
+            let given = [&["apply", "cache", "--start", START][..], more].concat();
+            let (code, printed) = in_a_job(|| s.run(&given));
+            assert_eq!(code, render::NO_END, "{printed}");
+            let said = SAID.take();
+            let [.., (_, before), (_, last)] = said.as_slice() else {
+                panic!("said {said:?}")
+            };
+            assert!(before.contains("box:a.json"), "{before}");
+            assert!(last.contains("timber's page does not know"), "{last}");
         }
     }
 
@@ -3410,10 +3463,15 @@ mod tests {
     #[test]
     fn a_job_says_how_far_its_run_came() {
         let handed = Reached::Handed("0.4.0 on live of site".into());
-        let words = not_handed_over(&handed, MINUTE, NO_NET);
+        let words = not_handed_over(&handed, MINUTE, NO_NET, "timber apply live --again");
         assert!(words.contains("0.4.0 on live of site began"), "{words}");
         assert!(words.contains("may show it already"), "{words}");
-        let words = not_handed_over(&Reached::Nothing, MINUTE, NO_NET);
+        let words = not_handed_over(
+            &Reached::Nothing,
+            MINUTE,
+            NO_NET,
+            "timber apply live --again",
+        );
         assert!(words.starts_with("Nothing was deployed."), "{words}");
     }
 
