@@ -424,8 +424,7 @@ would say.
 ### Requirement: An end is written until it is recorded
 
 Where the store can't take a run's end, the apply SHALL say why it waits and write
-the end again until it is recorded or the run's hour is over, and in a CI job until
-50 minutes after the begin or for 30 seconds where those are over
+the end again until it is recorded or the run's hour is over
 (`an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated`). Before each
 write it SHALL read whether the store holds an end of the run. At the first wait,
 outside a CI job, it SHALL say which version is live, where the run converged, and that Ctrl-C leaves
@@ -487,7 +486,7 @@ on standard error what was deployed and what it waits for.
 
 #### Scenario: A deploy of 55 minutes
 
-- **WHEN** a job's deploy ends 55 minutes after its begin, and the cloud is away or the store can't take the end
+- **WHEN** a job's deploy ends 55 minutes after its begin, and the cloud is away
 - **THEN** the job still tries for 30 seconds, and exits 5 where the end is not recorded then
 
 #### Scenario: An end taken at the third try
@@ -499,6 +498,17 @@ on standard error what was deployed and what it waits for.
 
 - **WHEN** the same cloud is away at the end of a run that is in no job
 - **THEN** the apply waits no longer than 30 seconds, and says that the end waits on this computer
+
+### Requirement: A job whose store can't take the end stops as early
+
+In a CI job, the apply SHALL write again an end that the store can't take until 50
+minutes after the run's begin, and for 30 seconds where the deploy ended later. It
+SHALL say once a minute the same as while it waits for the cloud.
+
+#### Scenario: A full disk after 55 minutes
+
+- **WHEN** a job's deploy ends 55 minutes after its begin, and its store can't take the end
+- **THEN** the job tries for 30 seconds and exits 5 with the store's words
 
 ### Requirement: A job stops waiting once its token is refused
 
