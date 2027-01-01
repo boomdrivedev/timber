@@ -363,7 +363,7 @@ const BOTH: [Runs; 2] = [Runs::Job, Runs::Computer];
 // Requirement: An attached host's reader signs in to the hosted registry
 // Requirement: A later claim is attached only in its version's store
 // Requirement: An earlier move's refused claim holds back no other store
-// Requirement: A recorded report whose copy the store refuses is a success
+// Requirement: A recorded report whose copy the store does not take is a success
 
 #[test]
 fn an_older_version_deploys_after_a_change_of_the_registry() {

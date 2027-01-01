@@ -939,8 +939,8 @@ fn part<T>(
 /// live there yet, and what the target's report says it runs
 /// after, each its digest or its unread answer, and beneath it the report's
 /// note, where it holds one; and the report claim's
-/// digest, or the answer given in its place, and beneath it the refusal of the
-/// version's store to take its copy, where it took none, and, where the
+/// digest, or the answer given in its place, and beneath it why the
+/// version's store took no copy of it, where it took none, and, where the
 /// report counts for nothing, the signer the policy lets claim no report of
 /// the installation, or the policy's answer where it cannot say
 /// (a-report-signer-that-names-installations-counts-only-for-them).
@@ -982,10 +982,11 @@ fn applied_text(out: &mut dyn Write, applied: &Applied) -> io::Result<()> {
     }
     part(out, "report", &applied.report, ToString::to_string)?;
     if let Some(not) = &applied.unattached {
-        writeln!(
-            out,
-            "    its copy beside the version was refused, and the drive's store holds it:"
-        )?;
+        let why = match not {
+            SeamError::Refused(_) => "was refused, and the drive's store holds it:",
+            _ => "is not made, and the drive's store holds it; the next apply makes the copy:",
+        };
+        writeln!(out, "    its copy beside the version {why}")?;
         render::not(out, "      ", not)?;
     }
     match &applied.uncounted {
@@ -3136,20 +3137,36 @@ mod tests {
         assert!(!not_recorded_yet(&Reached::Nothing, &not).contains("is live"));
     }
 
-    // Requirement: A recorded report whose copy the store refuses is a success
+    // Requirement: A recorded report whose copy the store does not take is a success
 
     /// The registry's words for an upload that it takes from no such job.
     const NO_UPLOAD: &str = "403: only a job of a push may upload here";
 
-    /// The version's registry refuses each upload: the drive's store holds the
+    /// The registry's words while it does not answer.
+    const SILENT: &str = "503: the registry did not answer";
+
+    /// The version's registry refuses each upload, or is silent: the drive's store holds the
     /// report and the run's end, so the deploy is a success, in a job and on a
     /// computer, and each later apply of it too.
     #[test]
     fn a_deploy_whose_registry_takes_no_report_is_a_success_once_the_report_is_recorded() {
-        for job in [true, false] {
+        let refused = (
+            Fault::Refused(NO_UPLOAD.into()),
+            NO_UPLOAD,
+            "refused",
+            "    its copy beside the version was refused, and the drive's store holds it:",
+        );
+        let silent = (
+            Fault::Unreadable(SILENT.into()),
+            SILENT,
+            "unreadable",
+            "    its copy beside the version is not made, and the drive's store holds it; the next \
+             apply makes the copy:",
+        );
+        let each = [true, false].map(|job| [(job, refused.clone()), (job, silent.clone())]);
+        for (job, (fault, words, kind, line)) in each.into_iter().flatten() {
             let s = Scratch::new();
             s.declares("cache", "beta", "fake", json!({}));
-            let fault = Fault::Refused(NO_UPLOAD.into());
             let store = &s.fakes.store;
             store.fault(timber_fakes::StoreOp::Attach, fault, Times::UntilHealed);
             let (code, printed) = if job {
@@ -3167,10 +3184,8 @@ mod tests {
                 printed.contains(&format!("  report: {claim}\n")),
                 "{printed}"
             );
-            let line =
-                "    its copy beside the version was refused, and the drive's store holds it:";
             assert!(printed.lines().any(|l| l == line), "{printed}");
-            assert!(printed.contains(NO_UPLOAD), "{printed}");
+            assert!(printed.contains(words), "{printed}");
             assert_eq!(s.reports_on(&s.second), []);
 
             // It runs already, and is put there once more: each a success, and
@@ -3183,8 +3198,8 @@ mod tests {
                 let value = &printed["value"];
                 assert_eq!(value["report"]["answer"], "ok", "{printed}");
                 let not = &value["unattached"]["error"];
-                assert_eq!(not["kind"], "refused", "{printed}");
-                assert!(not.to_string().contains(NO_UPLOAD), "{printed}");
+                assert_eq!(not["kind"], kind, "{printed}");
+                assert!(not.to_string().contains(words), "{printed}");
             }
             for record in s.fakes.drive_store.applies_recorded() {
                 if let ApplyRecord::End { end, .. } = record {
@@ -3206,29 +3221,27 @@ mod tests {
         }
     }
 
-    /// A report that nothing recorded fails the command, and so does a copy that
-    /// could not be written for another cause than a refusal.
+    /// A report that nothing recorded fails the command, whether the registry
+    /// refuses its copy or is silent.
     #[test]
     fn a_deploy_whose_report_is_recorded_nowhere_fails() {
-        let refused = || Fault::Refused(NO_UPLOAD.into());
-        let s = Scratch::new();
-        s.declares("cache", "beta", "fake", json!({}));
-        let attach = timber_fakes::StoreOp::Attach;
-        s.fakes.store.fault(attach, refused(), Times::UntilHealed);
-        // A run's report is one record with its end.
-        let end = timber_fakes::Recording::End;
-        let store = &s.fakes.drive_store;
-        store.fault_recording(end, refused(), Times::UntilHealed);
-        let (code, printed) = s.run(&["apply", "cache"]);
-        assert_eq!(code, render::REFUSED, "{printed}");
-        assert_eq!(s.fakes.drive_store.reports_recorded().len(), 0);
-
-        let s = Scratch::new();
-        s.declares("cache", "beta", "fake", json!({}));
-        let unread = Fault::Unreadable("503".into());
-        s.fakes.store.fault(attach, unread, Times::Once);
-        let (code, printed) = s.run(&["apply", "cache"]);
-        assert_eq!(code, render::UNREADABLE, "{printed}");
+        for copy in [
+            Fault::Refused(NO_UPLOAD.into()),
+            Fault::Unreadable(SILENT.into()),
+        ] {
+            let s = Scratch::new();
+            s.declares("cache", "beta", "fake", json!({}));
+            let attach = timber_fakes::StoreOp::Attach;
+            s.fakes.store.fault(attach, copy, Times::UntilHealed);
+            // A run's report is one record with its end.
+            let end = timber_fakes::Recording::End;
+            let refused = Fault::Refused("read-only".into());
+            let store = &s.fakes.drive_store;
+            store.fault_recording(end, refused, Times::UntilHealed);
+            let (code, printed) = s.run(&["apply", "cache"]);
+            assert_eq!(code, render::REFUSED, "{printed}");
+            assert_eq!(s.fakes.drive_store.reports_recorded().len(), 0);
+        }
     }
 
     /// The registry refuses the copy and the cloud never takes the run's end: the

@@ -426,10 +426,12 @@ impl Target for ReadsItself {
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
-/// asks the fake target everything else.
+/// asks the fake target everything else. The store in `silences`, where there is
+/// one, answers no claims from that report on.
 struct ReportsOther {
     inner: FakeTarget,
     reports: Digest,
+    silences: Option<timber_fakes::FakeStore>,
 }
 
 impl Target for ReportsOther {
@@ -453,6 +455,10 @@ impl Target for ReportsOther {
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
         let mut running = self.inner.report(installation, given)?;
         running.digest = self.reports.clone();
+        if let Some(store) = &self.silences {
+            let silent = Fault::Unreadable(WORDS.into());
+            store.fault(StoreOp::ClaimsOf, silent, Times::UntilHealed);
+        }
         Ok(running)
     }
 
@@ -1165,6 +1171,7 @@ fn a_report_that_names_another_digest_signs_nothing_and_is_unread_naming_both() 
         Box::new(ReportsOther {
             inner: target.clone(),
             reports: first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&world, &seams, &ask()).unwrap();
@@ -1287,6 +1294,48 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         kept[0].envelope, report,
         "the attach is not the drive store's report"
     );
+}
+
+/// The registry that is silent as the version's claims are asked whether the copy is
+/// among them: the installation runs the version and its report is recorded.
+#[test]
+fn a_store_that_does_not_say_whether_it_holds_the_copy_leaves_the_report_the_answer() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let store = &world.fakes.store;
+    store.fault(
+        StoreOp::Attach,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    let first = applied(&world).unwrap();
+    assert!(first.applied && first.report.is_ok(), "{first:?}");
+    assert!(matches!(first.unattached, Some(SeamError::Unreadable(_))));
+
+    let mut seams = world.fakes.seams();
+    let silencing = ReportsOther {
+        inner: target.clone(),
+        reports: second.clone(),
+        silences: Some(store.clone()),
+    };
+    seams.targets.insert(fake(), Box::new(silencing));
+    let silent = applied_over(&world, &seams, &ask()).unwrap();
+    assert!(!silent.applied, "{silent:?}");
+    assert_eq!(silent.report, first.report);
+    assert!(
+        matches!(silent.unattached, Some(SeamError::Unreadable(_))),
+        "{silent:?}"
+    );
+
+    store.heal(StoreOp::ClaimsOf);
+    let again = applied(&world).unwrap();
+    assert_eq!((&again.report, again.unattached), (&first.report, None));
+    assert_eq!(reports_on(&world, &second).len(), 1);
+    assert_eq!(signed(&world).len(), 1, "a report was signed twice");
 }
 
 #[test]
@@ -3957,6 +4006,7 @@ fn tells_failed_where_the_deploy_signs_no_report() {
         Box::new(ReportsOther {
             inner: it.target.clone(),
             reports: it.first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&it.world, &seams, &ask()).unwrap();
@@ -4131,7 +4181,12 @@ fn tells_each_end_after_the_judging_by_its_row() {
             brought: |it, seams| {
                 let inner = it.target.clone();
                 let reports = it.first.clone();
-                let other = ReportsOther { inner, reports };
+                let silences = None;
+                let other = ReportsOther {
+                    inner,
+                    reports,
+                    silences,
+                };
                 seams.targets.insert(fake(), Box::new(other));
             },
             told: &["started", "failed"],

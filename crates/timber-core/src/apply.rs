@@ -158,7 +158,7 @@ pub struct ApplyAsk {
 /// report says it `running` after, each its digest or its own answer, an
 /// unread one with its reason; the `report` claim's digest, or the
 /// answer given in its place; where the drive store holds that report and the
-/// version's store refused its copy, `unattached`, the refusal
+/// version's store took no copy of it, `unattached`, why
 /// (timber-records-a-report-before-it-attaches-it); where this apply signed
 /// that report and it does not count, `uncounted`, the host's signer, which the policy lets
 /// claim no report of the installation, or the policy's own answer where it
@@ -1405,8 +1405,8 @@ struct Observed<'a, 'j> {
 }
 
 /// The report claim an apply answers, which the drive store holds; whether
-/// this apply signed it, or found it held already; and the refusal of the
-/// version's store to take its copy, where it took none.
+/// this apply signed it, or found it held already; and why the version's store
+/// holds no copy of it, where it took none.
 struct Report {
     claim: Digest,
     signed: bool,
@@ -1414,15 +1414,11 @@ struct Report {
 }
 
 /// `report`, which the drive store holds, attached to `index` in `store`: none
-/// where it is there, and the store's refusal, which undoes nothing of the
-/// report (timber-records-a-report-before-it-attaches-it). Any other answer of
-/// the store is the error.
-fn copied(store: &dyn Store, index: &Digest, report: &Envelope) -> SeamResult<Option<SeamError>> {
-    match store.attach(index, report) {
-        Ok(_) => Ok(None),
-        Err(not @ SeamError::Refused(_)) => Ok(Some(not)),
-        Err(not) => Err(not),
-    }
+/// where it is there, and otherwise why it is not, such as a refusal or a store that
+/// is silent, which undoes nothing of the report: the next apply attaches it
+/// (timber-records-a-report-before-it-attaches-it).
+fn copied(store: &dyn Store, index: &Digest, report: &Envelope) -> Option<SeamError> {
+    store.attach(index, report).err()
 }
 
 /// `ask`'s identity, which signed this apply's report of `installation` of
@@ -1528,8 +1524,8 @@ fn replaced(
 /// and its answer where it cannot be read. What stops the signer or the
 /// store is the answer, in its own words
 /// (absent-refused-and-unreadable-are-three-answers), but that a store which
-/// refuses the copy of a report that the drive store holds leaves the report
-/// the answer, its refusal beside it ([`copied`]). `recorded` is set to
+/// takes no copy of a report that the drive store holds leaves the report
+/// the answer, and why beside it ([`copied`]). `recorded` is set to
 /// its digest once the drive store holds the report that this apply signed,
 /// which counts from then on, whatever its attach answers.
 fn reported(
@@ -1601,10 +1597,12 @@ fn reported(
             (None, _) => None,
         };
         let unattached = match newest {
-            Some(kept) if !store.claims_of(index)?.contains(&kept.envelope) => {
-                copied(store, index, &kept.envelope)?
-            }
-            _ => None,
+            Some(kept) => match store.claims_of(index) {
+                Ok(claims) if claims.contains(&kept.envelope) => None,
+                Ok(_) => copied(store, index, &kept.envelope),
+                Err(not) => Some(not),
+            },
+            None => None,
         };
         let claim = counted.or_else(|| newest.map(|kept| kept.envelope.digest()));
         if let Some(claim) = claim {
@@ -1682,7 +1680,7 @@ fn reported(
     }
     heads::after(seams);
     *recorded = Some(envelope.digest());
-    let unattached = copied(store, index, &envelope)?;
+    let unattached = copied(store, index, &envelope);
     Ok(Report {
         claim: envelope.digest(),
         signed: true,

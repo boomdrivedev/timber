@@ -78,9 +78,7 @@ The report claim SHALL be recorded through the drive store, then attached to
 the index digest it is about, through the store, and kept by no other
 store (91, rule core.27). A drive store that cannot record it SHALL leave it
 unattached, with apply's answer for the report carrying the drive store's
-words. Any other answer of the store than a refusal, where it could not take
-the attach, SHALL be apply's answer for the report, verbatim, with the
-convergence reported as made (59).
+words, and with the convergence reported as made (59).
 
 #### Scenario: Read back from the store
 
@@ -92,19 +90,25 @@ convergence reported as made (59).
 - **WHEN** apply converges `srv` and signs its report
 - **THEN** the drive store records the report before the store is asked to attach it
 
-### Requirement: A recorded report whose copy the store refuses is a success
+### Requirement: A recorded report whose copy the store does not take is a success
 
-Where the drive store holds the report, and the store refuses to take its
-copy beside the index, apply's answer for the report SHALL be the report's
-digest, and SHALL name the store's refusal beside it, verbatim, so the exit
-is 0 (`timber-records-a-report-before-it-attaches-it`). The same SHALL hold
-for an apply that attaches a held report again. Where no store recorded the
+Where the drive store holds the report, and the store refuses its copy beside
+the index or doesn't answer, apply's answer for the report SHALL be the
+report's digest, with the store's words beside it, verbatim, so the exit is 0.
+The next apply attaches the copy
+(`timber-records-a-report-before-it-attaches-it`). The same SHALL hold for an
+apply that attaches a held report again. Where the drive store did not record the
 report, the exit SHALL be that answer's.
 
 #### Scenario: A job that the cloud started
 
 - **WHEN** a job that may not upload to the version's registry deploys `0.4.0`, and the drive store records the report and the run's end
 - **THEN** the exit is 0, the text and the JSON name the report's digest and the registry's refusal of its copy, and the run's end is `converged`
+
+#### Scenario: A registry that is silent
+
+- **WHEN** the version's registry answers 503, or nothing in time, as the copy is attached, and the drive store holds the report
+- **THEN** the exit is 0, the text says that the next apply makes the copy, with the registry's words, the JSON names them as `unreadable` under `unattached`, and the next apply that the registry answers attaches the same report
 
 #### Scenario: A job whose run has no recorded end
 

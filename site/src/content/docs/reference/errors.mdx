@@ -97,8 +97,9 @@ component, each entry or the report of an apply: 3, then 1, then 4, then 0.
 An `error` on a detail inside an answer does not change it. On the first
 deploy of a site, for example, the answer can hold an `error` for what ran
 there before, and the command still exits 0. So too where the version's
-registry refuses the copy of a deploy's report that the drive's store holds:
-the answer names the report, with the refusal as `unattached` beside it.
+registry refuses the copy of a deploy's report that the drive's store holds, or
+doesn't answer: the answer names the report, with the registry's words as
+`unattached` beside it, and the next apply makes the copy.
 
 The exit code of these commands does not follow from that rule alone:
 
