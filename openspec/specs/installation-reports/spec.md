@@ -78,9 +78,7 @@ The report claim SHALL be recorded through the drive store, then attached to
 the index digest it is about, through the store, and kept by no other
 store (91, rule core.27). A drive store that cannot record it SHALL leave it
 unattached, with apply's answer for the report carrying the drive store's
-words. A store that refuses the attach SHALL make apply's answer for the
-report carry the store's refusal verbatim, with the convergence reported
-as made (59).
+words, and with the convergence reported as made (59).
 
 #### Scenario: Read back from the store
 
@@ -91,6 +89,41 @@ as made (59).
 
 - **WHEN** apply converges `srv` and signs its report
 - **THEN** the drive store records the report before the store is asked to attach it
+
+### Requirement: A recorded report whose copy the store does not take is a success
+
+Where the drive store holds the report, and the store refuses its copy beside
+the index or doesn't answer, apply's answer for the report SHALL be the
+report's digest, with the store's words beside it, verbatim, so the exit is 0.
+Only another apply of the same version attaches the copy, and timber starts
+none by itself (`timber-records-a-report-before-it-attaches-it`). That apply
+SHALL answer alike. Where the drive store did not record the report, the exit
+SHALL be that answer's.
+
+#### Scenario: A job that the cloud started
+
+- **WHEN** a job that may not upload to the version's registry deploys `0.4.0`, and the drive store records the report and the run's end
+- **THEN** the exit is 0, the text and the JSON name the report's digest and the registry's refusal of its copy, and the run's end is `converged`
+
+#### Scenario: A registry that is silent
+
+- **WHEN** the version's registry answers 503, or nothing in time, as the copy is attached, and the drive store holds the report
+- **THEN** the exit is 0, the text gives the registry's words and says that the copy is made only when the version is applied again, that timber does not start that by itself, and that `timber apply srv --component lib` at a computer does it while the channel names the version, the JSON names the registry's words as `unreadable` under `unattached`, and that command attaches the same report once the registry answers
+
+#### Scenario: A job whose run has no recorded end
+
+- **WHEN** the version's registry refuses the copy of the report in a job, and the cloud never takes the run's end
+- **THEN** the answer names the refusal, and the job exits 5, with the line that `apply-runs` has it say last on standard error
+
+#### Scenario: An older version after a change of the registry
+
+- **WHEN** an attached host applies a version again whose registry the account left, and the report that the drive store holds is refused there
+- **THEN** no report is signed, the exit is 0, and the answer names the refusal
+
+#### Scenario: A report recorded nowhere
+
+- **WHEN** the drive store refuses the record of the report
+- **THEN** the store is asked to attach nothing, and the exit is the refusal's
 
 ### Requirement: A report counts only through a signer the policy lets claim one
 

@@ -25,6 +25,8 @@ use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Ran;
 use crate::profiles::signer::workflow::{TOKEN_BEARER, TOKEN_URL};
 
+mod changed_registry;
+
 /// A configuration directory and a home in a temporary directory, and
 /// git answered for every checkout made there.
 struct Host {

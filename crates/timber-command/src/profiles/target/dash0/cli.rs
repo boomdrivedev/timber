@@ -243,11 +243,10 @@ impl Cli {
     }
 }
 
-/// Whether `stderr`, what a `dashboards get` of `id` printed, says Dash0
+/// Whether `printed`, what a `dashboards get` of `id` said, says Dash0
 /// holds no such dashboard: `dashboard "<id>" not found`, in agent mode's
 /// `error` or as it printed it.
-fn not_found(stderr: &[u8], id: &str) -> bool {
-    let printed = String::from_utf8_lossy(stderr);
+fn not_found(printed: &str, id: &str) -> bool {
     let words = serde_json::from_str::<Value>(printed.trim())
         .ok()
         .and_then(|error| error.get("error")?.as_str().map(str::to_string))
@@ -317,7 +316,7 @@ impl Backend for Cli {
         let subcommand = ["dashboards", "get", id, "-o", "json"].map(OsStr::new);
         let (args, ran) = self.ran(&folder, at.sees(), Some(at), &subcommand)?;
         if ran.code != Some(0) {
-            if not_found(&ran.stderr, id) {
+            if ran.facts.say(|said| not_found(said, id)) {
                 return Ok(None);
             }
             return Err(self.dash0.failed(&args, &ran));

@@ -473,6 +473,7 @@ mod tests {
                 status: String::new(),
                 stdout: Vec::new(),
                 stderr: format!("fatal: could not read Password for '{address}'").into(),
+                facts: Default::default(),
             })
         });
         let landing = PlainBranch::new("/shop", Some(address.into()));

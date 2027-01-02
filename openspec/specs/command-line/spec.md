@@ -45,7 +45,8 @@ that is answered on its own SHALL take the same two forms.
 
 Each command SHALL exit 0 on an answer, 1 on a refusal, 3 on an
 unreadable answer and 4 on an absence, and 2 on arguments it cannot
-read; a refusal or an unreadable answer SHALL print the source's own
+read, but that `timber apply` exits 5 in a CI job whose run has no
+recorded end (`apply-runs`); a refusal or an unreadable answer SHALL print the source's own
 words verbatim beside timber's (58, 59, core.19).
 
 #### Scenario: Three answers, three exit codes
@@ -273,6 +274,24 @@ and SHALL exit with its answer's code (57, 114, 132).
 - **WHEN** `timber status --page --json` runs in a checkout whose landing's remote is `https://example.com/o/r.git`
 - **THEN** it prints the address ending `/o/r/status` and exits 0
 
+### Requirement: Status says that another holds the address
+
+Where the serving process of the home runs and another holds the core's
+address, `timber status` SHALL say so once, as a warning and in the
+`warnings` of its JSON answer: who holds it, that no package is to be
+installed through it, and what to do. Its exit code SHALL be as without
+the warning. It SHALL start no process to find out.
+
+#### Scenario: A second home's status
+
+- **WHEN** the process of another home has the address, and `timber status --json` runs in a home whose own process runs
+- **THEN** `warnings` holds one text naming the timber of another user or home, and the exit is 0
+
+#### Scenario: The address had
+
+- **WHEN** the home's own process has the address, and `timber status --json` runs
+- **THEN** the document has no `warnings` of the address
+
 ### Requirement: Serve is a command
 
 `timber serve` SHALL take no argument that moves its address. It SHALL
@@ -280,7 +299,7 @@ take `--managed`, which says that the host's service manager started it,
 and SHALL run as the host's serving process until it ends as
 `serving-process` says, exiting 0 where the host's process already holds
 the lock, and 3 naming the address and the system's words where the port
-cannot be bound (114).
+cannot be bound for another reason than that it is taken (114).
 
 #### Scenario: An argument that would move it
 
@@ -557,6 +576,11 @@ with the store's own answer beside where it was not written (33, 57).
 
 - **WHEN** `timber promote --signed` records a move of `stable` from 0.1.0 to 0.2.0 over the fakes, and the store's attach is unreadable
 - **THEN** it prints `stable`, 0.2.0 and 0.1.0 with their indexes, the claim's digest and its predecessor's, the member, and the store's unreadable answer beside
+
+#### Scenario: An earlier version's store that took no claim
+
+- **WHEN** the store of 0.2.0 followed that move, and the store of 0.1.0, another one, refused the claim of the move before it
+- **THEN** it prints that the store followed, and beneath it that the store of an earlier version took no copy of its move, with that store's refusal
 
 ### Requirement: Policy shows the givens held off beneath the table
 

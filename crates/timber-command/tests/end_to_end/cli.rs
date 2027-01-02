@@ -165,6 +165,7 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
+        state: None,
         drive: timber_command::profiles::drive_store::drive::open::local(),
         seams,
         store: store(),

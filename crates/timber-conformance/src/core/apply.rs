@@ -29,7 +29,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use serde_json::json;
-use timber_core::runs::{self, Goes, Host, Went};
+use timber_core::runs::{self, Goes, Host, Reached, Went};
 use timber_core::{apply, Applied, ApplyAsk, Promoted, Published, To};
 use timber_fakes::{
     Call, DriveStoreOp, FakeStore, FakeTarget, Fault, StoreOp, TargetOp, Times, ToolsOp,
@@ -459,6 +459,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
                 note: None,
             }),
             report: Ok(report),
+            unattached: None,
             uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
             unknown_keys: vec![],
@@ -933,6 +934,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
                 note: None,
             }),
             report: Ok(report),
+            unattached: None,
             uncounted: Some(Ok(SignerId::new(HOST))),
             waits: None,
             unknown_keys: vec![],
@@ -1338,7 +1340,13 @@ impl Host for Computer {
     fn waits(&self, _: u32) -> bool {
         false
     }
-    fn tries_again(&self, _: u32, _: Option<&str>, _: &SeamError) -> bool {
+    fn tries_again(&self, _: u32, _: &Reached, _: &SeamError) -> bool {
+        false
+    }
+    fn loses_its_copy(&self) -> bool {
+        false
+    }
+    fn waits_for_its_end(&self, _: u32, _: &Reached, _: &str) -> bool {
         false
     }
     fn begins(&self) {}
@@ -1347,6 +1355,9 @@ impl Host for Computer {
     }
     fn is_over(&self) -> bool {
         false
+    }
+    fn since_begin(&self) -> std::time::Duration {
+        std::time::Duration::ZERO
     }
     fn version(&self) -> Option<String> {
         None

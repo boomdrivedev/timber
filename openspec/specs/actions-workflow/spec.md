@@ -2,9 +2,8 @@
 
 ## Purpose
 The workflow `timber init actions` writes, `.github/workflows/timber.yml`:
-the one job of one step, timber's action, that every merge, each deploy
-the cloud asks for and the deletion of a branch a channel pattern names
-run, made from the policy alone
+the one job of one step, timber's action, that every merge and each deploy
+the cloud asks for run, made from the policy alone
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
 ## Requirements
@@ -57,23 +56,18 @@ written `'<prefix>/**'`, each once, in order by prefix after the governed branch
 - **WHEN** the one channel pattern of the policy names `branches = "release/*"`
 - **THEN** the workflow is that of a policy with no channel pattern
 
-### Requirement: The workflow runs on the deletion of a branch a channel pattern names
+### Requirement: No deletion of a branch runs the workflow
 
-Where the policy declares a channel pattern of bolts, and GitHub starts its publish, the
-workflow SHALL run on `delete`, and its job SHALL run on a deletion only where the deleted ref
-is a branch whose name begins with a pattern's prefix and `/`, and on
-every other event. Where it declares none, the workflow SHALL name no
-`delete` and its job no condition.
+The workflow SHALL name no `delete`, and its job no `if`, whatever channel patterns
+the policy declares. No timber closes a deleted branch's channels, since the cloud
+writes that event. This departs from
+`every-merge-and-each-deploy-runs-one-timber-workflow@35b5922e7f55`, which has the
+workflow run at such a deletion.
 
 #### Scenario: A pattern's branches deleted
 
-- **WHEN** the policy declares `alpha/*` naming `branches = "bolt/*"`
-- **THEN** the workflow's `on` names `delete:`, and the job's `if` is `github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))`
-
-#### Scenario: No pattern, no deletion
-
-- **WHEN** the policy declares no channel pattern
-- **THEN** the workflow's `on` names no `delete`, and its job names no `if`
+- **WHEN** the policy declares `alpha/*` naming `branches = "bolt/*"`, and `timber init actions` runs
+- **THEN** the workflow's `on` names `push` and `workflow_dispatch` alone, and its job names no `if`
 
 ### Requirement: The workflow runs on the cloud's dispatch with its inputs
 
@@ -116,18 +110,16 @@ deployment of the job's; `deployments: write` is for timber's own record
 
 ### Requirement: Each branch publishes and each installation applies one run at a time
 
-The job SHALL be in one concurrency group for each branch a push or a
-deletion is of, one for each installation, channel and component a
+The job SHALL be in one concurrency group for each branch a push is of, one for each installation, channel and component a
 dispatch applies, and one for each `after` channel, channel and
 component a dispatch follows, with `cancel-in-progress: false`, so no
 running publish is cancelled and no component's follow takes another's
-place (`every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a`,
-proposed).
+place (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
 #### Scenario: The job's concurrency
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** the job's `concurrency` names `group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
+- **THEN** the job's `concurrency` names `group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
 
 ### Requirement: Two installations applied in CI of one name are refused
 
@@ -369,8 +361,7 @@ name held to theirs nor its target asked.
 ### Requirement: A workflow whose publish runs elsewhere runs on the dispatch alone
 
 Where the checkout's policy names `codebuild`, a kind or a scheduler for its
-publish, the workflow SHALL run on `workflow_dispatch` alone, with no `push` and
-no `delete`, and its job SHALL name no condition. Its header SHALL name what
+publish, the workflow SHALL run on `workflow_dispatch` alone, with no `push`. Its header SHALL name what
 starts a publish (`a-publish-names-what-runs-it-as-an-apply-does`).
 
 #### Scenario: A publish in AWS and a deploy on GitHub

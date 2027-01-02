@@ -60,6 +60,7 @@ mod landing_sluice;
 mod laptop;
 mod ledger;
 mod machine;
+mod masks;
 mod merges;
 mod newer_sluice;
 mod nix_cache;

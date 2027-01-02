@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
+use std::os::unix::ffi::OsStringExt;
 use std::path::PathBuf;
 
 use ::secretspec::{
@@ -35,7 +36,9 @@ use base64::Engine;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use timber_seams::{sign_in_variable, CredentialName, Fingerprint, FINGERPRINT_KEY};
+use timber_seams::{
+    keep_out_of_words, sign_in_variable, without_keys, CredentialName, Fingerprint, FINGERPRINT_KEY,
+};
 use zeroize::Zeroizing;
 
 use super::sign_in::blank;
@@ -215,14 +218,18 @@ impl Reads for Secrets {
 }
 
 /// Each of `names` read through `reads` in order, and then the key, or the
-/// first that could not be, looked for at `place`.
+/// first that could not be, looked for at `place`, in words that hold none of those
+/// read before it.
 fn read(names: &[CredentialName], place: &str, reads: &dyn Reads) -> Answer {
     let one = |name: &str, got: Got| -> Result<Zeroizing<Vec<u8>>, Unread> {
         let said = match got {
-            Ok(Some(value)) if !blank(&value) => return Ok(value),
+            Ok(Some(value)) if !blank(&value) => {
+                keep_out_of_words(&value);
+                return Ok(value);
+            }
             Ok(Some(_)) => "the store gives it empty, or as whitespace alone".into(),
             Ok(None) => "the store holds none".into(),
-            Err(e) => e.to_string(),
+            Err(e) => without_keys(e.to_string()),
         };
         Err(Unread {
             name: name.to_string(),
@@ -278,8 +285,19 @@ fn place(address: &str) -> String {
     }
 }
 
+/// Each of `sign_in`, whose value is in this process's variable of its name, kept out
+/// of what the store says ([`keep_out_of_words`]).
+fn signed_in(sign_in: &[String]) {
+    for name in sign_in {
+        if let Some(value) = std::env::var_os(sign_in_variable(name)) {
+            keep_out_of_words(Zeroizing::new(value.into_vec()).as_slice());
+        }
+    }
+}
+
 /// The answer to `request`.
 fn answer(request: &Request) -> Answer {
+    signed_in(&request.sign_in);
     // Made first, while this process has one thread.
     let secrets = secrets(request);
     let place = place(&request.address);
@@ -292,7 +310,7 @@ fn answer(request: &Request) -> Answer {
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             place,
-            said: e.to_string(),
+            said: without_keys(e.to_string()),
         }),
     }
 }
@@ -473,6 +491,27 @@ mod tests {
         let unread = unread(&["CF_PRODUCTION"], holds);
         assert_eq!(unread.name, FINGERPRINT_KEY);
         assert!(unread.said.contains("permission"), "{unread:?}");
+    }
+
+    // Requirement: No answer and no record repeats a key that timber read
+
+    /// The store's words repeat a key read before, or a sign-in.
+    #[test]
+    fn what_a_store_says_holds_no_key_read_before_and_no_sign_in() {
+        let holds = Holds(BTreeMap::from([
+            ("AWS_STAGING", (|| value("00aa11bb22cc")) as fn() -> Got),
+            ("CF_PRODUCTION", || {
+                let said = "after 00aa11bb22cc, opened by 99ff88ee";
+                Err(SecretSpecError::ProviderOperationFailed(said.into()))
+            }),
+        ]));
+        let sign_in = [("TIMBER_SIGN_IN_TOKEN", "99ff88ee")];
+        let unread = under_env(&sign_in, || {
+            signed_in(&["token".to_string()]);
+            unread(&["AWS_STAGING", "CF_PRODUCTION"], holds)
+        });
+        let said = "after <secret>, opened by <secret>";
+        assert!(unread.said.contains(said), "{unread:?}");
     }
 
     #[test]

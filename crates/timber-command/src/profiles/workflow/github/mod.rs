@@ -3,16 +3,17 @@
 //! (each-tool-takes-github-where-it-already-makes-a-choice), and the one
 //! workflow it runs timber by, `.github/workflows/timber.yml`,
 //! that every merge into the governed branch or into a branch a channel
-//! pattern names, the deletion of such a branch, and each deploy the
-//! cloud asks for run: one job whose one step is timber's action, and no
+//! pattern names, and each deploy the cloud asks for run: one job whose one step is timber's action, and no
 //! other step (every-merge-and-each-deploy-runs-one-timber-workflow,
 //! timber-runs-in-a-ci-job-by-its-own-action,
-//! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action). All that
+//! a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action). No deletion
+//! of a branch runs it, where the first of those has one close the branch's
+//! channels: no timber closes a channel, and the cloud writes that event. All that
 //! timber knows of that file is here, and `timber init actions` and `timber
 //! check` read it here (the-core-names-no-outside-system).
 //!
 //! Where the policy names something else than GitHub Actions for its publish,
-//! no push and no deletion runs it: the cloud's dispatch alone is left, for the
+//! no push runs it: the cloud's dispatch alone is left, for the
 //! installations that GitHub Actions applies
 //! (a-publish-names-what-runs-it-as-an-apply-does).
 //!
@@ -103,7 +104,7 @@ fn elsewhere(publish: Option<&StartedBy>) -> Option<String> {
 }
 
 /// The workflow and what of the policy it is made from: the branch patterns
-/// its push and deletion triggers name, none where GitHub Actions starts no
+/// its push trigger names, none where GitHub Actions starts no
 /// publish, each once in order by prefix; each
 /// installation that GitHub Actions runs, by component and then name, with
 /// the credentials its place holds; and `text`, the file's bytes, made from
@@ -239,11 +240,9 @@ enum Publishes<'a> {
 /// that it is written from the policy beside it, and naming the governed
 /// branch, or what starts a publish elsewhere; the triggers, a push of the
 /// branch and of each
-/// branch a pattern names, their deletion where a pattern is declared,
-/// neither of them where a publish starts elsewhere,
+/// branch a pattern names, none where a publish starts elsewhere,
 /// and the cloud's dispatch with its inputs; no permission for the
-/// workflow; and the one job, its condition on a deletion where a pattern
-/// is declared, its machine, the set of secrets named for the dispatch's
+/// workflow; and the one job, its machine, the set of secrets named for the dispatch's
 /// component and installation, `repository` where it names no component,
 /// with no deployment of its own, its concurrency, its four permissions,
 /// its variables, the address that `timber init` kept for the dispatch's
@@ -265,10 +264,10 @@ fn text(
     match publish {
         Publishes::Here(branch, _) => {
             line(&format!(
-                "# a push of {branch} or of a branch that a channel pattern names, the"
+                "# a push of {branch} or of a branch that a channel pattern names, and the"
             ));
-            line("# deletion of such a branch, and the cloud's dispatch each run this one");
-            line("# job, whose one step is timber's action");
+            line("# cloud's dispatch each run this one job, whose one step is timber's");
+            line("# action");
         }
         Publishes::Elsewhere(starts) => {
             line("# the cloud's dispatch alone runs this one job, whose one step is");
@@ -308,23 +307,16 @@ fn text(
     }
     line("name: timber");
     line("on:");
-    let patterns = match publish {
-        Publishes::Here(branch, patterns) => {
-            line("  push:");
-            let pushed: Vec<String> = std::iter::once(branch_entry(branch))
-                .chain(
-                    patterns
-                        .iter()
-                        .map(|p| expression_string(&format!("{}/**", p.prefix()))),
-                )
-                .collect();
-            line(&format!("    branches: [{}]", pushed.join(", ")));
-            *patterns
-        }
-        Publishes::Elsewhere(_) => &[],
-    };
-    if !patterns.is_empty() {
-        line("  delete:");
+    if let Publishes::Here(branch, patterns) = publish {
+        line("  push:");
+        let pushed: Vec<String> = std::iter::once(branch_entry(branch))
+            .chain(
+                patterns
+                    .iter()
+                    .map(|p| expression_string(&format!("{}/**", p.prefix()))),
+            )
+            .collect();
+        line(&format!("    branches: [{}]", pushed.join(", ")));
     }
     line("  workflow_dispatch:");
     line("    inputs:");
@@ -340,21 +332,6 @@ fn text(
     line("permissions: {}");
     line("jobs:");
     line("  timber:");
-    if !patterns.is_empty() {
-        let starts = patterns
-            .iter()
-            .map(|p| {
-                format!(
-                    "startsWith(github.event.ref, {})",
-                    expression_string(&format!("{}/", p.prefix()))
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" || ");
-        line(&format!(
-            "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && ({starts}))"
-        ));
-    }
     line("    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}");
     // No run of an apply goes on after its start lapsed
     // (one-apply-of-an-installation-runs-at-a-time).
@@ -363,12 +340,10 @@ fn text(
     line("      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}"); // boom: allow environment
     line("      deployment: false");
     line("    concurrency:");
-    // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a
-    // (proposed): a deletion runs in its own branch's group, and the group
-    // ends with the component, so one component's follow never takes the
-    // place of another's. It departs from the accepted @cd1675e7209f until
-    // the person accepts @7f26827cd36a.
-    line("      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}"); // boom: allow environment
+    // The group of every-merge-and-each-deploy-runs-one-timber-workflow without its
+    // part for a deletion, which runs nothing. It ends with the component, so one
+    // component's follow never takes the place of another's.
+    line("      group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}"); // boom: allow environment
     line("      cancel-in-progress: false");
     line("    permissions:");
     line("      contents: write");

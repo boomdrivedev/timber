@@ -34,7 +34,8 @@ use crate::bindings::{self, For};
 use crate::profiles::domain::{telling, LocalLedger};
 use crate::profiles::drive_store::drive::job::TIMBER_CLOUD;
 use crate::profiles::drive_store::drive::open::local;
-use crate::profiles::drive_store::drive::reach::Reaching;
+use crate::profiles::drive_store::drive::protocol::Holder;
+use crate::profiles::drive_store::drive::reach::{Asking, Reaching};
 use crate::profiles::signer;
 use crate::version;
 use crate::Binding;
@@ -540,7 +541,10 @@ fn asker(address: SocketAddr) -> Source {
 
 /// What one ask of `/serving.json` at `address` found.
 enum Found {
+    /// A process of timber's, of whichever home.
     Serving(Serving),
+    /// What is no timber, and what it answered.
+    Other(String),
     Nothing,
 }
 
@@ -598,9 +602,8 @@ impl Clock for HostClock {
 
 /// One `GET /serving.json` at `address`, connected by `connect` and
 /// waiting a second for any answer: nothing where the connection is
-/// refused, reset or left unanswered, or reaches the asker itself;
-/// unreadable naming the address and what answered where it is not
-/// timber's document.
+/// refused, reset or left unanswered, or reaches the asker itself; and
+/// another where what answered is not timber's document.
 fn ask(address: SocketAddr, connect: Connect<'_>) -> SeamResult<Found> {
     let mut stream = match connect(address) {
         Ok(stream) => stream,
@@ -633,13 +636,6 @@ fn ask(address: SocketAddr, connect: Connect<'_>) -> SeamResult<Found> {
     if stream.reaches_itself() {
         return Ok(Found::Nothing);
     }
-    let unread = |said: String| {
-        SeamError::unreadable(
-            &asker(address),
-            format!("the serving process at http://{address}, which answered as something else"),
-            Some(said),
-        )
-    };
     let mut answered = Vec::new();
     let asked = stream
         .wait_for_reads(ASKED)
@@ -654,7 +650,7 @@ fn ask(address: SocketAddr, connect: Connect<'_>) -> SeamResult<Found> {
         .and_then(|()| stream.read_to_end(&mut answered));
     let answered = String::from_utf8_lossy(&answered).into_owned();
     if let Err(e) = asked {
-        return Err(unread(format!("{e}: {answered}")));
+        return Ok(Found::Other(format!("{e}: {answered}")));
     }
     let (head, body) = answered.split_once("\r\n\r\n").unwrap_or((&answered, ""));
     let ok = head
@@ -663,8 +659,55 @@ fn ask(address: SocketAddr, connect: Connect<'_>) -> SeamResult<Found> {
         .is_some_and(|line| line.split(' ').nth(1) == Some("200"));
     match serde_json::from_str::<Serving>(body) {
         Ok(serving) if ok && serving.serving == SERVING_NAME => Ok(Found::Serving(serving)),
-        _ => Err(unread(answered)),
+        _ => Ok(Found::Other(answered)),
     }
+}
+
+/// Who holds `address`, which the system gives to no other now: none where
+/// nothing listens there, since a connection that ended a moment ago keeps
+/// an address from a bind as a listener does. Nothing but a refused
+/// connection says so, for what listens and is slow answers nothing either.
+pub(super) fn holder(address: SocketAddr) -> Option<Holder> {
+    let refused = |e: io::Error| e.kind() == io::ErrorKind::ConnectionRefused;
+    if TcpStream::connect_timeout(&address, ASKED).is_err_and(refused) {
+        return None;
+    }
+    match ask(address, &tcp) {
+        Ok(Found::Serving(_)) => Some(Holder::Timber),
+        _ => Some(Holder::Program),
+    }
+}
+
+/// What a person is told where `holder` has `address`: who cannot have it,
+/// and what to do.
+pub fn taken_words(address: SocketAddr, holder: Holder) -> String {
+    let other = match holder {
+        Holder::Timber => "The timber of another user or home on this computer",
+        Holder::Program => "Another program on this computer",
+    };
+    format!(
+        "{other} already answers at http://{address}, so yours cannot. What needs no address goes \
+         on as before. Until the other one ends, install no package through that address: it is \
+         not your timber that answers. Once it has ended, yours takes the address by itself, and \
+         where yours does not run, `timber status --page` starts it."
+    )
+}
+
+/// [`taken_words`] where the process of the state folder `state` runs and
+/// says that another holds the core's address; none otherwise. It starts
+/// nothing, and a process that cannot be read is another answer's to say.
+pub fn address_warning(state: &Path) -> Option<String> {
+    let asking = Asking::open(state, ASKED).ok()??;
+    let holder = asking.hello().address_taken?;
+    Some(taken_words(super::address(), holder))
+}
+
+fn taken(address: SocketAddr, holder: Holder) -> SeamError {
+    SeamError::unreadable(
+        &asker(address),
+        format!("this home's pages and packages at http://{address}"),
+        Some(taken_words(address, holder)),
+    )
 }
 
 /// The serving process at `address`, found by its `/serving.json`; where
@@ -690,13 +733,22 @@ pub(crate) fn found_or_started(
     connect: Connect<'_>,
     clock: &mut dyn Clock,
 ) -> SeamResult<Serving> {
-    if let Found::Serving(serving) = ask(address, connect)? {
+    let look = || match ask(address, connect)? {
+        Found::Serving(serving) => Ok(Some(serving)),
+        Found::Nothing => Ok(None),
+        Found::Other(said) => Err(SeamError::unreadable(
+            &asker(address),
+            format!("the serving process at http://{address}, which answered as something else"),
+            Some(said),
+        )),
+    };
+    if let Some(serving) = look()? {
         return Ok(serving);
     }
     start()?;
     let started = clock.read();
     loop {
-        if let Found::Serving(serving) = ask(address, connect)? {
+        if let Some(serving) = look()? {
             return Ok(serving);
         }
         if clock.read().saturating_sub(started) >= STARTING {
@@ -716,14 +768,30 @@ pub(crate) fn found_or_started(
 /// The serving process at `address`, for a command that records or reads for
 /// `repository`: one that `reaching` would have end is ended first and the
 /// next one found, and one is started where none answers and `reaching` may
-/// start one (an-older-client-never-ends-a-newer-resident).
+/// start one (an-older-client-never-ends-a-newer-resident). The process is
+/// the one on this home's own socket. What answers at the address of another
+/// home, or is no timber, is never taken for it: that is unreadable saying who
+/// has the address, and starts nothing.
 pub fn reached(
     address: SocketAddr,
     repository: &RepositoryName,
     reaching: &Reaching,
 ) -> SeamResult<Serving> {
-    reaching.address(repository)?;
-    find_or_start(address, || reaching.start())
+    let own = match reaching.address(repository)? {
+        Some(own) => own,
+        None => match ask(address, &tcp)? {
+            // Where the lock is held, this home's own process starts now.
+            Found::Serving(_) if reaching.runs_none() => {
+                return Err(taken(address, Holder::Timber));
+            }
+            Found::Other(_) => return Err(taken(address, Holder::Program)),
+            Found::Serving(_) | Found::Nothing => reaching.start()?,
+        },
+    };
+    match own.address_taken {
+        Some(holder) => Err(taken(address, holder)),
+        None => find_or_start(address, || Ok(())),
+    }
 }
 
 /// The state directory `state`, made where it is not there, and its user's

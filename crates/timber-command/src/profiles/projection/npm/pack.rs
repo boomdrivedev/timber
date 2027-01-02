@@ -274,6 +274,7 @@ mod tests {
             status: "signal: 9 (SIGKILL)".into(),
             stdout: Vec::new(),
             stderr: Vec::new(),
+            facts: Default::default(),
         };
         match refused_by(killed) {
             SeamError::Unreadable(u) => {

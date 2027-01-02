@@ -243,6 +243,7 @@ impl Host {
             "SECRETSPEC_PROVIDER",
             format!("dotenv://{}", place.display()),
         );
+        crate::masks::answered(&mut command);
         self.answered(&args, command)
     }
 

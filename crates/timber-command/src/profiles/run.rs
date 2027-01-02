@@ -10,11 +10,11 @@
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use timber_core::GitRan;
-use timber_seams::{Ended, SeamError, SeamResult, Source};
+use timber_seams::{without_keys, without_keys_in, Ended, SeamError, SeamResult, Source};
 
 pub(crate) mod hour;
 
@@ -113,6 +113,40 @@ pub(crate) struct Ran {
     pub status: String,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// Its stderr before a key was taken out of it.
+    pub facts: Facts,
+}
+
+impl Ran {
+    /// A run that ended with `status`, having printed `stdout` and said `stderr`.
+    fn of(status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>) -> Ran {
+        Ran {
+            code: status.code(),
+            status: status.to_string(),
+            stdout,
+            facts: Facts(stderr.clone().into()),
+            stderr,
+        }
+    }
+}
+
+/// What a program said, a key that it repeated in it. It answers only whether it
+/// says a thing, so a fact is read as the program told it, and no word of it gets
+/// into an answer.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Facts(zeroize::Zeroizing<Vec<u8>>);
+
+impl Facts {
+    /// Whether `says` finds it in what the program said.
+    pub fn say(&self, says: impl FnOnce(&str) -> bool) -> bool {
+        says(&String::from_utf8_lossy(&self.0))
+    }
+}
+
+impl std::fmt::Debug for Facts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Facts")
+    }
 }
 
 /// One run of a program as the runner starts it: the program, its
@@ -228,12 +262,7 @@ fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         }
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, said));
     };
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: printed(&stdout)?,
-        stderr: printed(&stderr)?,
-    })
+    Ok(Ran::of(status, printed(&stdout)?, printed(&stderr)?))
 }
 
 /// What an answer shows for an argument of more than one line.
@@ -296,12 +325,7 @@ pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         leads.end()?;
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, OVER));
     };
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: stdout?,
-        stderr: stderr?,
-    })
+    Ok(Ran::of(status, stdout?, stderr?))
 }
 
 /// Has `command` begin a session of its own whose controlling terminal is
@@ -379,10 +403,26 @@ pub(crate) fn last_line(said: &[u8]) -> Option<String> {
     line.map(str::to_string)
 }
 
-/// `call` run as a child process, what it printed and how it exited; the
-/// operating system's error where it cannot start.
-#[cfg(not(test))]
+/// `call` run, what it printed and how it exited; the operating system's error
+/// where it cannot start. Its stderr and its last words hold no key that timber
+/// read (no-tool-repeats-a-secret-or-a-private-name), and its facts are of its
+/// stderr as it came. Its stdout is as it was
+/// printed, since it is what a caller reads, as the keys themselves are.
 fn started(call: &Call) -> std::io::Result<Ran> {
+    match child(call) {
+        Ok(ran) => Ok(Ran {
+            stderr: without_keys_in(ran.stderr),
+            ..ran
+        }),
+        // The system's own words are of no program.
+        Err(e) if e.raw_os_error().is_some() => Err(e),
+        Err(e) => Err(std::io::Error::new(e.kind(), without_keys(e.to_string()))),
+    }
+}
+
+/// `call` run as a child process, its words as they came.
+#[cfg(not(test))]
+fn child(call: &Call) -> std::io::Result<Ran> {
     match call.limit {
         Some(limit) if call.input.is_some() => return fed_within(call, limit),
         Some(limit) => return within(call, limit),
@@ -413,12 +453,7 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         }
         child.wait_with_output()
     })?;
-    Ok(Ran {
-        code: out.status.code(),
-        status: out.status.to_string(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    })
+    Ok(Ran::of(out.status, out.stdout, out.stderr))
 }
 
 /// `command` run with timber's own stdin and stdout, so the person at the
@@ -452,12 +487,7 @@ fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
     };
     let status = child.wait()?;
     read?;
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: Vec::new(),
-        stderr: kept,
-    })
+    Ok(Ran::of(status, Vec::new(), kept))
 }
 
 /// `call` answered by the stand-in this thread holds for its program, in
@@ -465,7 +495,7 @@ fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
 /// naming it (logic-is-tested-as-units-and-few-tests-run-the-binary,
 /// timbers-unit-tests-answer-each-program-with-a-stand-in).
 #[cfg(test)]
-fn started(call: &Call) -> std::io::Result<Ran> {
+fn child(call: &Call) -> std::io::Result<Ran> {
     stand_in::answer(call).unwrap_or_else(|| {
         panic!(
             "a unit test starts no program, and {} has no stand-in on this thread",
@@ -882,12 +912,11 @@ pub(crate) mod stand_in {
             stdout: impl Into<Vec<u8>>,
             stderr: impl Into<Vec<u8>>,
         ) -> Ran {
-            Ran {
-                code: Some(code),
-                status: ExitStatus::from_raw(code << 8).to_string(),
-                stdout: stdout.into(),
-                stderr: stderr.into(),
-            }
+            Ran::of(
+                ExitStatus::from_raw(code << 8),
+                stdout.into(),
+                stderr.into(),
+            )
         }
     }
 

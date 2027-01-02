@@ -312,8 +312,8 @@ impl Gh {
         if answer.ran.code == Some(0) {
             return Ok(Some(answer));
         }
-        let said = String::from_utf8_lossy(&answer.ran.stderr);
-        if said.lines().any(|line| line.trim() == missing) {
+        let holds_none = |said: &str| said.lines().any(|line| line.trim() == missing);
+        if answer.ran.facts.say(holds_none) {
             return Ok(None);
         }
         Err(answer.failed())

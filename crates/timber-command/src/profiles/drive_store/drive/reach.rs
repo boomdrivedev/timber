@@ -321,18 +321,20 @@ impl Reaching {
         }
     }
 
-    /// The process made one whose address the command may use, where one
-    /// answers. One that cannot be asked to end is used, and the words say
+    /// The `hello` of the process made one whose address the command may
+    /// use, none where none answers: it says whether the process has the
+    /// address. One that cannot be asked to end is used, and the words say
     /// so.
-    pub fn address(&self, repository: &RepositoryName) -> SeamResult<()> {
+    pub fn address(&self, repository: &RepositoryName) -> SeamResult<Option<Hello>> {
         let Some(asking) = self.open()? else {
-            return Ok(());
+            return Ok(None);
         };
         if self.is_older(&asking) && asking.hello.protocol < TAKES_OVER {
             self.say(&cannot_end());
-            return Ok(());
+            return Ok(Some(asking.hello));
         }
-        self.judged(asking, repository, self.until()).map(drop)
+        let used = self.judged(asking, repository, self.until())?;
+        Ok(Some(used.hello))
     }
 
     /// The process that follows the one of `ended`, which ended with an ask
@@ -356,9 +358,16 @@ impl Reaching {
         self.judged(started, repository, until)
     }
 
-    /// [`Reaching::started`] for a command that needs the address alone.
-    pub fn start(&self) -> SeamResult<()> {
-        self.started_or_next(self.until()).map(drop)
+    /// [`Reaching::started`] for a command that needs the address alone: the
+    /// process's `hello`.
+    pub fn start(&self) -> SeamResult<Hello> {
+        let started = self.started_or_next(self.until())?;
+        Ok(started.hello)
+    }
+
+    /// Whether no process of this state folder runs, by the serving lock.
+    pub fn runs_none(&self) -> bool {
+        lock::free(&self.state)
     }
 
     /// Why this timber may start no process, none where it may.
@@ -723,7 +732,7 @@ mod table {
     fn none_answers() {
         let command = Command::of("0.51.0", LONG);
         assert!(command.reaching.store(&app()).unwrap().is_none());
-        assert_eq!(command.reaching.address(&app()), Ok(()));
+        assert_eq!(command.reaching.address(&app()), Ok(None));
         assert_eq!(command.starts(), 0);
     }
 
@@ -738,7 +747,7 @@ mod table {
             let command = Command::of(own, LONG);
             let process = process(&command, PROTOCOL, theirs);
             assert_eq!(command.asks(), theirs, "{own:?}");
-            assert_eq!(command.reaching.address(&app()), Ok(()));
+            assert!(matches!(command.reaching.address(&app()), Ok(Some(_))));
             assert_asked_nothing(&process, &command);
             assert_eq!(command.said(), Vec::<String>::new());
         }
@@ -811,7 +820,7 @@ mod table {
             let process = process(&command, protocol, "");
             assert_eq!(command.unreadable(), cannot_end());
             assert_eq!(command.said(), Vec::<String>::new());
-            assert_eq!(command.reaching.address(&app()), Ok(()));
+            assert!(matches!(command.reaching.address(&app()), Ok(Some(_))));
             assert_eq!(command.said(), [cannot_end()]);
             assert_asked_nothing(&process, &command);
         }
@@ -1013,7 +1022,7 @@ mod after_an_end {
     fn each_drive_whose_event_waits_is_asked_of_the_next_process() {
         let (command, kept) = starting();
         let _first = older(&command, false, &["d1", "d2"]);
-        assert_eq!(command.reaching.address(&app()), Ok(()));
+        assert!(matches!(command.reaching.address(&app()), Ok(Some(_))));
         let heard = kept.lock().unwrap()[0].heard();
         let drives: Vec<String> = heard
             .iter()

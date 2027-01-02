@@ -104,6 +104,11 @@ goes, before a key is read or a program started. The refusal SHALL say in one li
 which variable shows the job, and to run the apply from a computer. Every other
 installation SHALL be applied there as elsewhere.
 
+#### Scenario: A preview that the policy gives to a computer
+
+- **WHEN** the policy names `runs = { preview = "sluice" }` for the preview, and a job of GitHub Actions is given its start
+- **THEN** the job leaves the start to that computer, as `apply-runs` has it, and refuses nothing
+
 #### Scenario: A job of the default branch's
 
 - **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs

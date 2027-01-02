@@ -281,9 +281,10 @@ fn moved(moved: &Moved) -> String {
 }
 
 /// How the store followed the promotion chain, or its own answer where it
-/// did not; then how the person's move at the chain's head stands, and each
+/// did not; then how the person's move at the chain's head stands, each
 /// other move the store holds back, with why
-/// (a-release-moves-only-on-a-yes-that-counts-for-good).
+/// (a-release-moves-only-on-a-yes-that-counts-for-good), and the refusal of an
+/// earlier version's own store, where that took no claim.
 fn store(
     out: &mut dyn Write,
     store: &SeamResult<Mirrored>,
@@ -329,6 +330,13 @@ fn store(
     for HeldBack { claim, why } in held_back.filter(|held| !said(held, stands)) {
         writeln!(out, "  the store holds back the move {claim}:")?;
         render::not(out, "    ", why)?;
+    }
+    if let Some(not) = store.iter().find_map(|mirrored| mirrored.refused.as_ref()) {
+        writeln!(
+            out,
+            "  the store of an earlier version took no copy of its move:"
+        )?;
+        render::not(out, "    ", not)?;
     }
     Ok(())
 }
