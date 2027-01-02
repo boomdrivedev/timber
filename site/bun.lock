@@ -5,7 +5,7 @@
     "": {
       "name": "timber-site",
       "dependencies": {
-        "@agentplot/site-theme": "github:boomdrivedev/site-theme#3d73b031074f55f25c355cce984f8a642e5a46b0",
+        "@agentplot/site-theme": "github:boomdrivedev/site-theme#f60b55b45709e058a533341c6c2b7f83c9c0ea6d",
         "@astrojs/starlight": "0.42.6",
         "astro": "7.3.8",
         "sharp": "0.35.5",
@@ -18,7 +18,7 @@
     },
   },
   "packages": {
-    "@agentplot/site-theme": ["@agentplot/site-theme@github:boomdrivedev/site-theme#3d73b03", { "dependencies": { "@fontsource/ibm-plex-mono": "5.3.0", "@fontsource/ibm-plex-sans": "5.3.0", "@fontsource/space-grotesk": "5.3.0" }, "peerDependencies": { "@astrojs/starlight": ">=0.42.0", "astro": ">=7.2.0" }, "optionalPeers": ["@astrojs/starlight"] }, "boomdrivedev-site-theme-3d73b03", "sha512-j/yT80XINiiGUkVNI8rRgoONLKFOoImf1KY/QO/fEeLx5grHC7UboWbw0TVLAJRnaYhLXUuKm9GqpAswHXBZNg=="],
+    "@agentplot/site-theme": ["@agentplot/site-theme@github:boomdrivedev/site-theme#f60b55b", { "dependencies": { "@fontsource/ibm-plex-mono": "5.3.0", "@fontsource/ibm-plex-sans": "5.3.0", "@fontsource/space-grotesk": "5.3.0" }, "peerDependencies": { "@astrojs/starlight": ">=0.42.0", "astro": ">=7.2.0" }, "optionalPeers": ["@astrojs/starlight"] }, "boomdrivedev-site-theme-f60b55b", "sha512-W1QkGT9JAaB8in1K/Ov+z+tXL0XTJ0i0st1w61342dbxvfRnnBRWc84ka4J7I57vRO7ZVJTshdQ7QQk66sUCpQ=="],
 
     "@astrojs/compiler-binding": ["@astrojs/compiler-binding@0.5.2", "", { "optionalDependencies": { "@astrojs/compiler-binding-android-arm64": "0.5.2", "@astrojs/compiler-binding-darwin-arm64": "0.5.2", "@astrojs/compiler-binding-darwin-x64": "0.5.2", "@astrojs/compiler-binding-linux-arm64-gnu": "0.5.2", "@astrojs/compiler-binding-linux-arm64-musl": "0.5.2", "@astrojs/compiler-binding-linux-x64-gnu": "0.5.2", "@astrojs/compiler-binding-linux-x64-musl": "0.5.2", "@astrojs/compiler-binding-wasm32-wasi": "0.5.2", "@astrojs/compiler-binding-win32-arm64-msvc": "0.5.2", "@astrojs/compiler-binding-win32-x64-msvc": "0.5.2" } }, "sha512-lEn76+0JcMQ5RDXU0wSMWJg2ZppiZvSULpghC29cfv4o9bhvWFDbQjsCtvjjXN9iVLFQ7fL3wTR2L2UU13mP8g=="],
 

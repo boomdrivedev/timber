@@ -7,17 +7,47 @@ timber's site, built from `site/`, published by timber as the component `site` a
 
 ### Requirement: The site is served at the root of timber.dev
 
-The site SHALL be built for the root of `https://timber.dev`, under no base path. Each page's canonical address SHALL begin `https://timber.dev/`. Each link and asset of the site's own SHALL begin `/` and never `/timber/`, and every internal link SHALL name a page the build wrote. No page SHALL name the site's old address, `boomdrivedev.github.io/timber`.
+The site SHALL be built for the root of `https://timber.dev`, under no base path. Each page's canonical address SHALL begin `https://timber.dev/`. Each link and asset of the site's own SHALL begin `/` and never `/timber/`, and every internal link SHALL name a page the build wrote.
 
 #### Scenario: Every page at the root
 
 - **WHEN** `site:test` reads every page that `site:build` wrote
-- **THEN** each page's canonical link begins `https://timber.dev/`, no `href` or `src` of the site's own begins `/timber/`, and no page holds `boomdrivedev.github.io/timber`
+- **THEN** each page's canonical link begins `https://timber.dev/`, and no `href` or `src` of the site's own begins `/timber/`
 
 #### Scenario: Every internal link names a page
 
 - **WHEN** `site:build` runs
 - **THEN** it ends with no error, and its check of links finds every internal link of every page at a page it wrote
+
+### Requirement: No page links to an old address
+
+No page of the site SHALL name an address at `boomdrivedev.github.io` or
+`agentplot.github.io`
+(`a-family-site-links-another-only-at-site-themes-address-for-it@566502be506b`).
+The type of a claim that timber or sluice signs, such as
+`https://agentplot.github.io/sluice/run/v1`, is a name: a page MAY hold
+it, and no page SHALL link to it. While eddy's site does not answer, each
+page SHALL name eddy with no link.
+
+#### Scenario: The built pages
+
+- **WHEN** `site:test` reads every page that `site:build` wrote
+- **THEN** none names an address at either host but a claim's type
+
+#### Scenario: A new link to an old address
+
+- **WHEN** `site:test` runs its check on a page that links to `https://agentplot.github.io/sluice/`
+- **THEN** the check finds a fault of the kind `address`, naming the page and the address
+
+#### Scenario: A claim's type
+
+- **WHEN** `site:test` runs its check on a page whose code holds `https://agentplot.github.io/timber/claim/policy_change/v1`, and on one that links to it
+- **THEN** the first has no fault, and the second a fault of the kind `address`
+
+#### Scenario: eddy has no link
+
+- **WHEN** `site:test` runs its check on a page that names eddy with no link, and on one that links to `https://eddy.boomdrive.dev/`
+- **THEN** the first has no fault, and the second a fault of the kind `address`
 
 ### Requirement: The custom domains are the Worker's, named in the site's Wrangler configuration
 
@@ -100,8 +130,7 @@ The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, w
 `https://timber.dev/` SHALL serve, over HTTPS, the start page that
 timber's apply of `live` last deployed to the Worker `timber-site`, its
 stylesheets answering and no fault of the pages' check in it.
-`http://timber.dev/` and `https://boomdrivedev.github.io/timber/` SHALL
-each lead there by a permanent redirect
+`http://timber.dev/` SHALL lead there by a permanent redirect
 (`each-products-site-holds-no-price-and-the-cloud-serves-its-pricing`).
 
 #### Scenario: The apex serves the start page
@@ -109,10 +138,10 @@ each lead there by a permanent redirect
 - **WHEN** `site:live` asks `https://timber.dev/`
 - **THEN** it answers `200` over a certificate valid for `timber.dev`, the page holds no fault of the kinds `address`, `header`, `hero`, `story`, `routes` or `price`, and each stylesheet the page links answers `200`
 
-#### Scenario: Every other address leads to the apex
+#### Scenario: Plain HTTP leads to the apex
 
-- **WHEN** `site:live` asks each of `http://timber.dev/` and `https://boomdrivedev.github.io/timber/`, following no redirect
-- **THEN** each answers `301` with the location `https://timber.dev/`
+- **WHEN** `site:live` asks `http://timber.dev/`, following no redirect
+- **THEN** it answers `301` with the location `https://timber.dev/`
 
 ### Requirement: www.timber.dev serves the site too
 

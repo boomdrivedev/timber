@@ -31,9 +31,7 @@ of thing timber binds, listed in the sidebar by their `order`), the
 reference (`reference/errors.mdx`, the kinds of an error and the exit
 codes), the design and the roadmap. The start page (`index.mdx`), which the
 header's mark leads to and no sidebar lists, speaks to a team's lead and
-says what timber solves for them. The theme's banner says timber is
-designed, not built, on every page, until its entry in the theme's family
-list says otherwise.
+says what timber solves for them.
 
 ## Pricing and sign-up
 
@@ -50,8 +48,10 @@ https://timber.dev, the two links in its header and the two in the start
 page's hero, the start page's story, its promise as its one `h1` and the
 six things it solves as `h2`s in order, the start page's routes and their
 questions, the kinds of an error and the exit codes in the tables of the
-errors page, and no amount of money in its words outside its code. It
-tests the rule that names a route against every set of answers.
+errors page, no amount of money in its words outside its code, and no
+address at `github.io` of the family's old sites or link to eddy's site,
+which does not answer yet. It tests the rule that
+names a route against every set of answers.
 
 ## The look and the diagram
 
@@ -66,6 +66,7 @@ taken from GitHub at the commit `package.json` names.
 | `src/components/Hero.astro` | the start page's hero: the page's title above the promise, the subhead, Get started and See pricing to the cloud, `timber init` with no account, and the release record beside them |
 | `src/components/landing/` | the start page's sections, its release record (`Record.astro`) and their stylesheet (`landing.css`), kept together, apart from the documentation's components, so the landing can be lifted out to a site of its own; `routes.ts` holds the three routes, the questions and the rule that names one, which `Routes.astro` draws and `scripts/routes.test.mjs` tests |
 | `src/components/Figure.astro` | a diagram drawn wide and tall, the tall one on a phone |
+| `src/components/Header.astro` | the family's header, with eddy named and not linked until its site answers |
 | `src/components/SocialIcons.astro` | the header's Pricing and Sign up, then Starlight's GitHub icon, on every page |
 | `src/app.ts` | the addresses a reader leaves the site by, the one place that names them: timber's pricing and sign-up in the cloud, Boomdrive's sign-up (`boomdriveSignUp`) and the download (`download`), timber's latest GitHub release; the header's links, the start page's hero, routes and close, and the check of the built pages read them there |
 | `scripts/pages.mjs` | the faults of one built page, which `scripts/pages.test.mjs` finds in every page of `dist/` for `site:test` |

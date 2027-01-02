@@ -159,12 +159,33 @@ describe("faults", () => {
     expect(kinds(faults("index.html", page({ body })))).toEqual(["address", "address"]);
   });
 
-  test("the old address is an address", () => {
-    // In two parts, so that a search of the repository for the old address
-    // finds only the files that still name it.
-    const old = ["boomdrivedev.github.io", "timber"].join("/");
-    const found = faults("index.html", page({ body: `<p>See ${old}/roadmap/ for more.</p>` }));
-    expect(found).toEqual([{ kind: "address", message: `index.html: the old address, ${old}` }]);
+  test("an old address is an address, in a link or in words", () => {
+    // Each in two parts, so that a search of the repository for an old
+    // address finds only the files that still name it.
+    for (const owner of ["boomdrivedev", "agentplot"]) {
+      const old = [`${owner}.github.io`, "sluice/"].join("/");
+      for (const body of [`<a href="https://${old}">sluice</a>`, `<p>See https://${old}.</p>`]) {
+        expect(faults("index.html", page({ body }))).toEqual([
+          { kind: "address", message: `index.html: an old address, ${old}` },
+        ]);
+      }
+    }
+  });
+
+  test("a claim's type is a name, and no address until a link leads to it", () => {
+    for (const type of ["timber/claim/policy_change/v1", "sluice/run/v1"]) {
+      const name = `https://agentplot.github.io/${type}`;
+      expect(faults("index.html", page({ body: `<code>"${name}"</code>` }))).toEqual([]);
+      expect(kinds(faults("index.html", page({ body: `<a href="${name}">x</a>` })))).toEqual([
+        "address",
+      ]);
+    }
+  });
+
+  test("eddy is named with no link", () => {
+    expect(faults("index.html", page({ body: "<span>eddy</span>" }))).toEqual([]);
+    const body = '<a href="https://eddy.boomdrive.dev/">eddy</a>';
+    expect(kinds(faults("index.html", page({ body })))).toEqual(["address"]);
   });
 
   test("a header without Pricing is a header", () => {

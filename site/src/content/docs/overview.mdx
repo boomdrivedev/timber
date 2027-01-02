@@ -4,6 +4,7 @@ description: Build once, sign everything, promote with proof, in your own accoun
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
+import { member } from '@agentplot/site-theme/family';
 import Figure from '../../components/Figure.astro';
 import { pipelineSvg } from '../../diagrams/pipeline';
 
@@ -13,7 +14,7 @@ that converge on them, in a registry you own.
 
 <Figure wide={pipelineSvg('wide')} tall={pipelineSvg('tall')} />
 
-After [sluice](https://agentplot.github.io/sluice/) lands a change, timber
+After <a href={member('sluice').site}>sluice</a> lands a change, timber
 versions, packages, signs and pushes what the build left as OCI artifacts
 into a registry you own: ECR, GHCR, Harbor, zot, or a file-based OCI layout
 on disk. To each artifact's digest it attaches attestations as OCI

@@ -2,9 +2,8 @@
 // The close: one call to start, in the cloud or on one machine, with a
 // link to the three questions for a reader who is not sure which, then the
 // page's foot: timber's line, the page's own sections with the routes, the
-// cloud's pricing and sign-in, the documentation, the source and the
-// design book, and that timber is part of Boomdrive. The cloud's addresses
-// are src/app.ts's.
+// cloud's pricing and sign-in, the documentation and the source, and that
+// timber is part of Boomdrive. The cloud's addresses are src/app.ts's.
 import { LinkButton } from '@astrojs/starlight/components';
 import { pricing, signUp } from '../../app';
 
@@ -58,11 +57,6 @@ const cloud = new URL(signUp).host;
             <li><a href="/overview/">Documentation</a></li>
             <li>
               <a href="https://github.com/boomdrivedev/timber">Source <span class="ext">&#8599;</span></a>
-            </li>
-            <li>
-              <a href="https://boomdrivedev.github.io/blueprints/timber/"
-                >Design book <span class="ext">&#8599;</span></a
-              >
             </li>
           </ul>
         </div>

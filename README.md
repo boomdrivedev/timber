@@ -23,7 +23,6 @@ each move was checked against are the bytes that run. Your artifacts, in
 your account.
 
 - **The site:** https://timber.dev
-- **The design book:** https://boomdrivedev.github.io/blueprints/timber/
 - **The statement**, timber's invariants as numbered clauses, is
   `design/timber/requirements.md` in boomdrivedev/blueprints.
 - **The rules and decisions** are claims in Boom, which

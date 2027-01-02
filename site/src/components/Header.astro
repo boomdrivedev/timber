@@ -1,0 +1,12 @@
+---
+// The family's header. eddy's site does not answer yet, so timber's pages
+// name eddy with no link: its address is taken out of the theme's family
+// list, which the family's bar here and its footer both read, before either
+// draws. Once https://eddy.boomdrive.dev/ answers, this file goes.
+import FamilyHeader from '@agentplot/site-theme/starlight/Header.astro';
+import { member } from '@agentplot/site-theme/family';
+
+delete member('eddy').site;
+---
+
+<FamilyHeader />

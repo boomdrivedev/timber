@@ -7,8 +7,7 @@ context: |
   in Astro.
   The design is the statement of invariants in boomdrivedev/blueprints,
   design/timber/requirements.md (local:
-  ~/Code/github_agentplot/blueprints/main/design/timber/requirements.md);
-  the design book is https://boomdrivedev.github.io/blueprints/timber/.
+  ~/Code/github_agentplot/blueprints/main/design/timber/requirements.md).
   An artifact that rests on a clause cites it by bare number, (71), and
   never restates it.
 
