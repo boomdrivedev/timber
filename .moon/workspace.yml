@@ -6,6 +6,9 @@
 #                       that runs both kinds carries both tags
 #   check-contract      timber's side against another tool's real program
 #   check-e2e           the whole program from outside
+#   check-openspec      the specs, and each open change as it would archive, by
+#                       plugin-openspec's program, root:openspec alone, which
+#                       carries check-static too
 #   check-binary      the release's archives, each on its own system on the pool
 #   check-flake       the flake's package, built on a host, by hand
 #   check-timber      `timber check` over timber's own checkout, cli:policy, by

@@ -35,6 +35,7 @@ setup = "proto"
 "#check-subcutaneous" = ["hosts"]
 "#check-contract" = ["hosts"]
 "#check-e2e" = ["hosts"]
+"#check-openspec" = ["hosts"]
 "#check-timber" = ["hosts"]
 "cli:dist-*" = ["forge"]
 "starts:dist-wasm" = ["forge"]
@@ -47,6 +48,7 @@ setup = "proto"
 [branches."bolt/*"]
 require = [
   "#check-static",
+  "#check-openspec",
   # A bolt's tests run elsewhere, before the bolt goes to main, and main asks
   # for them.
   # Off since 29 December 2026, until deneb's Sluice is the one that checks after
@@ -78,6 +80,7 @@ trust = ["sessions", "forge"]
 [branches.main]
 require = [
   "#check-static",
+  "#check-openspec",
   "#check-unit",
   "#check-subcutaneous",
   # The preset asks these two of stable. Main asks for them until GitHub runs

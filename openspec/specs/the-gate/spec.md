@@ -188,6 +188,24 @@ tree's (`a-tools-flake-takes-each-git-dependency-from-its-lock`).
 - **WHEN** the case runs over `nix/git-crates.nix` with livestore-contrib's hash for weir's crates
 - **THEN** it gives one line for each of weir's crates, naming that hash and `nix hash path` of weir's tree
 
+### Requirement: The format check leaves the checkout as it found it
+
+`root:format` SHALL run the tree's formatters in a copy of the tracked
+files, as they are on the disk, and SHALL change no file of the checkout.
+Where a formatter would change a file, it SHALL print the change that it
+wants, with the file's name, and fail
+(`a-check-leaves-each-tracked-file-as-it-found-it`).
+
+#### Scenario: A file that is laid out wrongly
+
+- **WHEN** `root:format` runs over a tree with one tracked file that its formatter would change
+- **THEN** it fails, prints the file's name and the lines that it wants, and the file on the disk is unchanged
+
+#### Scenario: A change that is not staged
+
+- **WHEN** `root:format` runs over a tree that holds a wrongly laid out file and, in another file, a well laid out change that is not staged
+- **THEN** it fails and prints the first file's change alone
+
 ### Requirement: No dependency binds timber's license
 
 `root:lint-cargo-deny` SHALL read, by the cargo-deny `devenv.nix` pins,
@@ -243,10 +261,11 @@ license is read from
 
 ### Requirement: Every gate requires the static layer, and main's each test layer and the archives
 
-timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
-and of `main`, and of `main` alone `#check-unit`, `#check-subcutaneous`,
-`#check-contract`, `#check-e2e` and each output's task, the
-contract and end-to-end layers until GitHub runs them after each merge.
+timber's `.config/sluice.toml` SHALL require `#check-static` and
+`#check-openspec` of `bolt/*` and of `main`, and of `main` alone
+`#check-unit`, `#check-subcutaneous`, `#check-contract`, `#check-e2e` and
+each output's task, the contract and end-to-end layers until GitHub runs
+them after each merge.
 No gate SHALL require `nix:build`, `#check-timber` or a live check's tag,
 which are run by hand. The tasks tagged `check-static` SHALL read
 files alone and run no test (core.25).
@@ -254,12 +273,12 @@ files alone and run no test (core.25).
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-unit`, `#check-subcutaneous`, `#check-contract` and `#check-e2e`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-openspec` and nothing else, and `[branches.main]` requires `#check-static`, `#check-openspec`, `#check-unit`, `#check-subcutaneous`, `#check-contract` and `#check-e2e`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
 
 #### Scenario: The static checks
 
 - **WHEN** moon lists every project's tasks tagged `check-static`
-- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `root:lint-structure`, `root:specs`, `root:changes`, `root:compile-server`, `root:marketplace`, `root:release`, `nix:lint`, `nix:typecheck`, `site:toolchain`, `site:build`, `plugin-boomdrive:policies`, `plugin-claude-code:skills`, `plugin-claude-code:validate`, `plugin-herdr:manifest`, and `lint` of `seams`, `verify`, `starts`, `core`, `fakes`, `conformance`, `command` and `cli`, and no test among them
+- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `root:lint-structure`, `root:openspec`, `root:compile-server`, `root:marketplace`, `root:release`, `nix:lint`, `nix:typecheck`, `site:toolchain`, `site:build`, `plugin-boomdrive:policies`, `plugin-claude-code:skills`, `plugin-claude-code:validate`, `plugin-herdr:manifest`, and `lint` of `seams`, `verify`, `starts`, `core`, `fakes`, `conformance`, `command` and `cli`, and no test among them
 
 #### Scenario: The flake's evaluation builds nothing
 

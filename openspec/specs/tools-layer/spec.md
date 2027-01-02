@@ -30,7 +30,7 @@ naming the tool, and no test SHALL pass by being left out.
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no output's task and no task tagged `check-contract`, `check-e2e`, `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` or `check-openspec` that the unit affects, and no output's task and no task tagged `check-contract`, `check-e2e`, `check-ecr` or `check-kms`
 
 #### Scenario: The unit and subcutaneous layers alone
 
