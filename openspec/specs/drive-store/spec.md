@@ -177,6 +177,11 @@ store SHALL keep its events across an opening.
 - **WHEN** a publish is recorded in the store of `local`, and a later command opens it
 - **THEN** the store is the folder `stores/timber_local/` of timber's state folder, and the later command reads the publish
 
+#### Scenario: A drive's id that holds an underscore
+
+- **WHEN** a publish is recorded in the store of the drive `team_a-1`
+- **THEN** the store is named `timber_team_a-1`, the drive's id whole after the first underscore
+
 ### Requirement: A drive's store syncs while an account's host.toml names it
 
 Outside a GitHub Actions job, a drive's store SHALL sync with its

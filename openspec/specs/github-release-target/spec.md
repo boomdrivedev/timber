@@ -145,6 +145,17 @@ run makes or moves is `v<major>`, and only an apply of a table that sets
 - **WHEN** apply makes, writes or publishes a release against a stand-in `gh`, for a table that sets `draft = true` or does not
 - **THEN** each run that makes, writes or publishes it is given `--verify-tag`
 
+### Requirement: Apply writes to no release but its version's
+
+No run SHALL write to the release of another tag than the version's, such as
+the prerelease of a fix build, whose tag names no version
+(`a-github-release-is-made-only-for-its-versions-tag`).
+
+#### Scenario: A fix build's prerelease
+
+- **WHEN** GitHub holds a prerelease that the owner made of a fix build's tag, and apply of `v0.31.0` runs
+- **THEN** no run writes to the release of that tag, and the prerelease keeps its text, its assets and its mark
+
 ### Requirement: Apply makes a release the tag lacks as a draft
 
 apply SHALL find the tag's release, published or a draft. Where there is
