@@ -320,6 +320,31 @@ mod reads {
         );
     }
 
+    /// Of more than one document, the last is the answer, whatever an earlier one
+    /// holds.
+    #[test]
+    fn a_last_document_that_is_no_record_is_unread() {
+        let record = json!({ "timber": { "index": index(2), "at": "now" } });
+        let _tool = reading(format!("{record}\n{{\"url\": \"https://example.com\"}}\n"));
+        let world = World::new(READS);
+        let (_, said) = unread(world.target.current(&production(), &Given::none()));
+        assert!(said.contains("nothing at /timber/index"), "{said}");
+    }
+
+    /// The words of a tool that answers nothing are cut, and hold no key.
+    #[test]
+    fn what_is_printed_for_an_answer_is_said_cut_and_with_no_key() {
+        let said = std::thread::spawn(|| {
+            timber_seams::keep_out_of_words(b"the-token-1a2b");
+            let _tool = reading(format!("sent the-token-1a2b\n{}", "word ".repeat(1000)));
+            let world = World::new(READS);
+            unread(world.target.current(&production(), &Given::none())).1
+        });
+        let said = said.join().unwrap();
+        assert!(said.contains("): sent <secret>\nword "), "{said}");
+        assert!(said.len() < 700, "{said}");
+    }
+
     #[test]
     fn a_pointer_that_finds_nothing_is_unread_naming_it() {
         let _tool = reading("{\"url\": \"https://example.com\"}");
@@ -335,7 +360,10 @@ mod reads {
                 .map(|_| ()),
         ] {
             let (_, said) = unread(answer);
-            assert_eq!(said, "the read's answer holds nothing at /timber/index");
+            assert_eq!(
+                said,
+                "the read's answer holds nothing at /timber/index: {\"url\":\"https://example.com\"}"
+            );
         }
     }
 

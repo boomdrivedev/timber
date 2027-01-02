@@ -1484,11 +1484,13 @@ An installation of it hands Pulumi its token, and its cloud's key, in
 
 ### The read
 
-`current` and `report` run the read and take the last run's standard
-output as one JSON document: the digest the installation runs at `index`,
-and the time it converged at `at`, as text (89, 91). A run that fails,
-an answer that is no JSON, or a pointer that finds nothing, no digest or
-no text is unread with the reason, never a guess. The read knows no
+`current` and `report` run the read and take the last whole JSON document
+of the last run's standard output: the digest the installation runs at `index`,
+and the time it converged at `at`, as text (89, 91). The document begins at
+the start of a line, and what the program prints before it is no part of
+the answer. A run that fails, an output with no such document, or a
+pointer that finds nothing, no digest or no text is unread with the
+reason and what was printed, never a guess. The read knows no
 version: the core asks `current` before it judges the head's claims, so
 a read names none of the version's placeholders, and `folder`, where
 reads run too, names none either (42). The program records what it runs

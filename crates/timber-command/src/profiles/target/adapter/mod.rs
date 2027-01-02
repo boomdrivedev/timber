@@ -15,8 +15,8 @@
 //!
 //! An adapter is pushed to: its desired is the head the core hands it.
 //! Its current and its report run the definition's read and take the
-//! index and the time from the last run's answer, a JSON document, at the
-//! pointers the definition names; a definition with no read holds no
+//! index and the time from the last run's answer, the last JSON document that it
+//! printed ([`answer`]), at the pointers the definition names; a definition with no read holds no
 //! marker of what it applied. Its apply runs the definition's runs in
 //! order, in the checkout, or in a worktree at the version's revision where
 //! the definition says so or is the repository's own, which the reads before and after are made in too and
@@ -29,6 +29,7 @@
 //! reader as timber's own and the host's, and answers an [`Adapter`].
 
 pub mod alchemy;
+mod answer;
 pub mod cloudflare_workers;
 pub mod code;
 pub mod definition;
@@ -319,10 +320,10 @@ impl Adapter {
             };
             runs.held_back().beside_a_read(not)
         })?;
-        let answer: Value = serde_json::from_slice(&printed).map_err(|e| {
+        let answer = answer::answer(&printed).map_err(|e| {
             unread(format!(
                 "the read's last run printed no JSON document ({e}): {}",
-                String::from_utf8_lossy(&printed).trim()
+                answer::shown(&String::from_utf8_lossy(&printed))
             ))
         })?;
         Ok((read, answer))
@@ -396,9 +397,12 @@ impl Adapter {
         let (read, answer) = self.answered(installation, given)?;
         let unread = |said: String| self.unread(installation, said);
         let at = |pointer: &str| {
-            answer
-                .pointer(pointer)
-                .ok_or_else(|| unread(format!("the read's answer holds nothing at {pointer}")))
+            answer.pointer(pointer).ok_or_else(|| {
+                unread(format!(
+                    "the read's answer holds nothing at {pointer}: {}",
+                    answer::shown(&answer.to_string())
+                ))
+            })
         };
         let digest = match at(&read.index)? {
             Value::String(text) => Digest::parse(text).ok(),
@@ -407,7 +411,7 @@ impl Adapter {
         .ok_or_else(|| {
             unread(format!(
                 "the read's answer holds {} at {}, which is no digest",
-                answer.pointer(&read.index).unwrap(),
+                answer::shown(&answer.pointer(&read.index).unwrap().to_string()),
                 read.index
             ))
         })?;
@@ -417,7 +421,8 @@ impl Adapter {
             Value::String(text) => without_keys(text.clone()),
             other => {
                 return Err(unread(format!(
-                    "the read's answer holds {other} at {}, which is no time as text",
+                    "the read's answer holds {} at {}, which is no time as text",
+                    answer::shown(&other.to_string()),
                     read.at
                 )))
             }
@@ -772,6 +777,7 @@ impl Target for Adapter {
         };
         let digest = held.as_str().and_then(|text| Digest::parse(text).ok());
         digest.map(Some).ok_or_else(|| {
+            let held = answer::shown(&held.to_string());
             let said = format!("the read's answer holds {held} at {pointer}, which is no digest");
             self.unread(installation, said)
         })
