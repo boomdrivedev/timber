@@ -353,6 +353,18 @@ manifest itself (core.1).
 - **WHEN** a pin is fetched through the pull-through cache and its policy then refuses it
 - **THEN** the registry keeps the package and its fetch claim, and the layout and its record are as the refusal leaves them, never holding it
 
+### Requirement: The core learns pins and ranges from the projection alone
+
+The core SHALL read no lockfile and no manifest. It SHALL take what a checkout
+pins, what a held version requires and which versions satisfy a range from the
+projection, and a name's versions from the store
+(`the-core-closes-a-layout-through-the-projection-and-the-store`).
+
+#### Scenario: A lockfile that the projection does not read
+
+- **WHEN** a checkout holds a lockfile of an ecosystem whose projection the host does not bind, and is synced
+- **THEN** no layout of that ecosystem is rendered, and the answer names none
+
 ### Requirement: The policy a version a served layout lacks is judged under
 
 A version a served layout lacks SHALL be judged under the policy

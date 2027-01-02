@@ -750,6 +750,26 @@ nothing. Only a carry of its history SHALL read the declarations here.
 - **WHEN** a repository publishes to a layout
 - **THEN** the record is neither read nor written
 
+### Requirement: The record of roots only moves forward
+
+The record of claimed versions SHALL name each root in turn on the ref
+`refs/timber/root` of the shared history, one commit for each root on the one
+before it, so git alone says where the history is. timber SHALL push that ref
+without force and move the repository's own copy of it only forward. Where the
+remote no longer holds a commit that the copy holds, the record SHALL be
+unreadable, naming the commits lost, and never answered from the copy
+(`a-root-left-refuses-every-write-of-history`).
+
+#### Scenario: Two publishes record one root at once
+
+- **WHEN** the remote refuses a publish's push of `refs/timber/root`, since another publish recorded the same root first
+- **THEN** the record is read again, its last root is the one to record, and the publish goes on with no second push
+
+#### Scenario: A remote that lost the record
+
+- **WHEN** the repository's copy of `refs/timber/root` holds a commit that the remote's no longer reaches
+- **THEN** the publish is unreadable naming that commit and the remote, and the copy stays where it was
+
 ### Requirement: A moved repository's first publish carries its history
 
 Where the record's last root is another than the bound one, the publish
