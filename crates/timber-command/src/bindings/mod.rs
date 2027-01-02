@@ -160,7 +160,9 @@
 //! (a-run-ends-with-the-push-of-its-cache-entries).
 //! For an account's drive, promote, follow, apply, verify and
 //! status bind no store, an empty one named `unbound` that takes no
-//! write, and read each version in the store its record names; a drive of
+//! write, and read each version in the store its record names, signed in on
+//! an attached host as its push is at the registry that the cloud marks
+//! hosted for the drive; a drive of
 //! no account reads there too, and in its bound store a version with no
 //! record (a-published-version-stays-where-it-was-published). sync and
 //! the serving process bind the file's `[store]`, or the given layout,
@@ -238,10 +240,10 @@ use timber_core::{History, RepositoryName};
 use timber_seams::{
     Adapters, AppliedBy, AsksAnswered, Branch, BuildId, Chain, ChannelId, Check, CredentialName,
     Deploy, Digest, DriveStore, Ecosystem, EcosystemName, Envelope, Given, Held, Installation,
-    IsLanded, LandedResults, Landing, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed, Put,
-    RecentLanding, Revision, RootLeft, Roots, Seam, SeamError, SeamResult, Seams, SignedResult,
-    SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools, Untold,
-    Upstream, Verdicts, Version, Why,
+    IsLanded, LandedResults, Landing, LastRead, Manifest, Name, NamedSigner, Newest, NoAsk, Pushed,
+    Put, RecentLanding, Revision, RootLeft, Roots, Runs, Seam, SeamError, SeamResult, Seams,
+    SignedResult, SignerId, Source, Store, Stores, Target, TargetProfile, Telling, ToolTold, Tools,
+    Untold, Upstream, Verdicts, Version, Why,
 };
 
 use crate::credentials::job;
@@ -257,7 +259,7 @@ use crate::profiles::setup::host::{OwnStore, ThisHost};
 use crate::profiles::setup::kept::Kept;
 use crate::profiles::signer::person_key::PersonKey;
 use crate::profiles::signer::{Signing, Sigstore};
-use crate::profiles::store::registry::{Asks, Hosted, Registry};
+use crate::profiles::store::registry::{Asks, Attached, Hosted, Registry};
 use crate::profiles::store::SignIn;
 use crate::profiles::target::adapter::definition::{self, Definition};
 use crate::profiles::target::Reaching;
@@ -914,6 +916,14 @@ impl Landing for InJob {
         self.0.newest()
     }
 
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        self.0.last_read(branch)
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        self.0.default_branch()
+    }
+
     fn naming_since(&self, branch: &Branch, since: u64) -> SeamResult<Vec<RecentLanding>> {
         self.0.naming_since(branch, since)
     }
@@ -936,6 +946,16 @@ impl Landing for InJob {
 
     fn checks_at(&self, revision: &Revision) -> SeamResult<Verdicts> {
         self.0.checks_at(revision)
+    }
+
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs> {
+        self.0.runs(branch, judging, revision, check)
     }
 
     fn passed_over(&self) -> Vec<SeamError> {
@@ -979,6 +999,14 @@ impl Landing for NoLanding {
         Err(NoLanding::absent())
     }
 
+    fn last_read(&self, _: &Branch) -> SeamResult<LastRead> {
+        Err(NoLanding::absent())
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        Err(NoLanding::absent())
+    }
+
     fn naming_since(&self, _: &Branch, _: u64) -> SeamResult<Vec<RecentLanding>> {
         Err(NoLanding::absent())
     }
@@ -996,6 +1024,10 @@ impl Landing for NoLanding {
     }
 
     fn checks_at(&self, _: &Revision) -> SeamResult<Verdicts> {
+        Err(NoLanding::absent())
+    }
+
+    fn runs(&self, _: &Branch, _: &Revision, _: &Revision, _: &Check) -> SeamResult<Runs> {
         Err(NoLanding::absent())
     }
 
@@ -1164,6 +1196,15 @@ impl DriveStore for NoDriveStore {
         Err(self.absent())
     }
     fn record(&self, _: &timber_seams::Record) -> SeamResult<()> {
+        Err(self.absent())
+    }
+    fn record_apply(&self, _: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        Err(self.absent())
+    }
+    fn apply_events(
+        &self,
+        _: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
         Err(self.absent())
     }
     fn published(
@@ -1601,18 +1642,34 @@ pub fn bind_in(
         client.reach()?;
     }
     // How every registry the binding opens signs in: as the job, or as the
-    // attached host, at the host of the registry that the cloud marks
-    // hosted, and through the host's Docker configuration at every other
-    // (docker-credential-timber-signs-in-to-the-clouds-registry).
+    // attached host, at the host of the cloud's own registry, whatever
+    // registry the account names now, and through the host's Docker
+    // configuration at every other. A reader on an attached host asks the
+    // cloud which registry it marks hosted only where a registry asks for
+    // the cloud's sign-in
+    // (docker-credential-timber-signs-in-to-the-clouds-registry,
+    // a-published-version-stays-where-it-was-published).
     let (bound_store, sign_in) = match from_file {
         Some(bound) => {
-            // A job's reader whose store was reached signs in where its
-            // trade said; any other binding reads the Docker configuration.
+            // A job's reader whose store was reached signs in by its trade,
+            // and one that made no trade yet at the own registry of the
+            // job's cloud, where the job can ask an identity token; any
+            // other binding reads the Docker configuration.
             let traded = client.registry().filter(|_| in_job);
             let sign_in = match (run_login, traded) {
                 (Some(login), _) => login,
                 (None, Some(registry)) => sign_in_at(&registry, place, &client)?,
-                (None, None) => SignIn::default(),
+                (None, None) if attached => SignIn::attached_host(Attached::new(
+                    drive.as_str(),
+                    cloud::cloud_of(place.cloud.as_deref()),
+                    client.clone(),
+                )),
+                (None, None) => match &place.job {
+                    Some(job) if in_job && command.reads_records() && job.gives_token().is_ok() => {
+                        SignIn::at_own(Hosted::of_job(job)?)
+                    }
+                    _ => SignIn::default(),
+                },
             };
             (bound, sign_in)
         }
@@ -1705,6 +1762,9 @@ pub fn bind_in(
             // writes cache entries alone, into the bound build profile's cache
             // repository on a registry
             // (a-host-pushes-only-the-cache-entries-of-its-own-tasks).
+            if let (For::Rebuild, Ok(table)) = (command, &bound_store) {
+                profiles::store::is_there(table)?;
+            }
             let build = Some(profiles::build::name());
             let push = command.pushes();
             let bind = || open(make, build, push);
@@ -1782,8 +1842,10 @@ pub fn bind_in(
         _ => profiles::signer::bind(signing, &instance),
     };
     signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
+    let git = timber_core::GitCommand::run_by(profiles::run::git);
     Ok(Binding {
         drive: drive.clone(),
+        state: Some(place.state.clone()),
         seams: Seams {
             store: bound,
             build: profiles::build::bind(repository),
@@ -1844,9 +1906,10 @@ pub fn bind_in(
             For::Sync => bindings.upstreams.clone(),
             _ => BTreeMap::new(),
         },
-        landing_reads_no_remote: remote.is_none(),
-        shared: std::sync::Arc::new(timber_core::GitCommand),
-        merges: std::sync::Arc::new(timber_core::GitCommand),
+        landing_remote: remote,
+        landing_profile: bindings.landing.as_ref().map(|table| table.key().into()),
+        shared: std::sync::Arc::new(git),
+        merges: std::sync::Arc::new(git),
     })
 }
 
@@ -1948,7 +2011,7 @@ fn signed_in_registry(
 ) -> SeamResult<(Result<Table, SeamError>, SignIn)> {
     let named = match &place.job {
         Some(_) => client.registry().unwrap_or(JobRegistry::Unnamed(None)),
-        None => client.attached_registry()?,
+        None => client.attached_registry(None)?,
     };
     let sign_in = sign_in_at(&named, place, client)?;
     let of_drive = || {
@@ -2027,32 +2090,37 @@ fn unnamed(
 /// where the cloud named `registry` for the drive
 /// (docker-credential-timber-signs-in-to-the-clouds-registry,
 /// a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token):
-/// where it is marked hosted, at that registry's host, the part of its
-/// `name` before its first `/`, a job's own, with its identity token for the
-/// job's cloud's origin, or the attached host's, with its registry statement
-/// for timber's cloud's, never for the origin its `host.toml` names; and the
-/// default, through the host's Docker configuration, for any other.
+/// a job's own, with its identity token for the job's cloud's origin, or the
+/// attached host's, with its registry statement for timber's cloud's, never
+/// for the origin its `host.toml` names. It is for one host: the registry's,
+/// the part of its `name` before its first `/`, where it is marked hosted,
+/// and that of the cloud's own registry otherwise, which holds each version
+/// published there before the account named another
+/// (a-published-version-stays-where-it-was-published). Any other registry
+/// signs in through the host's Docker configuration.
 fn sign_in_at(
     registry: &JobRegistry,
     place: &DriveStorePlace,
     client: &Client,
 ) -> SeamResult<SignIn> {
-    let JobRegistry::Named(signed) = registry else {
-        return Ok(SignIn::default());
+    let cloud = || match &place.job {
+        Some(job) => job.cloud().cloned(),
+        None => {
+            cloud::cloud_of(place.cloud.as_deref()).map_err(|words| cloud::cloud_refused(&words))
+        }
     };
-    if !signed.hosted {
-        return Ok(SignIn::default());
-    }
-    let (origin, asks) = match &place.job {
-        Some(job) => (job.cloud()?.clone(), Asks::Job(job.clone())),
-        None => (
-            cloud::cloud_of(place.cloud.as_deref())
-                .map_err(|words| cloud::cloud_refused(&words))?,
-            Asks::Host(client.clone()),
-        ),
+    let asks = match &place.job {
+        Some(job) => Asks::Job(job.clone()),
+        None => Asks::Host(client.clone()),
     };
-    let host = signed.name.split('/').next().unwrap_or(&signed.name);
-    Ok(SignIn::hosted(Hosted::new(host, origin, asks)))
+    Ok(match registry {
+        JobRegistry::Named(signed) if signed.hosted => {
+            SignIn::hosted(Hosted::new(signed.host(), cloud()?, asks))
+        }
+        // An outside registry needs no cloud, so an address that is none
+        // stops nothing.
+        _ => SignIn::at_own(cloud().ok().and_then(|cloud| Hosted::own(cloud, asks))),
+    })
 }
 
 /// A refusal of a run's push with `said`, before a token is asked or

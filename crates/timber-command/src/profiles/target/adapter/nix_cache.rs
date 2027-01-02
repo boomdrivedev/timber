@@ -2,18 +2,20 @@
 //! the one reader as a host's or a repository's is, and bound on every
 //! host by its name: the version's list of store paths pushed to a Nix
 //! binary cache, an attic cache, `<server>:<cache>`, or a Cachix cache by
-//! its name. Its apply is one run of `sh -c <script>` in the checkout at
+//! its name. Its apply is one run of `sh -c <script>` in a worktree at
 //! the version's revision, its settings and the version's folder of
 //! files its arguments, never its text: the script checks the settings
 //! and the list, reads the machine's system from Nix, makes every package
-//! of `<build>.<system>` with one `nix build` of the checkout's flake,
+//! of `<build>.<system>` with one `nix build` of the flake there,
 //! refuses before any push where the paths made are not the list, and
 //! pushes the list's paths with `attic push` or `cachix push`. It names
 //! no read, since a cache keeps no marker of what it applied.
 //!
 //! No run reads the host's own Cachix settings, nor a git variable that
-//! points at another repository: `drop` removes every `CACHIX_*` and each
-//! of the git repository's variables. Cachix's token is handed by value
+//! points at another repository, since `pass_env` names none of them. What it
+//! names is Nix's own, the SSH agent and the folders of settings, by which Nix
+//! fetches a private input and attic finds its token; each reaches a run
+//! only where the installation names it. Cachix's token is handed by value
 //! in `CACHIX_AUTH_TOKEN`, the installation's credential;
 //! the script takes it into a variable of its own, unsets it before any
 //! run of Nix, and hands it back to `cachix`'s one command alone, whose
@@ -22,11 +24,21 @@
 //! beside `attic` is refused (timber-meets-each-system-through-an-adapter,
 //! timber-keeps-no-credential).
 
+use timber_seams::{Installation, TargetPlace};
+
+use super::table::Table;
+
 /// The adapter's name.
 pub const NAME: &str = "nix_cache";
 
 /// The definition, as timber ships it.
 pub const DEFINITION: &str = include_str!("nix_cache.toml");
+
+/// None: a cache holds each path by its hash, so no version overwrites
+/// another's.
+pub fn place(_: &Installation, _: &Table) -> Option<TargetPlace> {
+    None
+}
 
 #[cfg(test)]
 mod tests {
@@ -44,7 +56,7 @@ mod tests {
     };
 
     use super::super::definition::{Handed, Kind, Typed};
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, publish, refused};
     use super::super::Adapter;
     use super::*;
     use crate::credentials::file::stand_in::given as handing;
@@ -168,19 +180,9 @@ mod tests {
         }
         assert_eq!(nix_cache.credentials, Some(Handed::Value));
         assert!(nix_cache.at_revision);
-        assert_eq!(
-            nix_cache.drop,
-            [
-                "CACHIX_*",
-                "GIT_DIR",
-                "GIT_WORK_TREE",
-                "GIT_INDEX_FILE",
-                "GIT_COMMON_DIR",
-                "GIT_OBJECT_DIRECTORY",
-                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-                "GIT_PREFIX",
-            ]
-        );
+        for needed in ["NIX_CONFIG", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME"] {
+            assert!(nix_cache.pass_env.contains(&needed.to_string()), "{needed}");
+        }
         assert!(nix_cache.env.is_empty());
         assert_eq!(nix_cache.folder, None);
         assert_eq!(nix_cache.read, None);
@@ -197,13 +199,13 @@ mod tests {
 
     // Requirement: Apply is one run of a script that takes its settings as arguments
 
-    /// An apply runs `sh` once, in the checkout at the version's
+    /// An apply runs `sh` once, in a worktree at the version's
     /// revision, handed the script, `nix_cache` as its `$0`, and the
     /// component, the installation, each setting, the version's folder of
     /// files and the operation's own empty folder, each one argument; an
     /// attic cache bound by the same name is handed its own.
     #[test]
-    fn an_apply_runs_sh_once_in_the_checkout_with_the_settings_as_its_arguments() {
+    fn an_apply_runs_sh_once_in_its_worktree_with_the_settings_as_its_arguments() {
         let store = FakeStore::new();
         let scratch: Rc<RefCell<Vec<(PathBuf, bool)>>> = Rc::default();
         let kept = scratch.clone();
@@ -232,7 +234,7 @@ mod tests {
         .into_iter()
         .zip(scratch.iter())
         {
-            assert_eq!(call.dir.as_deref(), Some(Path::new(CHECKOUT)));
+            in_a_tree_of_its_own(call.dir.as_deref(), ".");
             let files = call.var("TIMBER_FILES").unwrap().to_string_lossy();
             let mut expected = vec!["-c".to_string(), script(), "nix_cache".into()];
             expected.extend(["flake", "cache-darwin"].map(String::from));
@@ -265,12 +267,14 @@ mod tests {
             ("CACHIX_AUTH_TOKEN", "the host's token"),
             ("CACHIX_SIGNING_KEY", "the host's signing key"),
             ("GIT_DIR", "/elsewhere/.git"),
+            ("NIX_CONFIG", "access-tokens = github.com=a"),
         ];
         under_env(&hosts, || target.apply(&on_cachix(), &version, &given())).unwrap();
         let call = sh.calls().remove(0);
         assert_eq!(call.var("CACHIX_AUTH_TOKEN"), Some(OsStr::new(TOKEN)));
         assert_eq!(call.var("CACHIX_SIGNING_KEY"), None);
         assert_eq!(call.var("GIT_DIR"), None);
+        assert_eq!(call.var("NIX_CONFIG"), None);
         assert!(
             !call.args_text().iter().any(|a| a.contains(TOKEN)),
             "an argument holds the token"
@@ -351,14 +355,15 @@ mod tests {
         );
     }
 
-    // Requirement: Apply makes the flake in the checkout at the version's revision
+    // Requirement: Apply makes the flake in a worktree at the version's revision
 
     #[test]
-    fn a_checkout_at_another_commit_runs_nothing() {
+    fn a_checkout_given_at_another_commit_runs_nothing() {
         let store = FakeStore::new();
         let sh = StandIn::quiet("sh");
         let _git = git_at("r3", "");
         let target = target(&store);
+        target.run_in(Some(Path::new(CHECKOUT)));
         let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
         let said = refused(target.apply(&on_attic(), &version, &given()));
         assert!(

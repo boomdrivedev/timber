@@ -47,14 +47,19 @@ impl Sent {
         self.0.iter().any(|sent| text.contains(sent.as_str()))
     }
 
+    /// Whether `text` holds the credential as it is written, or in a string of
+    /// its JSON once the escapes are read.
+    pub fn repeated(&self, text: &str) -> bool {
+        self.repeated_in(text) || strings(text).any(|text| self.repeated_in(&text))
+    }
+
     /// What is said in place of every word of an answer of `status` whose
     /// `body` holds the credential, as it is written or in a string or a
     /// member's name of its JSON once the escapes are read: its status alone.
     /// None where it holds none.
     pub fn withheld(&self, status: StatusCode, body: &[u8]) -> Option<String> {
         let body = String::from_utf8_lossy(body);
-        let holds = self.repeated_in(&body) || strings(&body).any(|text| self.repeated_in(&text));
-        holds.then(|| unshown(status))
+        self.repeated(&body).then(|| unshown(status))
     }
 
     /// What is said in place of `text`, read from an answer of `status`,

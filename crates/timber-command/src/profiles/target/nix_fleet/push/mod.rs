@@ -67,12 +67,14 @@ use serde_json::Value;
 use timber_seams::{
     AppliedBy, CredentialName, Digest, Given, Head, IndexMeta, Installation, OutputSetting,
     RepositoryName, Revision, Running, Seam, SeamError, SeamResult, Source, Store, Stores, Target,
-    Verified, Why,
+    TargetPlace, Verified, Why,
 };
 
+use super::super::adapter::held_back::{self, passed, HeldBack};
 use super::super::nix_closure::{self, ClosureFile, StorePath};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
-use fleet::{Clan, Fleet};
+use crate::profiles::tree::git_with_no_hook;
+use fleet::{Clan, Fleet, NEEDED};
 use marker::{Marker, MarkerPath, Read};
 use table::{Named, Table};
 
@@ -195,10 +197,13 @@ impl ClanPush {
     }
 
     /// What `installation` runs, read through the checkout's flake.
-    fn running(&self, installation: &Installation) -> SeamResult<Marker> {
+    fn running(&self, installation: &Installation, given: &Given) -> SeamResult<Marker> {
         let table = Table::read(installation, &self.source)?;
         let (_, path) = self.marker(installation)?;
-        let read = self.fleet.read(&self.checkout, &table.machine, &path)?;
+        let named = passed(&table.pass_env, given);
+        let read = self
+            .fleet
+            .read(&self.checkout, &table.machine, &path, &named)?;
         self.held(installation, &table, &path, read)
     }
 
@@ -252,8 +257,8 @@ impl ClanPush {
     /// The checkout of `revision`: a detached worktree under the
     /// checkout's common git directory, `<common>/timber/fleet/<commit>`,
     /// made by `git worktree add --detach` the first time and reused
-    /// after; absent where the checkout holds no such revision.
-    fn worktree(&self, revision: &Revision) -> SeamResult<PathBuf> {
+    /// after; absent where the checkout holds no such revision. `git` writes it.
+    fn worktree(&self, revision: &Revision, git: &Tool) -> SeamResult<PathBuf> {
         let common = self.git(
             &["rev-parse", "--path-format=absolute", "--git-common-dir"],
             &[0],
@@ -280,7 +285,9 @@ impl ClanPush {
         let commit = String::from_utf8_lossy(&commit.stdout).trim().to_string();
         let at = common.join("timber").join("fleet").join(&commit);
         if !at.join(".git").is_file() {
-            self.git(
+            git_with_no_hook(
+                git,
+                &self.checkout,
                 &[
                     OsStr::new("worktree"),
                     OsStr::new("add"),
@@ -290,7 +297,6 @@ impl ClanPush {
                     at.as_os_str(),
                     OsStr::new(&commit),
                 ],
-                &[0],
             )?;
         }
         Ok(at)
@@ -342,10 +348,22 @@ impl Target for ClanPush {
         }])
     }
 
+    /// The machine, which runs one closure.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(Some(TargetPlace {
+            place: format!("the machine {}", table.machine),
+            also: None,
+            setting: Some("machine".into()),
+            holds_the_channel: false,
+            not_taken: None,
+        }))
+    }
+
     /// The marker's index, where the machine runs the closure the
     /// marker names.
-    fn current(&self, installation: &Installation, _given: &Given) -> SeamResult<Digest> {
-        self.running(installation).map(|marker| marker.index)
+    fn current(&self, installation: &Installation, given: &Given) -> SeamResult<Digest> {
+        self.running(installation, given).map(|marker| marker.index)
     }
 
     /// The version's one root, checked against the revision's flake and
@@ -355,7 +373,7 @@ impl Target for ClanPush {
         &self,
         installation: &Installation,
         version: &Verified,
-        _given: &Given,
+        given: &Given,
     ) -> SeamResult<()> {
         let table = Table::read(installation, &self.source)?;
         let (repository, path) = self.marker(installation)?;
@@ -379,9 +397,14 @@ impl Target for ClanPush {
                 version.version()
             ))
         })?;
-        let worktree = self.worktree(revision)?;
+        let git = held_back::git(&self.git, &table.pass_env, given);
+        let worktree = self.worktree(revision, &git)?;
         let machine = &table.machine;
-        let evaluated = self.fleet.eval_toplevel(&worktree, machine)?;
+        let named = &passed(&table.pass_env, given);
+        let held_back =
+            HeldBack::none(installation, PROFILE).of(NEEDED, &table.pass_env, given, |_| false);
+        let evaluated = self.fleet.eval_toplevel(&worktree, machine, named);
+        let evaluated = evaluated.map_err(|not| held_back.beside(not))?;
         if evaluated != root.as_str() {
             return Err(self.refused(format!(
                 "the flake at revision {revision} evaluates the toplevel of {machine} to \
@@ -389,11 +412,13 @@ impl Target for ClanPush {
                 version.version()
             )));
         }
-        self.fleet.realise(&root)?;
-        self.fleet.update(&worktree, machine)?;
+        let realised = self.fleet.realise(&root, named);
+        realised.map_err(|not| held_back.beside_refusal(not))?;
+        let updated = self.fleet.update(&worktree, machine, named);
+        updated.map_err(|not| held_back.beside(not))?;
         let head = Marker::head(version.index(), version.version(), root.as_str());
         self.fleet
-            .mark(&worktree, machine, &path, &head)
+            .mark(&worktree, machine, &path, &head, named)
             .map_err(|not| {
                 SeamError::unreadable(
                     &self.source,
@@ -404,7 +429,7 @@ impl Target for ClanPush {
                     )),
                 )
             })?;
-        let read = self.fleet.read(&worktree, machine, &path)?;
+        let read = self.fleet.read(&worktree, machine, &path, named)?;
         let marker = self.held(installation, &table, &path, read)?;
         if marker.closure != root.as_str() || &marker.index != version.index() {
             return Err(SeamError::unreadable(
@@ -418,13 +443,14 @@ impl Target for ClanPush {
                 )),
             ));
         }
+        held_back.say();
         Ok(())
     }
 
     /// The marker's index and the time it was written, where the
     /// machine runs the closure the marker names.
-    fn report(&self, installation: &Installation, _given: &Given) -> SeamResult<Running> {
-        self.running(installation).map(|marker| Running {
+    fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
+        self.running(installation, given).map(|marker| Running {
             digest: marker.index,
             converged_at: marker.at,
             note: None,

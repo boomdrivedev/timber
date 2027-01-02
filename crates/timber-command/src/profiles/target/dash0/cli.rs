@@ -16,10 +16,10 @@
 //! ```
 //!
 //! a dry run, which reaches no API, taking no `--auth-token-file`,
-//! `--api-url` or `--dataset`. Every variable whose name begins `DASH0_`
-//! is removed from its environment, with timber's own, `TIMBER_*`, and the
-//! one of the credential's own name, which holds the token where the
-//! installation's store is the run's variables; and with an empty configuration
+//! `--api-url` or `--dataset`. Of the host's variables it sees the
+//! few that every program of an adapter sees and those that the installation
+//! names in `pass_env`, and never the one of the credential's own name, which
+//! holds the token where the installation's store is the run's variables; and with an empty configuration
 //! folder there is no profile, so no setting of the host's own `dash0` is
 //! read; the token's file, in memory, is the operation's own, which the CLI
 //! alone reads.
@@ -39,20 +39,24 @@ use timber_seams::{CredentialName, SeamError, SeamResult, Source};
 use super::marker::{Held, Marker, Record};
 use crate::profiles::run::{Ran, Tool};
 
-/// The variables removed from every run's environment, beside the one of
-/// the credential's own name: every one of the host's own `dash0` settings,
-/// and timber's own.
-const DROPPED: [&str; 2] = ["DASH0_*", "TIMBER_*"];
-
 /// Where an operation reaches Dash0: the address of its API, the dataset,
-/// the credential's name, and the path of the file holding the token, which
-/// the CLI alone reads.
+/// the credential's name, the path of the file holding the token, which the CLI
+/// alone reads, and the host's variables that the installation names for it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct At<'a> {
     pub api: &'a str,
     pub dataset: &'a str,
     pub credential: &'a CredentialName,
     pub token: &'a Path,
+    pub pass_env: &'a [String],
+}
+
+impl<'a> At<'a> {
+    /// What a run sees by name, and never sees: the credential's name, and the
+    /// host's variables that the installation names.
+    fn sees(&self) -> (&'a CredentialName, &'a [String]) {
+        (self.credential, self.pass_env)
+    }
 }
 
 /// One document a dry run read: the file it is in, by its place among the
@@ -70,9 +74,14 @@ pub(super) struct Document {
 pub(super) trait Backend {
     /// Every document of `files`, read by one dry run of the CLI, which
     /// reaches no API and is handed no token, address or dataset, and sees
-    /// no variable named `credential`; the CLI's words where it refuses one.
-    fn validate(&self, credential: &CredentialName, files: &[Vec<u8>])
-        -> SeamResult<Vec<Document>>;
+    /// no variable named `credential`, and those that `pass_env` names; the
+    /// CLI's words where it refuses one.
+    fn validate(
+        &self,
+        credential: &CredentialName,
+        pass_env: &[String],
+        files: &[Vec<u8>],
+    ) -> SeamResult<Vec<Document>>;
 
     /// The dashboard `id`, the marker, as Dash0 at `at` holds it, deleted
     /// or not; none where Dash0 says it holds no such dashboard.
@@ -202,19 +211,19 @@ impl Cli {
         args
     }
 
-    /// A run in `folder` with none of the variables [`DROPPED`] and none
-    /// named `credential`, answering what it printed whatever it exits with.
+    /// A run in `folder` that sees the few variables of every program and those
+    /// that `pass_env` names, and none named `credential`, answering what it
+    /// printed whatever it exits with.
     fn ran(
         &self,
         folder: &Folder,
-        credential: &CredentialName,
+        (credential, pass_env): (&CredentialName, &[String]),
         at: Option<&At<'_>>,
         subcommand: &[&OsStr],
     ) -> SeamResult<(Vec<OsString>, Ran)> {
         let args = Cli::args(folder, at, subcommand);
-        let [dash0, timber] = DROPPED;
-        let drop = [dash0, timber, credential.as_str()];
-        let ran = self.dash0.ran(None, &args, &drop, &[])?;
+        let dash0 = self.dash0.clone().seeing(pass_env);
+        let ran = dash0.ran(None, &args, &[credential.as_str()], &[])?;
         Ok((args, ran))
     }
 
@@ -222,11 +231,11 @@ impl Cli {
     fn run(
         &self,
         folder: &Folder,
-        credential: &CredentialName,
+        sees: (&CredentialName, &[String]),
         at: Option<&At<'_>>,
         subcommand: &[&OsStr],
     ) -> SeamResult<Ran> {
-        let (args, ran) = self.ran(folder, credential, at, subcommand)?;
+        let (args, ran) = self.ran(folder, sees, at, subcommand)?;
         if ran.code == Some(0) {
             return Ok(ran);
         }
@@ -234,11 +243,10 @@ impl Cli {
     }
 }
 
-/// Whether `stderr`, what a `dashboards get` of `id` printed, says Dash0
+/// Whether `printed`, what a `dashboards get` of `id` said, says Dash0
 /// holds no such dashboard: `dashboard "<id>" not found`, in agent mode's
 /// `error` or as it printed it.
-fn not_found(stderr: &[u8], id: &str) -> bool {
-    let printed = String::from_utf8_lossy(stderr);
+fn not_found(printed: &str, id: &str) -> bool {
     let words = serde_json::from_str::<Value>(printed.trim())
         .ok()
         .and_then(|error| error.get("error")?.as_str().map(str::to_string))
@@ -250,6 +258,7 @@ impl Backend for Cli {
     fn validate(
         &self,
         credential: &CredentialName,
+        pass_env: &[String],
         files: &[Vec<u8>],
     ) -> SeamResult<Vec<Document>> {
         let folder = self.folder()?;
@@ -260,7 +269,7 @@ impl Backend for Cli {
             dir.as_os_str(),
             OsStr::new("--dry-run"),
         ];
-        let ran = self.run(&folder, credential, None, &subcommand)?;
+        let ran = self.run(&folder, (credential, pass_env), None, &subcommand)?;
         let what = || format!("what dash0 apply -f {} --dry-run read", dir.display());
         let read: Vec<DryFile> = serde_json::from_slice(&ran.stdout).map_err(|e| {
             self.unreadable(what(), format!("it printed no files' changes in JSON: {e}"))
@@ -305,9 +314,9 @@ impl Backend for Cli {
     fn marker(&self, at: &At<'_>, id: &str) -> SeamResult<Option<Held>> {
         let folder = self.folder()?;
         let subcommand = ["dashboards", "get", id, "-o", "json"].map(OsStr::new);
-        let (args, ran) = self.ran(&folder, at.credential, Some(at), &subcommand)?;
+        let (args, ran) = self.ran(&folder, at.sees(), Some(at), &subcommand)?;
         if ran.code != Some(0) {
-            if not_found(&ran.stderr, id) {
+            if ran.facts.say(|said| not_found(said, id)) {
                 return Ok(None);
             }
             return Err(self.dash0.failed(&args, &ran));
@@ -325,7 +334,7 @@ impl Backend for Cli {
         let file = folder.path().join("marker.yaml");
         self.write(&file, &marker.document(record))?;
         let subcommand = [OsStr::new("apply"), OsStr::new("-f"), file.as_os_str()];
-        self.run(&folder, at.credential, Some(at), &subcommand)
+        self.run(&folder, at.sees(), Some(at), &subcommand)
             .map(drop)
     }
 
@@ -333,14 +342,14 @@ impl Backend for Cli {
         let folder = self.folder()?;
         let dir = self.dashboards(&folder, files)?;
         let subcommand = [OsStr::new("apply"), OsStr::new("-f"), dir.as_os_str()];
-        self.run(&folder, at.credential, Some(at), &subcommand)
+        self.run(&folder, at.sees(), Some(at), &subcommand)
             .map(drop)
     }
 
     fn delete(&self, at: &At<'_>, id: &str) -> SeamResult<()> {
         let folder = self.folder()?;
         let subcommand = ["dashboards", "delete", id, "--force"].map(OsStr::new);
-        self.run(&folder, at.credential, Some(at), &subcommand)
+        self.run(&folder, at.sees(), Some(at), &subcommand)
             .map(drop)
     }
 }
@@ -514,6 +523,7 @@ mod tests {
             dataset: DATASET,
             credential: credential(),
             token,
+            pass_env: &[],
         }
     }
 
@@ -616,7 +626,7 @@ mod tests {
         ]);
         played.answers(0, &printed.to_string(), "", 0);
         let files = [b"kind: Dashboard\n".to_vec(), b"kind: CheckRule\n".to_vec()];
-        let documents = played.cli().validate(credential(), &files).unwrap();
+        let documents = played.cli().validate(credential(), &[], &files).unwrap();
         assert_eq!(
             documents,
             [
@@ -663,7 +673,7 @@ mod tests {
         played.answers(0, &printed.to_string(), "", 0);
         match played
             .cli()
-            .validate(credential(), &[b"kind: Dashboard\n".to_vec()])
+            .validate(credential(), &[], &[b"kind: Dashboard\n".to_vec()])
         {
             Err(SeamError::Unreadable(u)) => {
                 let said = u.said.unwrap();
@@ -777,14 +787,20 @@ mod tests {
         let set = [
             ("OBSERVABILITY_TOKEN", SECRET),
             ("TIMBER_FINGERPRINT_KEY", "5f5f5f"),
-            ("OBSERVABILITY_REGION", "kept"),
+            ("OBSERVABILITY_REGION", "named"),
+            ("OBSERVABILITY_OTHER", "theirs"),
         ];
+        let named = ["OBSERVABILITY_REGION".to_string()];
         under_env(&set, || {
-            let at = at(&token);
-            cli.validate(credential(), &[b"a: 1\n".to_vec()]).unwrap();
+            let at = At {
+                pass_env: &named,
+                ..at(&token)
+            };
+            let files = [b"a: 1\n".to_vec()];
+            cli.validate(credential(), &named, &files).unwrap();
             cli.marker(&at, &marker().id()).unwrap();
             cli.put_marker(&at, &marker(), &record()).unwrap();
-            cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();
+            cli.apply(&at, &files).unwrap();
             cli.delete(&at, "sluice").unwrap();
         });
         let runs = played.runs();
@@ -795,7 +811,8 @@ mod tests {
                 assert!(!line.starts_with("TIMBER_"), "{line}");
                 assert!(!line.starts_with("OBSERVABILITY_TOKEN"), "{line}");
             }
-            assert!(run.env.iter().any(|l| l == "OBSERVABILITY_REGION=kept"));
+            assert!(run.env.iter().any(|l| l == "OBSERVABILITY_REGION=named"));
+            assert!(!run.env.iter().any(|l| l.starts_with("OBSERVABILITY_OTHER")));
         }
     }
 
@@ -836,7 +853,8 @@ mod tests {
         let (cli, token) = (played.cli(), played.token());
         under_env(&set, || {
             let at = at(&token);
-            cli.validate(credential(), &[b"a: 1\n".to_vec()]).unwrap();
+            cli.validate(credential(), &[], &[b"a: 1\n".to_vec()])
+                .unwrap();
             cli.marker(&at, &marker().id()).unwrap();
             cli.put_marker(&at, &marker(), &record()).unwrap();
             cli.apply(&at, &[b"a: 1\n".to_vec()]).unwrap();

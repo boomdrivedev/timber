@@ -1,3 +1,0 @@
-# A drop written as one name.
-drop = "FLY_*"
-apply = [["flyctl", "deploy"]]

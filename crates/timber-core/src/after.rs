@@ -71,8 +71,8 @@ use serde_json::{json, Value};
 use timber_seams::{
     Act, Asker, Audience, Branch, Cause, ChannelId, Claim, ClaimKind, ComponentName,
     DeclaredChannel, DeclaredInstallation, Digest, DriveStore, Envelope, InstallationName, Moved,
-    NamedSigner, Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId,
-    Source, UnknownKey, Why,
+    NamedSigner, Promotion, Required, Seam, SeamError, SeamResult, Seams, SignerId, Source,
+    UnknownKey, Why,
 };
 
 use crate::check::{self, Asked, Chained, Gathered, Subject};
@@ -80,9 +80,11 @@ use crate::machines;
 use crate::moves::Counting;
 use crate::names;
 use crate::promotion::{head_counts, held, moved, timed, Asking, HeadCounts, Move, Moving, Wants};
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
-    acted_reports, answer_json, channels_at, chosen, declared, policy_at, recorded, tell, History,
-    Landed, Promoted, Refusing, ReportClaim, Reported, Reports, BOUND,
+    acted_reports, answer_json, chosen, declared, policy_at, policy_channels_at, recorded, tell,
+    Governed, History, Landed, Promoted, Refusing, ReportClaim, Reported, Reports, VersionsOf,
+    BOUND,
 };
 
 /// An installation's newest report: the digest of the claim's envelope
@@ -451,47 +453,52 @@ fn each_channel<S: Serializer>(
 /// channel ([`recorded`];
 /// timbers-records-are-events-of-its-store-for-each-drive).
 pub fn follow(seams: &Seams, history: &History, ask: &FollowAsk) -> SeamResult<Follows> {
-    follow_at(seams, history, ask, history.head(&ask.branch))
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
+    follow_at(seams, history, ask, newest.map(|known| known.landed))
 }
 
-/// [`follow`] under the policy at `head`, which a publish of a branch gives as
-/// the branch's newest landing ([`crate::release`]).
-pub(crate) fn follow_at(
+/// [`follow`] under the policy at `head`, which the caller read as the newest
+/// landing of the branch: a publish of a branch ([`crate::release`]), and one
+/// who says as of when it is known ([`crate::release::newest_known`]).
+pub fn follow_at(
     seams: &Seams,
     history: &History,
     ask: &FollowAsk,
-    head: SeamResult<Revision>,
+    head: SeamResult<Landed>,
 ) -> SeamResult<Follows> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: head.clone().ok(),
+        revision: judged_at(&head, history, &ask.branch),
         component: ask.component.clone(),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = head.and_then(|head| reports_followed(seams, history, ask, &head, &mut refusing));
+    let answer = head.and_then(|head| reports_followed(seams, history, ask, head, &mut refusing));
     recorded(seams, answer, refusing)
 }
 
-/// The move on reports `ask` names, under the policy at `head`, its refusals of
+/// The move on reports `ask` names, under the policy at `at_head`, its refusals of
 /// the whole act unrecorded, `refusing` naming the component it resolved; each
 /// channel's refusal recorded on its own.
 fn reports_followed(
     seams: &Seams,
     history: &History,
     ask: &FollowAsk,
-    head: &Revision,
+    at_head: Landed,
     refusing: &mut Refusing,
 ) -> SeamResult<Follows> {
     // The head, landed
     // (the-policy-is-read-from-a-landed-revision), the component it
     // declares (a-version-belongs-to-a-declared-component), and the
-    // channels in force of it that an `after` makes
+    // channels in force of it that an `after` makes, of another branch than
+    // the default one its own alone, and of that one none that a pattern makes
     // (a-channel-is-its-component-and-its-name).
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, head)?;
     let declared = declared(seams.policy.as_ref(), &at_head)?;
-    let component = chosen(&declared, ask.component.as_ref(), head)?;
+    let component = chosen(&declared, ask.component.as_ref(), at_head.revision())?;
     refusing.component = Some(component.name.clone());
-    let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), &at_head)?
+    let governed = Governed::of(seams, at_head.branch())?;
+    let channels = policy_channels_at(seams.policy.as_ref(), &at_head)?;
+    let mut left: Vec<DeclaredChannel> = governed
+        .moved_by_the_policy(channels)
         .into_iter()
         .filter(|c| c.channel.component_name() == component.name)
         .filter(|c| c.moves_on_reports() || c.moves_on_requirements())
@@ -518,7 +525,7 @@ fn reports_followed(
     // the policy lets claim a report, which they count through
     // (a-claim-counts-only-through-a-signer-the-policy-names); what stops
     // reading either is each report's answer.
-    let installations = seams.policy.installations(at_head.revision());
+    let installations = governed.installations(seams.policy.as_ref(), &at_head);
     let reporters = reporters(seams, &at_head);
 
     // 2 to 4: each channel on its own
@@ -694,7 +701,9 @@ fn on_requirements(
     // 2: the versions its bound channel's chain moved to, newer than its
     // head, each once by its newest promotion to it, newest first; and each
     // of them where the head does not count, since such a head says nothing
-    // of where the channel is.
+    // of where the channel is. One of another branch, which a person moved the
+    // bound channel to, the policy takes no further
+    // (each-bolt-moves-an-alpha-channel-of-its-own).
     let Some(bound) = listed.bound_channel() else {
         return Ok(None);
     };
@@ -706,12 +715,14 @@ fn on_requirements(
         }
         None => None,
     };
+    let of = VersionsOf::branch(seams.landing.as_ref(), f.at_head.branch())?;
     let mut candidates: Vec<(Digest, Moved)> = Vec::new();
     for (digest, promotion) in promotions(drive_store, &bound)?.into_iter().rev() {
         let newer = counted.is_none_or(|at| {
             check::by_version(&promotion.to.version, &at.version) == std::cmp::Ordering::Greater
         });
         if newer
+            && of.names(&promotion.to.version)
             && !candidates
                 .iter()
                 .any(|(_, c)| c.index == promotion.to.index)

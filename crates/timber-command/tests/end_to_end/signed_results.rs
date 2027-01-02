@@ -111,8 +111,6 @@ fn unname(root: &Path, name: &str) {
 fn a_pushed_folder_is_published_by_the_result_its_landing_names() {
     let scratch = Scratch::new();
     let repo = &scratch.repo;
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     scratch.named("acme/site");
     let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));
     let pool = StandIn::start();

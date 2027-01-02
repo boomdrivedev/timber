@@ -8536,6 +8536,7 @@ dependencies = [
  "sigstore-verify",
  "sluice-core",
  "sluice-seams",
+ "sluice-setup",
  "ssh-key",
  "tar",
  "tempfile",
@@ -8552,6 +8553,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "url",
+ "uuid",
  "weir-attach",
  "weir-bounded",
  "weir-instance",
@@ -8603,6 +8605,7 @@ dependencies = [
  "tempfile",
  "timber-fakes",
  "timber-seams",
+ "timber-starts",
  "timber-verify",
  "toml 0.9.12+spec-1.1.0",
  "weir-sign",
@@ -8640,6 +8643,17 @@ dependencies = [
  "url",
  "weir-duration",
  "zeroize",
+]
+
+[[package]]
+name = "timber-starts"
+version = "0.0.0"
+dependencies = [
+ "jiff 1.1.0",
+ "serde",
+ "serde_json",
+ "timber-verify",
+ "wasm-bindgen",
 ]
 
 [[package]]

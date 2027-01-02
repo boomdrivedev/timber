@@ -50,6 +50,7 @@ fn site_built(world: &World) {
 /// `lib` at the head.
 fn published(world: &World) {
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     site_built(world);
     let web = world.publish_one(&Ask {
         revision: world.start.clone(),
@@ -87,7 +88,7 @@ fn holds() -> impl Strategy<Value = Holds> {
 
 /// A world whose publishers left three versions, each kept as its
 /// publisher recorded it: `web` 0.1.0 published at the start on
-/// `release` alone by a publisher that signed no link, whose index carries no
+/// `release` alone, the default branch then, by a publisher that signed no link, whose index carries no
 /// link; `lib` 0.2.0 at the head on `main` with an index that names no notes;
 /// and `lib` 0.3.0 at the revision after it on `main` by two hosts in turn,
 /// its index carrying both links; and a deployer's report of `srv`,
@@ -104,6 +105,7 @@ fn kept() -> Kept {
     let world = World::new();
     let release = Branch::new("release");
     world.fakes.landing.land(&release, &world.start);
+    world.fakes.landing.defaults_to(&release);
     site_built(&world);
     let mut before_links = world.fakes.seams();
     before_links.store = Box::new(world::BeforeLinks(world.fakes.store.clone()));
@@ -121,6 +123,7 @@ fn kept() -> Kept {
         matches!(web.components[0].1, Ok(Published::Version { .. })),
         "{web:?}"
     );
+    world.fakes.landing.defaults_to(&world.main);
     world::published_before_notes(&world);
     let next = world.next("feat: lib grows again");
     let laptop = SignerId::new("laptop");

@@ -11,11 +11,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::printed::without_secrets;
 use crate::{
-    standing, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId, Check,
-    CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
-    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, Ran, RepositoryName,
-    RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
+    standing, without_keys, ArtifactMeta, Asker, Branch, BuildId, BuildTask, Cause, ChannelId,
+    Check, CheckWanting, ClaimKind, ComponentName, Digest, InstallationId, InstallationName,
+    MisnamedClaim, Moved, Outcome, OutputName, PolicyDigests, PromotionPolicy, ProvenAt, Ran,
+    RepositoryName, RequiredClaim, Revision, SignerId, SoakTime, Suite, Team,
 };
 
 /// What every seam operation answers: what was asked, or [`SeamError`].
@@ -72,7 +73,7 @@ impl SeamError {
     pub fn absent(source: &Source, what: impl Into<String>) -> Self {
         SeamError::Absent(Absent {
             source: source.clone(),
-            what: what.into(),
+            what: source.shows(what.into()),
         })
     }
 
@@ -81,7 +82,7 @@ impl SeamError {
         SeamError::Refused(Refusal {
             source: source.clone(),
             why,
-            said,
+            said: said.map(|said| source.shows(said)),
             unrecorded: None,
         })
     }
@@ -91,10 +92,20 @@ impl SeamError {
     pub fn unreadable(source: &Source, what: impl Into<String>, said: Option<String>) -> Self {
         SeamError::Unreadable(Unreadable {
             source: source.clone(),
-            what: what.into(),
-            said,
+            what: source.shows(what.into()),
+            said: said.map(|said| source.shows(said)),
             ended: None,
+            by_the_system: false,
+            tried: Tried::Read,
         })
+    }
+
+    /// This answer, of a program that ran for `tried`, where it is unreadable.
+    pub fn tried(mut self, tried: Tried) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.tried = tried;
+        }
+        self
     }
 
     /// This answer, whose program ended as `ended` says, where it could not
@@ -102,6 +113,15 @@ impl SeamError {
     pub fn ended(mut self, ended: Option<Ended>) -> Self {
         if let SeamError::Unreadable(u) = &mut self {
             u.ended = ended;
+        }
+        self
+    }
+
+    /// This answer, whose words are the operating system's and none of a program's,
+    /// where it could not be read for that.
+    pub fn by_the_system(mut self) -> Self {
+        if let SeamError::Unreadable(u) = &mut self {
+            u.by_the_system = true;
         }
         self
     }
@@ -129,7 +149,13 @@ impl SeamError {
         match self {
             SeamError::Absent(a) => format!("{} holds no {}", a.source, a.what),
             SeamError::Refused(r) => format!("{} refused: {}", r.source, r.why),
-            SeamError::Unreadable(u) => format!("{} could not read {}", u.source, u.what),
+            SeamError::Unreadable(u) => match u.tried {
+                Tried::Read => format!("{} could not read {}", u.source, u.what),
+                Tried::Install => {
+                    format!("{} could not install packages with {}", u.source, u.what)
+                }
+                Tried::Deploy => format!("{} could not deploy with {}", u.source, u.what),
+            },
         }
     }
 
@@ -227,6 +253,27 @@ pub struct Unreadable {
     /// that and none of its words. No written form holds it.
     #[serde(skip)]
     pub ended: Option<Ended>,
+    /// Whether the words are the operating system's, which could not start the
+    /// program, as one that is missing, or not follow it, so that they repeat
+    /// nothing that the program was handed. No written form holds it.
+    #[serde(skip)]
+    pub by_the_system: bool,
+    /// What the program ran for, which timber's own words name. The answer is
+    /// unreadable for each, since nobody knows then what is there. No written form
+    /// holds it.
+    #[serde(skip)]
+    pub tried: Tried,
+}
+
+/// What a program that failed ran for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tried {
+    #[default]
+    Read,
+    /// The packages of a target's program.
+    Install,
+    /// To put a version there.
+    Deploy,
 }
 
 /// How a program that failed ended: with an exit code, or by timber at the
@@ -253,6 +300,28 @@ pub enum Read {
         at: u64,
         said: String,
     },
+    /// By git's own copy of a landing's remote, as a person's pull or fetch
+    /// left it, where the source did not answer, for `said`, its own words, and
+    /// timber's own copy lacks it. git keeps no moment of that read, so `at`,
+    /// `merged_at` in its JSON, is the date of the commit asked about. Only
+    /// [`Landing::landed`](crate::Landing::landed) answers so.
+    Merged {
+        #[serde(rename = "merged_at", with = "utc_text")]
+        at: u64,
+        said: String,
+    },
+}
+
+impl Read {
+    /// Where the source did not answer, the moment that proves how new the
+    /// answer is, and the source's own words; none where it did.
+    pub fn away(&self) -> Option<(ProvenAt, &str)> {
+        match self {
+            Read::Source => None,
+            Read::Kept { at, said } => Some((ProvenAt::Read(*at), said)),
+            Read::Merged { at, said } => Some((ProvenAt::Merged(*at), said)),
+        }
+    }
 }
 
 /// `seconds` since the Unix epoch as an RFC 3339 time in UTC, the civil
@@ -377,9 +446,25 @@ impl Source {
     }
 
     /// The repository's history, read through git: `at` the remote that
-    /// holds the shared history, or `local` for the repository's own.
+    /// holds the shared history, or `local` for the repository's own; an
+    /// address with no secret that it holds.
     pub fn history(at: impl fmt::Display) -> Self {
+        let at = without_secrets(&at.to_string());
         Source::new(Seam::History, format!("git, {at}"))
+    }
+
+    /// `words` as an answer of this source shows them. The landing and the
+    /// history are read from git's remotes, whose addresses can hold a token
+    /// that a person wrote there, and both timber's words and git's name the
+    /// address: there each is shown with no secret
+    /// (timber-keeps-no-credential). No answer shows a key that timber read
+    /// ([`without_keys`]).
+    fn shows(&self, words: String) -> String {
+        let words = without_keys(words);
+        match self.seam {
+            Seam::Landing | Seam::History if words.contains("://") => without_secrets(&words),
+            _ => words,
+        }
     }
 
     /// The host itself, by the file or directory of its own it read: the

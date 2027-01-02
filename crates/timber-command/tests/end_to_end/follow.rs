@@ -21,6 +21,7 @@
 
 use crate::keyless::StandIn;
 use crate::scratch;
+use crate::starts;
 
 use std::fs;
 use std::path::PathBuf;
@@ -72,10 +73,6 @@ impl Host {
         let scratch = Scratch::new();
         scratch.named("agentplot/follow");
         let repo = &scratch.repo;
-        // The shared history the version's name is claimed in
-        // (the-version-is-derived-and-claimed-before-anything-is-packed).
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");
@@ -276,8 +273,10 @@ impl Host {
         )]
         .into_iter()
         .collect();
-        let cli = timber_command::Cli::try_parse_from(["timber", "apply", "srv", "--json"])
-            .expect("the arguments parse");
+        // A job's apply works under the start that its dispatch names.
+        let start = starts::started(binding.seams.drive_store.as_ref(), "repository", "srv");
+        let args = ["timber", "apply", "srv", "--start", &start, "--json"];
+        let cli = timber_command::Cli::try_parse_from(args).expect("the arguments parse");
         let mut out = Vec::new();
         let code = timber_command::run(&cli, &Ok(binding), &repo.path, &mut out);
         let json = serde_json::from_slice(&out).unwrap_or_else(|e| {

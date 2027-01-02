@@ -5,6 +5,10 @@ rust = "1.99.1"
 # The C compiler and linker of every archive (crates/timber/dist.sh).
 zig = "0.17.1"
 "cargo:cargo-zigbuild" = "0.24.1"
+# It builds the archive of the rule of when as WebAssembly
+# (crates/timber-verify/build-wasm.sh). It is the release of the crate
+# wasm-bindgen that Cargo.lock locks.
+"cargo:wasm-bindgen-cli" = "0.2.127"
 # devenv.nix carries the same release for the shell; site:toolchain compares
 # them.
 bun = "1.4.4"

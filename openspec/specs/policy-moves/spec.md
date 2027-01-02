@@ -35,6 +35,43 @@ SHALL move no channel, and SHALL tell nothing to move one (20,
 - **WHEN** `0.2.0` is published, `beta` follows each publish, and `timber follow` does not run
 - **THEN** `beta` names nothing new, and its chain holds no new promotion
 
+### Requirement: The policy's move reads the newest landing that is known
+
+The landed head that `timber follow` reads SHALL be the governed branch's
+newest landing, also where the clone's own branch is behind it. Where the
+landing's remote does not answer, it SHALL be the newest that the clone last
+read. The move SHALL then go on, and SHALL warn with the remote's words and
+with the commit and the time that the policy is from, since each apply judges
+the move again.
+
+#### Scenario: A clone behind another's merge
+
+- **WHEN** another clone landed a policy that makes `beta` manual, and `timber follow 0.2.0` runs in a clone whose own `main` lacks it
+- **THEN** `beta` does not move, and the answer's `policy_at` is the newer landing
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the landing's remote does not answer, and `timber follow` runs, with a version or with none
+- **THEN** it goes on by the newest policy that the clone read, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber follow` runs
+- **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
+
+### Requirement: A branch's move moves that branch's own channel alone
+
+Where `timber follow` goes by another branch than the default one, with a version
+or with none, and where a publish of that branch moves channels, it SHALL move the
+branch's own channel alone
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). Any other
+channel that the branch's policy names SHALL be left out of the answer.
+
+#### Scenario: A bolt whose policy moves beta
+
+- **WHEN** `bolt/x`'s policy has `beta` and `alpha/x` follow each publish, and 0.3.0 is published on `bolt/x`
+- **THEN** `alpha/x` moves to 0.3.0, and `beta` stays where it is
+
 ### Requirement: The channels that follow each publish come from the policy seam
 
 The policy's move on a publish SHALL read, at the governed branch's
@@ -467,6 +504,17 @@ which every requirement holds
 
 - **WHEN** `eu` comes after `us`, names `soak_time = "1h"` and requires a passed test of `smoke` on `us`, `us` has run `0.4.0` for two hours, and `0.4.0`'s index carries that test
 - **THEN** `timber follow` moves `eu`'s channel to `0.4.0`
+
+### Requirement: A move on requirements takes no other branch's version
+
+A move on requirements SHALL pass over each version of the bound channel
+that is of another branch than the one it goes by, whoever moved that channel
+to it (`each-bolt-moves-an-alpha-channel-of-its-own`).
+
+#### Scenario: A bolt's version that a person moved beta to
+
+- **WHEN** a person moved `beta` to 9.0.0-bolt.x.1, and `timber follow` runs on `main`
+- **THEN** `stable` is not moved to it, and moves to the newest of `main`'s versions on `beta` for which every requirement holds
 
 ### Requirement: A move on requirements is held back by no head that does not count
 

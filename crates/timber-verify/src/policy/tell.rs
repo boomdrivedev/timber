@@ -7,12 +7,16 @@
 //! [adapters.tracker.tells.deployment]
 //! program     = ["tracker", "deploys", "add"]
 //! credentials = "value"
-//! credential  = "TRACKER_TOKEN"   # the variable that holds the key
+//! credential  = "TRACKER_TOKEN"  # the variable that holds the key
 //! ```
+//!
+//! The variables of the host's that the program sees beside the few are named by
+//! the table of the integration, `pass_env`, and by no definition.
 
 use toml::{Table, Value};
 
 use super::json_of;
+use super::pass_env::{pass_env, PASS_ENV};
 
 /// The variables that a program needs as the host gives them, which no
 /// credential stands in.
@@ -58,9 +62,15 @@ pub(super) struct Tell {
 }
 
 /// The tell that the `tells` of the definition named `adapter` holds;
-/// `own` where the definition is one of timber's. A table outside its form
-/// is the words that refuse it.
-pub(super) fn tell_of(adapter: &str, tells: &Value, own: bool) -> Result<Tell, String> {
+/// `own` where the definition is one of timber's; `by`, the names of the
+/// integrations that tell by it. A table outside its form is the words that
+/// refuse it.
+pub(super) fn tell_of(
+    adapter: &str,
+    tells: &Value,
+    own: bool,
+    by: &[&str],
+) -> Result<Tell, String> {
     let named = format!("[adapters.{adapter}]");
     let held = tells
         .as_table()
@@ -83,7 +93,32 @@ pub(super) fn tell_of(adapter: &str, tells: &Value, own: bool) -> Result<Tell, S
             settings: names.map(str::to_string).collect(),
         });
     }
-    program_of(&format!("[adapters.{adapter}.tells.deployment]"), tell)
+    let table = format!("[adapters.{adapter}.tells.deployment]");
+    if let Some(names) = tell.get(PASS_ENV) {
+        return Err(passes_nothing(&table, names, adapter, by));
+    }
+    program_of(&table, tell)
+}
+
+/// The words that refuse `names`, the `pass_env` of the tell `table` of `adapter`,
+/// with the line to write in the table of each integration of `by`, or in that of
+/// the adapter's own name where there is none.
+fn passes_nothing(table: &str, names: &Value, adapter: &str, by: &[&str]) -> String {
+    let items = names.as_array();
+    let items = items.map(|items| items.iter().map(Value::as_str));
+    let line = match pass_env(items) {
+        Ok(_) => names.to_string(),
+        Err(_) => "[\"<variable>\"]".to_string(),
+    };
+    let by = if by.is_empty() { &[adapter] } else { by };
+    let tables: Vec<String> = by
+        .iter()
+        .map(|name| format!("[integrations.{name}]"))
+        .collect();
+    format!(
+        "{table} names {PASS_ENV}, and a definition passes nothing of the host's to its program: write {PASS_ENV} = {line} in {} in its place",
+        tables.join(" and in ")
+    )
 }
 
 /// The tell that `tell`, the table named `table`, gives by a program.

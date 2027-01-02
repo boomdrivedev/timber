@@ -178,6 +178,12 @@ pub fn scenarios() -> Vec<Scenario<dyn LandingRig>> {
             run: each_branchs_newest_landing,
         },
         Scenario {
+            name: "the default branch",
+            plays: None,
+            cites: &[77],
+            run: the_default_branch,
+        },
+        Scenario {
             name: "results recorded at a revision",
             plays: None,
             cites: &[78, 104],
@@ -416,7 +422,7 @@ fn as_fetched(read: &Read, since: u64, words: &str, asked: &str) {
                 "{asked} did not carry the remote's words unchanged"
             );
         }
-        Read::Source => panic!("{asked} said it was read from the landing, which was unreachable"),
+        read => panic!("{asked} said it was read {read:?}, not from the copy as last fetched"),
     }
 }
 
@@ -535,6 +541,16 @@ fn each_branchs_newest_landing(rig: &dyn LandingRig) {
             .any(|l| l.branch == bolt || l.revision == first),
         "newest answered {bolt}, deleted, or {first}, landed before {second}: {newest:?}"
     );
+}
+
+/// The default branch is the one that the repository names, whatever another
+/// branch lands.
+fn the_default_branch(rig: &dyn LandingRig) {
+    let branch = rig.branch();
+    rig.landed(&[]);
+    rig.landed_on(&Branch::new("bolt/x"), &[]);
+    let answered = ok(rig.landing().default_branch(), "the default branch");
+    assert_eq!(answered, branch, "another branch is the default one");
 }
 
 /// A result of `check` on the build `site@4f2a9c1`, by `signer`.

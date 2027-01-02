@@ -20,10 +20,10 @@ use timber_conformance::{not_applicable, run, Rig};
 use timber_fakes::FakeSigner;
 use timber_seams::domain::{Root, Tree};
 use timber_seams::{
-    ActRefused, Chain, ChannelId, ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore,
-    Envelope, HeldReports, InstallationName, Moved, Promotion, Publish, Read, Record,
-    RepositoryName, Revision, Satisfied, SeamError, SeamResult, Signer, SignerId, StoreSync,
-    Version, Why,
+    ActId, ActRefused, AppliedTo, ApplyAnswer, ApplyEnd, ApplyRecord, Chain, ChannelId,
+    ChannelName, ComponentName, DeclaredPolicy, Digest, DriveStore, Envelope, HeldReports,
+    InstallationName, Moved, Promotion, Publish, Read, Record, RepositoryName, Revision, Satisfied,
+    SeamError, SeamResult, Signer, SignerId, StoreSync, Version, Why,
 };
 use weir_attach::{CallLabels, HostKey, KeyError, KeyName, KeyStore};
 use weir_bounded::Halt;
@@ -192,6 +192,15 @@ impl DriveStore for DriveRig {
     fn record(&self, r: &Record) -> SeamResult<()> {
         self.alone(|alone| alone.record(r))
     }
+    fn record_apply(&self, r: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.alone(|alone| alone.record_apply(r))
+    }
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.alone(|alone| alone.apply_events(of))
+    }
     fn published(&self, c: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.alone(|alone| alone.published(c))
     }
@@ -338,6 +347,7 @@ fn the_drive_stores_group_over_timber_local() {
             "a drive store never read from its source",
             "a policy recorded as last read",
             "signed policies as last read",
+            "a begin that waits",
         ],
         "{report:?}"
     );
@@ -742,6 +752,96 @@ fn a_second_jobs_copy_still_behind_past_its_wait_is_unreadable_and_never_absent(
         other => panic!("a copy behind its object answered {other:?}"),
     }
     cloud.let_pulls_go("apply");
+}
+
+/// The object is slow to take the end of a job's deploy, so the write's own
+/// wait runs out. The job sleeps between two looks at its store, as an apply
+/// does while it waits for the cloud, and its sync goes on meanwhile, so the end
+/// reaches the object before the job goes.
+#[test]
+fn a_jobs_sync_goes_on_while_the_job_sleeps() {
+    let cloud = Cloud::start();
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("apply"));
+    let apply = on_a_runner(runner.path(), &endpoint, &cloud, SYNCING);
+    apply.reach().unwrap();
+    cloud.hold_pushes_of("apply");
+
+    let id = |n: u32| ActId::parse(&format!("019b2f1e-7c40-7a11-9e2d-{n:012x}")).unwrap();
+    let end = ApplyRecord::End {
+        end: ApplyEnd {
+            of: AppliedTo {
+                component: ComponentName::new("lib"),
+                installation: InstallationName::new("live"),
+            },
+            start: id(1),
+            run: id(2),
+            answer: ApplyAnswer::Converged {
+                index: Digest::of(b"0.2.0's index"),
+            },
+            at: MOMENT,
+        },
+        with: None,
+    };
+    let impatient = apply.clone().syncing(Duration::from_millis(100));
+    match impatient.record_apply(&end) {
+        Err(SeamError::Unreadable(_)) => {}
+        other => panic!("a write that the object holds answered {other:?}"),
+    }
+    assert_eq!(cloud.log(), Vec::<String>::new());
+
+    cloud.let_pushes_go("apply");
+    let until = Instant::now() + SYNCING;
+    let mut read = apply.apply_events(None).unwrap().read;
+    while read != Read::Source && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+        read = apply.apply_events(None).unwrap().read;
+    }
+    assert_eq!(
+        read,
+        Read::Source,
+        "the sync stood still while the job slept"
+    );
+    assert_eq!(cloud.log(), ["v1.ApplyFinished"]);
+}
+
+/// A job reaches its store, which reads it from its source, and the object is slow
+/// to take the job's first event. The store is then read as it was when the job
+/// reached it, with the sync's words, and never as one that was never read.
+#[test]
+fn a_jobs_read_while_its_first_event_is_on_its_way_is_as_the_job_reached_its_store() {
+    let cloud = Cloud::start();
+    let (runner, endpoint) = (TempDir::new().unwrap(), token_endpoint_of("publish"));
+    let publish = on_a_runner(runner.path(), &endpoint, &cloud, SYNCING);
+    publish.reach().unwrap();
+    cloud.hold_pushes_of("publish");
+
+    let refused = Record::Refusal(ActRefused {
+        act: timber_seams::Act::Promote,
+        branch: None,
+        revision: None,
+        component: None,
+        version: None,
+        channel: None,
+        installation: None,
+        index: None,
+        source: timber_seams::Source::new(timber_seams::Seam::Policy, "file"),
+        words: "refused: the claim `acceptance` is wanting".into(),
+        at: MOMENT,
+    });
+    let impatient = publish.clone().syncing(Duration::from_millis(100));
+    match impatient.record(&refused) {
+        Err(SeamError::Unreadable(_)) => {}
+        other => panic!("a write that the object holds answered {other:?}"),
+    }
+    let read = publish.read();
+    cloud.let_pushes_go("publish");
+    assert_eq!(
+        read.unwrap(),
+        Read::Kept {
+            at: MOMENT,
+            said: "the store timber_d1 holds 1 events that its object has not taken".into(),
+        }
+    );
 }
 
 /// A copy whose pull has no answer yet holds none of the object's events,

@@ -44,6 +44,7 @@ mod asks;
 mod commit;
 mod newest;
 pub(crate) mod own_key;
+mod policy;
 mod records;
 
 #[cfg(test)]
@@ -63,13 +64,13 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use timber_seams::{
-    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, Newest, NoAsk, Read,
-    RecentLanding, Revision, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
+    AsksAnswered, Branch, Check, IsLanded, LandedResults, Landing, LastRead, Newest, NoAsk, Read,
+    RecentLanding, Revision, Runs, Seam, SeamError, SeamResult, SignedResult, Source, UnreadRecord,
     Verdict, Verdicts, Why,
 };
 
 use super::copy::{self, Refs, HEADS};
-use super::remote::Remote;
+use super::remote::{self, Remote};
 use super::whole;
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 use commit::{Commit, Named};
@@ -316,6 +317,19 @@ impl Sluice {
     }
 }
 
+/// `answer` on one commit as the seam says it, and how the branch was read.
+fn is_landed(answer: commit::Read, read: Read) -> IsLanded {
+    let (landed, judging) = match answer {
+        commit::Read::NotLanded => (false, None),
+        commit::Read::Landed(judging) => (true, judging),
+    };
+    IsLanded {
+        landed,
+        judging,
+        read,
+    }
+}
+
 /// `word` as a shell reads it back as one word: as it is where every
 /// character is one that no shell reads, and in single quotes otherwise.
 fn quoted(word: &str) -> String {
@@ -338,17 +352,23 @@ impl Landing for Sluice {
     /// (timber-reads-each-landing-from-its-landing-commit-alone,
     /// the-policy-is-read-from-a-landed-revision).
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
-        let opened = self.open(Some(branch))?;
-        let read = self.landed_over(&opened, revision)?;
-        let (landed, judging) = match read {
-            commit::Read::NotLanded => (false, None),
-            commit::Read::Landed(judging) => (true, judging),
+        let answer = self.open(Some(branch)).and_then(|opened| {
+            let read = self.landed_over(&opened, revision)?;
+            Ok(is_landed(read, opened.read))
+        });
+        let said = match &answer {
+            Ok(IsLanded {
+                landed: false,
+                read: Read::Kept { said, .. },
+                ..
+            }) => said.clone(),
+            Err(SeamError::Unreadable(unread)) => unread.said.clone().unwrap_or_default(),
+            _ => return answer,
         };
-        Ok(IsLanded {
-            landed,
-            judging,
-            read: opened.read,
-        })
+        match self.landed_by_gits_own(branch, revision, said)? {
+            Some(landed) => Ok(landed),
+            None => answer,
+        }
     }
 
     /// The verdicts of the signed run records, under every signer's ref
@@ -379,6 +399,16 @@ impl Landing for Sluice {
     /// remote does not answer, each as last answered from it.
     fn newest(&self) -> SeamResult<Newest> {
         self.each_newest()
+    }
+
+    /// The newest landing on the newer of the copy's line of the branch and
+    /// git's own copy's ([`Sluice::newest_last_read`]).
+    fn last_read(&self, branch: &Branch) -> SeamResult<LastRead> {
+        self.newest_last_read(branch)
+    }
+
+    fn default_branch(&self) -> SeamResult<Branch> {
+        remote::default_branch(&self.git, &self.repository, self.remote.as_deref())
     }
 
     /// The landing commits dated after `since` that name results, among the
@@ -496,6 +526,17 @@ impl Landing for Sluice {
         })
     }
 
+    /// By sluice's policy at `judging` and the task's files at `revision`.
+    fn runs(
+        &self,
+        branch: &Branch,
+        judging: &Revision,
+        revision: &Revision,
+        check: &Check,
+    ) -> SeamResult<Runs> {
+        self.runs_at(branch, judging, revision, check)
+    }
+
     /// The run records that are of no form that sluice writes, each naming
     /// the remote, the signer's ref and its path, and each signer's ref that
     /// points at no commit.
@@ -554,6 +595,37 @@ impl Sluice {
             let what = format!("{} of {id}", commit::JUDGED_AT);
             SeamError::unreadable(self.source(), what, Some(why))
         })
+    }
+
+    /// A yes for `revision` by git's own copy of the remote's `branch`, which a
+    /// pull moves and timber's does not follow, at the date of `revision`, the
+    /// remote does not answer, with its words, `said`; none where that copy says
+    /// no yes.
+    fn landed_by_gits_own(
+        &self,
+        branch: &Branch,
+        revision: &Revision,
+        said: String,
+    ) -> SeamResult<Option<IsLanded>> {
+        let Some(remote) = &self.remote else {
+            return Ok(None);
+        };
+        let copy = self.copy();
+        let Some(head) = copy.gits_own(remote, branch)? else {
+            return Ok(None);
+        };
+        let opened = Opened {
+            listed: BTreeMap::new(),
+            head: Some(head),
+            read: Read::Source,
+        };
+        let mut answer = is_landed(self.landed_over(&opened, revision)?, opened.read);
+        if !answer.landed {
+            return Ok(None);
+        }
+        let at = copy.dated(revision.as_str())?;
+        answer.read = Read::Merged { at, said };
+        Ok(Some(answer))
     }
 
     /// `value`, one that `landing` gives `Sluice-Judged-At`, resolved

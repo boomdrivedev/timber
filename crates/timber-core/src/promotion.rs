@@ -58,13 +58,14 @@ use crate::counted::{self, Counted, Waits};
 use crate::heads;
 use crate::moves::{dropped, Counting, Moves};
 use crate::names;
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::repair::brought;
 use crate::standing::{stands, Stands};
 use crate::stored::{self, Stored};
 use crate::After;
 use crate::{
-    also, answer_json, chosen, declared, policy_at, recorded, Followed, History, Landed, Refusing,
-    BOUND,
+    also, answer_json, chosen, declared, policy_at, recorded, Followed, Governed, History, Landed,
+    Refusing, BOUND,
 };
 
 /// Where a promotion moves its channel: to a version of its component,
@@ -232,9 +233,12 @@ pub enum Promoted {
 /// channel's name followed the head
 /// (a-store-profile-declares-whether-its-names-take-a-condition), none
 /// where the head is a person's move that does not count for good, so the
-/// name was not moved; and each person's move held back, with why: the head,
+/// name was not moved; each person's move held back, with why: the head,
 /// and one before it that may yet count for good
-/// (a-release-moves-only-on-a-yes-that-counts-for-good).
+/// (a-release-moves-only-on-a-yes-that-counts-for-good); and the first refusal
+/// of another store than the head's, an earlier version's, to take that
+/// version's claim, which holds back nothing here
+/// (a-published-version-stays-where-it-was-published).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Mirrored {
     pub attached: Vec<Digest>,
@@ -242,6 +246,11 @@ pub struct Mirrored {
     pub name: Option<Followed>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub held_back: Vec<HeldBack>,
+    #[serde(
+        serialize_with = "one_refusal_where_any",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub refused: Option<SeamError>,
 }
 
 /// A move of a chain that the store does not follow, by its envelope's
@@ -332,6 +341,16 @@ fn one_answer<S: Serializer>(
 /// Why, in the one form every surface renders.
 fn one_refusal<S: Serializer>(why: &SeamError, serializer: S) -> Result<S::Ok, S::Error> {
     answer_json::<()>(&Err(why.clone())).serialize(serializer)
+}
+
+/// [`one_refusal`] of `not`, or null where there is none.
+pub(crate) fn one_refusal_where_any<S: Serializer>(
+    not: &Option<SeamError>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let not = not.as_ref();
+    not.map(|not| answer_json::<()>(&Err(not.clone())))
+        .serialize(serializer)
 }
 
 /// A move as an answer shows it: the claim's body with its moment `at` as
@@ -446,9 +465,22 @@ pub(crate) fn held(drive_store: &dyn DriveStore, channel: &ChannelId) -> SeamRes
 /// through the drive store as a refusal of the act `promote`, the one write an
 /// ask makes ([`recorded`]).
 pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult<Asked> {
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
+    promote_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`promote`] by the policy at `newest`, which the caller read as the newest
+/// landing of the branch that is known, to say as of when it is
+/// ([`crate::release::newest_known`]).
+pub fn promote_at(
+    seams: &Seams,
+    history: &History,
+    ask: &PromoteAsk,
+    newest: SeamResult<Landed>,
+) -> SeamResult<Asked> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
+        revision: judged_at(&newest, history, &ask.branch),
         component: ask.component.clone(),
         version: match &ask.to {
             To::Version(version) => Some(version.clone()),
@@ -457,7 +489,7 @@ pub fn promote(seams: &Seams, history: &History, ask: &PromoteAsk) -> SeamResult
         channel: Some(ask.channel.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = asking(seams, history, ask, &mut refusing);
+    let answer = newest.and_then(|at_head| asking(seams, history, ask, at_head, &mut refusing));
     recorded(seams, answer, refusing)
 }
 
@@ -467,16 +499,20 @@ fn asking(
     seams: &Seams,
     history: &History,
     ask: &PromoteAsk,
+    at_head: Landed,
     refusing: &mut Refusing,
 ) -> SeamResult<Asked> {
-    let found = found(
-        seams,
-        history,
-        &ask.branch,
-        ask.component.as_ref(),
-        &ask.channel,
-    )?;
+    let found = found(seams, at_head, ask.component.as_ref(), &ask.channel)?;
     refusing.component = Some(found.component.name.clone());
+    let own = |version: &Version| {
+        let (policy, channel) = (seams.policy.as_ref(), &found.listed.channel);
+        found
+            .governed
+            .takes(policy, &found.at_head, channel, version)
+    };
+    if let To::Version(version) = &ask.to {
+        own(version)?;
+    }
     let m = Move {
         branch: &ask.branch,
         at_head: &found.at_head,
@@ -533,6 +569,7 @@ fn asking(
     // member its signature names
     // (the-asker-of-a-promotion-is-a-signer-the-gate-verified), the head
     // its predecessor, and the statement it is signed as.
+    own(&prepared.to.version)?;
     let promotion = Promotion {
         channel: m.listed.channel.name.clone(),
         component: m.component.name.clone(),
@@ -608,19 +645,30 @@ fn asking(
 /// that promotion and the head, and the appends before it stand
 /// (each-promotion-of-one-act-is-appended-after-its-own-predecessor).
 pub fn record_signed(seams: &Seams, history: &History, ask: &RecordAsk) -> SeamResult<Promoted> {
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
+    record_signed_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`record_signed`] by the policy at `newest`, as [`promote_at`] takes it.
+pub fn record_signed_at(
+    seams: &Seams,
+    history: &History,
+    ask: &RecordAsk,
+    newest: SeamResult<Landed>,
+) -> SeamResult<Promoted> {
     let signed = Claim::from_envelope(&ask.envelope)
         .and_then(|claim| Some((Promotion::of(&claim)?, claim.revision)));
     let promotion = signed.as_ref().map(|(promotion, _)| promotion);
     let refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: history.head(&ask.branch).ok(),
+        revision: judged_at(&newest, history, &ask.branch),
         component: promotion.as_ref().map(|p| p.component.clone()),
         version: promotion.as_ref().map(|p| p.to.version.clone()),
         channel: promotion.as_ref().map(|p| p.channel.clone()),
         index: promotion.as_ref().map(|p| p.to.index.clone()),
         ..Refusing::of(Act::Promote, ask.at)
     };
-    let answer = recording(seams, history, ask, signed);
+    let answer = recording(seams, history, ask, signed, newest);
     recorded(seams, answer, refusing)
 }
 
@@ -631,6 +679,7 @@ fn recording(
     history: &History,
     ask: &RecordAsk,
     signed: Option<(Promotion, Revision)>,
+    newest: SeamResult<Landed>,
 ) -> SeamResult<Promoted> {
     let envelope = &ask.envelope;
     let Some((promotion, revision)) = signed else {
@@ -664,14 +713,15 @@ fn recording(
     }
     let found = found(
         seams,
-        history,
-        &ask.branch,
+        newest?,
         Some(&promotion.component),
         &promotion.channel,
     )?;
     let channel = &found.listed.channel;
+    let (policy, to) = (seams.policy.as_ref(), &promotion.to.version);
+    found.governed.takes(policy, &found.at_head, channel, to)?;
     let counted = counted::counted(seams, history, &found.at_head, channel, &found.required)?;
-    carry::hand_roots(seams, history, &found.at_head)?;
+    carry::hand_known_roots(seams, history, &found.at_head)?;
     let kept = kept(
         seams,
         history,
@@ -853,31 +903,34 @@ fn recording(
     })
 }
 
-/// A channel found for a move: the branch's head, landed
+/// A channel found for a move: the landed head that the caller read
 /// (the-policy-is-read-from-a-landed-revision), the component it declares
 /// named or the only one, the channel among those the policy lists for
 /// the component, absent naming both where it lists none
-/// (a-channel-is-its-component-and-its-name), and its policy at the
+/// (a-channel-is-its-component-and-its-name), refused where the branch's
+/// policy does not govern it ([`Governed`]), and its policy at the
 /// head, absent where none is declared for it.
 pub(crate) struct Found {
     pub at_head: Landed,
     pub component: Component,
     pub listed: DeclaredChannel,
     pub required: Required,
+    pub governed: Governed,
 }
 
 pub(crate) fn found(
     seams: &Seams,
-    history: &History,
-    branch: &Branch,
+    at_head: Landed,
     component: Option<&ComponentName>,
     channel: &ChannelName,
 ) -> SeamResult<Found> {
-    let head = history.head(branch)?;
-    let at_head = Landed::check(seams.landing.as_ref(), branch, &head)?;
+    let head = at_head.revision().clone();
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, component, &head)?.clone();
     let listed = listed(seams, &at_head, channel, &component.name)?;
+    let governed = Governed::of(seams, at_head.branch())?;
+    governed.channel(&listed.channel)?;
+    governed.gate(seams.policy.as_ref(), &listed.channel)?;
     let audience = Audience::Channel(listed.channel.clone());
     let required =
         policy_at(seams.policy.as_ref(), &at_head, &audience).map_err(|not| match not {
@@ -889,6 +942,7 @@ pub(crate) fn found(
         component,
         listed,
         required,
+        governed,
     })
 }
 
@@ -1068,7 +1122,7 @@ fn prepare(
     // store names an index, the chain the claims attached there project,
     // brought into the drive store with the move
     // (timbers-gate-brings-a-channels-attached-chain-before-its-first-append).
-    carry::hand_roots(seams, history, m.at_head)?;
+    carry::hand_known_roots(seams, history, m.at_head)?;
     let mut kept = kept(seams, history, m.at_head, m.listed, m.required, counted)?;
     let last = match kept.chain.last() {
         Some(envelope) => Some((envelope.digest(), promotion_of(channel, envelope)?)),
@@ -1596,8 +1650,12 @@ pub(crate) fn kept(
 /// store has it.
 ///
 /// A store that takes no write answers in its own words, naming it, and
-/// nothing is written to another. The drive store is written nothing, and a
-/// chain it answers as last read writes nothing to any store
+/// nothing is written to another in its place. Where that is the store of an
+/// earlier move's version alone, as the registry an account has left, the
+/// head's own store is brought to the chain all the same, and the refusal
+/// stands beside that (a-published-version-stays-where-it-was-published). The
+/// drive store is written nothing, and a chain it answers as last read writes
+/// nothing to any store
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A ledger
 /// that cannot be read holds a person's move back too, so a CI job, which
 /// holds none, brings the policy's own move and leaves a person's to a host
@@ -1628,12 +1686,14 @@ pub fn mirror(
         left,
         records,
         at,
+        mut refused,
     }) = bring(held(drive_store, channel)?)?
     else {
         return Ok(Mirrored {
             attached,
             name: None,
             held_back,
+            refused: None,
         });
     };
     let name = channel_name(channel);
@@ -1657,6 +1717,9 @@ pub fn mirror(
         if last.as_ref() != Some(&claim) {
             let later = bring(chain)?;
             waits = later.is_none();
+            if let Some(later) = &later {
+                refused = refused.take().or_else(|| later.refused.clone());
+            }
             newest = later
                 .filter(|later| later.at.name == at.name)
                 .map(|later| later.index);
@@ -1674,19 +1737,23 @@ pub fn mirror(
         attached,
         name,
         held_back,
+        refused,
     })
 }
 
 /// A chain's head once it counts and the store holds each claim of its chain
-/// that counts: its claim's digest, the index that it is about, the index
-/// that the last move before it left the channel's name at, the component's
-/// records, and the version in the store its record names.
+/// that counts, but for one that another store refused: its claim's digest,
+/// the index that it is about, the index that the last move before it left
+/// the channel's name at, the component's records, and the version in the
+/// store its record names; and the first refusal of another store than that
+/// one to take an earlier move's claim.
 struct Headed<'a> {
     claim: Digest,
     index: Digest,
     left: Option<Digest>,
     records: Vec<Publish>,
     at: Stored<'a>,
+    refused: Option<SeamError>,
 }
 
 /// The head of `chain`, `channel`'s, checked by `moves` before anything is
@@ -1728,7 +1795,8 @@ fn headed<'a>(
         }
         Ok(())
     };
-    let mut left = None;
+    let index = promotion.to.index;
+    let (mut left, mut refused) = (None, None);
     for envelope in before {
         let (digest, earlier) = (envelope.digest(), promotion_of(channel, envelope)?);
         if !is_on(&earlier.to.index, &digest)? {
@@ -1739,11 +1807,18 @@ fn headed<'a>(
                 }
                 continue;
             }
-            attach(&earlier.to.index, envelope)?;
+            match attach(&earlier.to.index, envelope) {
+                Err(not @ SeamError::Refused(_))
+                    if stored::of_index_among(seams, &records, &earlier.to.index)?.name
+                        != stored::of_index_among(seams, &records, &index)?.name =>
+                {
+                    refused.get_or_insert(not);
+                }
+                answer => answer?,
+            }
         }
         left = Some(earlier.to.index);
     }
-    let index = promotion.to.index;
     if !is_on(&index, &claim)? {
         attach(&index, last)?;
     }
@@ -1754,6 +1829,7 @@ fn headed<'a>(
         left,
         records,
         at,
+        refused,
     }))
 }
 

@@ -24,8 +24,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use timber_seams::{
-    AppliedBy, CredentialName, Deploy, DeployState, Given, IntegrationName, RepositoryName,
-    SeamError, SeamResult, Secret, Stores, Telling, ToolTold, Tools, Untold, Version,
+    is_too_short_to_hide, without_keys, AppliedBy, CredentialName, Deploy, DeployState, Given,
+    IntegrationName, RepositoryName, Revision, SeamError, SeamResult, Secret, Stores, Telling,
+    ToolTold, Tools, Untold, Version,
 };
 use timber_verify::policy::{self, POLICY_FILE};
 
@@ -34,6 +35,7 @@ use crate::profiles::jira::Client;
 use crate::profiles::run::{last_line, Ran};
 use crate::profiles::sent::one_line;
 use crate::profiles::store::{recorded::Recorded, End};
+use crate::profiles::worktree::{self, Worktree};
 use github::Github;
 pub use github::DEFINITION as GITHUB;
 use jira::Jira;
@@ -44,8 +46,10 @@ use tries::{tries, Clock, Limits};
 pub struct Bound {
     /// The drive that the deploy's records are in.
     pub drive: String,
-    /// The checkout that each program runs in.
+    /// The checkout that `gh` runs in, whose files it reads none of.
     pub checkout: PathBuf,
+    /// The maker of the folder that a program of the repository's own runs in.
+    pub folders: Folders,
     /// The checkout's repository, as the binding read it.
     pub repository: SeamResult<RepositoryName>,
     /// How GitHub is told: the runs of `gh`, as [`GITHUB`] writes them.
@@ -65,6 +69,16 @@ pub struct Bound {
 
 /// The opener of stores whose every read is over in the time given.
 pub type Within = Box<dyn Fn(Duration) -> Box<dyn Stores>>;
+
+/// The maker of the version's folder: the files of the revision given, written by a
+/// git that sees of the host's variables the few and those given.
+pub type Folders = Box<dyn Fn(&Revision, &[String]) -> SeamResult<Folder>>;
+
+/// The version's folder, which goes away with this where timber made it.
+pub struct Folder {
+    pub at: PathBuf,
+    pub made: Option<Worktree>,
+}
 
 /// The maker of tellings that `timber apply` is bound to.
 pub struct Tellers(Bound);
@@ -275,7 +289,8 @@ pub(crate) fn key_of(given: &Given) -> Option<(&CredentialName, &Secret)> {
 const LINE: usize = 8;
 
 /// `words` with the text of `key` taken out wherever a tool said it, the
-/// whole and each of its lines of [`LINE`] characters or more
+/// whole and each of its lines of [`LINE`] characters or more; a whole key of fewer
+/// than four characters stays ([`is_too_short_to_hide`])
 /// (no-tool-repeats-a-secret-or-a-private-name).
 fn without(key: Option<&Secret>, words: &str) -> String {
     let Some(key) = key else {
@@ -285,7 +300,7 @@ fn without(key: Option<&Secret>, words: &str) -> String {
     let lines = key.lines().map(str::trim);
     let lines = lines.filter(|line| line.chars().count() >= LINE);
     let mut parts: Vec<&str> = std::iter::once(key.as_ref()).chain(lines).collect();
-    parts.retain(|part| !part.is_empty());
+    parts.retain(|part| !is_too_short_to_hide(part.as_bytes()));
     // The longest first, so no part of one is left by another within it.
     parts.sort_by_key(|part| std::cmp::Reverse(part.len()));
     parts.iter().fold(words.to_string(), |words, part| {
@@ -306,7 +321,7 @@ pub(crate) fn exited(ran: Ran) -> Result<Ran, String> {
         return Ok(ran);
     }
     let last = last_line(&ran.stderr).or_else(|| last_line(&ran.stdout));
-    Err(last.unwrap_or(ran.status))
+    Err(last.map_or(ran.status, without_keys))
 }
 
 /// The address of the GitHub Actions run whose settings `setting` answers;
@@ -330,9 +345,17 @@ impl Bound {
         repository: SeamResult<RepositoryName>,
         stores: Recorded,
     ) -> Bound {
+        let of = checkout.to_path_buf();
         Bound {
             drive,
             checkout: checkout.to_path_buf(),
+            folders: Box::new(move |revision, named| {
+                let made = Worktree::of(&of, revision, &worktree::tool().seeing(named))?;
+                Ok(Folder {
+                    at: made.path(),
+                    made: Some(made),
+                })
+            }),
             repository,
             github: GITHUB.to_string(),
             jira: Client::new(),

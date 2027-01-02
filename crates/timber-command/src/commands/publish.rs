@@ -28,6 +28,12 @@
 //! revision or none, it is refused where the policy binds the publish to a
 //! build in AWS ([`in_aws`]).
 //!
+//! A version's tag is claimed at the remote that the landing reads, and at the
+//! one that git names for the branch only where the landing reads none. Where
+//! neither names one, and where the repository has no remote at all, the publish
+//! is refused before anything is made, with what to write
+//! ([`has_a_shared_history`]).
+//!
 //! `--params` gives the drive and the branch from a file, as a kind's launch
 //! carries them ([`params`]).
 //!
@@ -48,8 +54,10 @@
 //! of its own and each version it took, and, where one could not be read
 //! or the index names no cause, why and what follows
 //! (each-version-carries-the-path-of-what-caused-it).
-//! The exit is the worst of the components' answers, the policy's and the
-//! declarations'; a revision that declares no component fails nothing.
+//! Where the newest merge that changed a component has no version, a line names
+//! the merges that wait for the next one ([`waiting`]).
+//! The exit is the worst of the components' answers, of the files that the
+//! merge should have and lacks, the policy's and the declarations'; a revision that declares no component fails nothing.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -59,16 +67,17 @@ use ssh_key::rand_core::{OsRng, RngCore as _};
 use timber_core::carry::{ChannelCarried, Rooted, VersionCarried};
 use timber_core::release::{self, Acting, Caller, Follow, ReleaseAsk, Released};
 use timber_core::{
-    answer_json, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry, Publish,
-    Published, Said, Unsaid, LOCAL,
+    answer_json, makes_versions, publish, Ask, DeclaredAt, Declares, History, Moved, MovedEntry,
+    NotBuilt, Publish, Published, Said, Unsaid, Waiting, LOCAL,
 };
 use timber_seams::{
-    printable, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId, Source, Why,
-    BOUND,
+    printable, without_secrets, Branch, ComponentName, Mark, Seam, SeamError, SeamResult, SignerId,
+    Source, Why, BOUND,
 };
 
 use crate::commands::asked::{self, Moves};
 use crate::commands::{follow, in_aws, now, params};
+use crate::profiles::landing::ORIGIN;
 use crate::{render, unsigned, visibility, Binding};
 
 #[derive(Debug, Args)]
@@ -124,20 +133,22 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    // Of a branch that makes no versions alone, whose publish is refused.
+    // A checkout with no working tree asks the landing nothing.
+    let has_a_tree = |b: &Binding| b.history(at).is_ok_and(|h| h.workdir().is_some());
+    let left_out = match binding {
+        Ok(bound) if has_a_tree(bound) => follow::left_out(binding, at, &args.branch),
+        _ => None,
+    };
+    let mut warnings: Vec<String> = left_out.into_iter().collect();
+    warnings.extend(render::warnings_of(binding));
     let Some(revision) = &args.revision else {
         let answer = release_of(args, binding, at);
-        let warnings = render::warnings_of(binding);
         let _ = released(out, args.json, &answer, drive, &warnings);
         return released_exit(&answer);
     };
     let answer = ask(args, revision, binding, at);
-    let _ = rendered(
-        out,
-        args.json,
-        &answer,
-        drive,
-        &render::warnings_of(binding),
-    );
+    let _ = rendered(out, args.json, &answer, drive, &warnings);
     exit(&answer)
 }
 
@@ -208,8 +219,9 @@ fn rendered(
     }
 }
 
-/// The exit of a publish: the worst of its components' answers, its
-/// policy's and its declarations', or its whole refusal's.
+/// The exit of a publish: the worst of its components' answers, of what each
+/// merge that waits should have and lacks, its policy's and its declarations',
+/// or its whole refusal's.
 fn exit(answer: &SeamResult<Publish>) -> i32 {
     match answer {
         Ok(publish) => render::worst(
@@ -217,6 +229,12 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
                 .components
                 .iter()
                 .map(|(_, a)| render::exit(a))
+                .chain(
+                    publish
+                        .waiting
+                        .iter()
+                        .filter_map(|w| w.fault().map(render::code)),
+                )
                 .chain([
                     render::exit(&publish.policy),
                     render::exit(&publish.declarations),
@@ -229,8 +247,9 @@ fn exit(answer: &SeamResult<Publish>) -> i32 {
 /// What each publish is asked over: the history of the checkout, the branch,
 /// the one component where it names one, the host's signer and the working tree
 /// that cache entries are rendered into. A checkout with no working tree is
-/// answered before anything is asked, and a publish that a build in AWS makes
-/// is refused before the signer is asked for.
+/// answered before anything is asked, and a publish that a build in AWS makes,
+/// that has no remote for its tag, or that is of a branch with no versions, is
+/// refused before the signer is asked for.
 struct Over<'a> {
     binding: &'a Binding,
     history: History,
@@ -255,6 +274,8 @@ impl<'a> Over<'a> {
             )
         })?;
         in_aws::publish(binding, &history, &branch, args.revision.as_deref())?;
+        has_a_shared_history(binding, &history, &branch)?;
+        makes_versions(binding.seams.landing.as_ref(), &branch)?;
         let signer = binding.signer.clone().ok_or_else(unsigned)?;
         let tree = tree.display().to_string();
         Ok(Over {
@@ -299,12 +320,105 @@ impl Caller for Over<'_> {
     }
 }
 
+/// Refused where neither the landing nor git names a remote for `branch` that
+/// the repository has: a version's tag is claimed in the history that every
+/// publisher shares before anything is packed, and here it would stand in this
+/// clone alone, so another clone would make the same version again
+/// (the-version-is-derived-and-claimed-before-anything-is-packed).
+fn has_a_shared_history(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
+    let remotes = history.remotes()?;
+    if remotes.is_empty() {
+        return Err(no_remote(binding, history, branch)?);
+    }
+    let words = match history.remote(branch)? {
+        Some(remote) if History::names_a_remote(&remote) && !remotes.contains(&remote) => {
+            let names = match &binding.landing_remote {
+                Some(_) => "[landing] in the bindings file".to_string(),
+                None => format!("git's branch.{branch}.remote"),
+            };
+            format!(
+                "{names} names the remote {remote}, which this repository does not have, so a \
+                 version's tag has nowhere to go. Name one that it has ({}), or add it, then \
+                 publish:\n  git remote add {remote} {ADDRESS}",
+                remotes.join(", ")
+            )
+        }
+        Some(_) => return Ok(()),
+        None => format!(
+            "neither [landing] in the bindings file nor git's branch.{branch}.remote names the \
+             remote that {branch} lands at, so a version's tag would stay in this clone, and \
+             another clone would make the same version again: add remote = \"<name>\" to the \
+             profile that [landing] names, and start the publish again. Nothing was published"
+        ),
+    };
+    let source = Source::new(Seam::Landing, BOUND);
+    Err(SeamError::refused(&source, Why::Said, Some(words)))
+}
+
+/// A remote's address, for the person to write.
+const ADDRESS: &str = "<host>:<owner>/<name>.git";
+
+/// The refusal of a publish in a repository with no remote: what is missing,
+/// why, and each line that adds it, from the commit or the branch that may be
+/// lacking to the bindings file where its `[landing]` names no remote, or gives
+/// an address, which the drive store reads no repository by. The address needs a
+/// host, since the drive store keeps a repository's records by the owner and
+/// name that its remote's address ends in
+/// (timbers-records-are-events-of-its-store-for-each-drive).
+fn no_remote(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<SeamError> {
+    let landing = binding.landing_remote.as_deref();
+    let (remote, address) = match landing {
+        Some(name) if History::names_a_remote(name) => (name, ADDRESS),
+        Some(address) if without_secrets(address) != address => {
+            (ORIGIN, "<the address that [landing] names>")
+        }
+        Some(address) => (ORIGIN, address),
+        None => (ORIGIN, ADDRESS),
+    };
+    let mut lines = Vec::new();
+    if lacks(history, branch)? {
+        let on = history.checked_out()?;
+        if on.as_ref().map_or(Ok(false), |on| lacks(history, on))? {
+            lines.push("git commit --allow-empty -m \"chore: the repository\"".to_string());
+        }
+        if on.as_ref() != Some(branch) {
+            lines.push(format!("git branch {branch}"));
+        }
+    }
+    lines.push(format!("git remote add {remote} {address}"));
+    lines.push(format!("git push -u {remote} {branch}"));
+    let mut words = format!(
+        "This repository has no remote, so timber can't tell its versions from another \
+         repository's. Add one, then publish:\n  {}",
+        lines.join("\n  ")
+    );
+    if let Some(profile) = binding
+        .landing_profile
+        .as_ref()
+        .filter(|_| landing != Some(remote))
+    {
+        words.push_str(&format!(
+            "\nand in the bindings file, under [landing]:\n  {profile} = {{ remote = \"{remote}\" }}"
+        ));
+    }
+    let source = Source::new(Seam::Landing, BOUND);
+    Ok(SeamError::refused(&source, Why::Said, Some(words)))
+}
+
+/// Whether the repository has no commit on `branch`.
+fn lacks(history: &History, branch: &Branch) -> SeamResult<bool> {
+    match history.head(branch) {
+        Ok(_) => Ok(false),
+        Err(SeamError::Absent(_)) => Ok(true),
+        Err(not) => Err(not),
+    }
+}
+
 /// Refused where the landing reads the checkout's own branches alone and git
 /// names a remote for `branch`: a newer landing, with a tighter policy, may be
-/// there, and nothing here would say so. A branch with no remote is the whole
-/// of its history ([`History::remote`]).
+/// there, and nothing here would say so.
 fn knows_the_newest(binding: &Binding, history: &History, branch: &Branch) -> SeamResult<()> {
-    if !binding.landing_reads_no_remote {
+    if binding.landing_remote.is_some() {
         return Ok(());
     }
     let Some(remote) = history.remote(branch)? else {
@@ -530,6 +644,42 @@ fn caused(out: &mut dyn Write, said: &Said) -> io::Result<()> {
     Ok(())
 }
 
+/// The one line of a component whose newest merge has no version, which names
+/// the merges that wait for the next one, and beneath it why the newest has
+/// none.
+fn waiting(out: &mut dyn Write, waits: &Waiting) -> io::Result<()> {
+    let (nothing, earlier) = if waits.by_this_merge {
+        ("", "")
+    } else {
+        (", it changed nothing there", "earlier ")
+    };
+    let mut line = format!("{}: no version from this merge{nothing}.", waits.component);
+    if waits.first {
+        line.push_str(" Its first version waits for a file that is not built.");
+    }
+    if !waits.merges.is_empty() {
+        let merges = render::merges_waiting(&waits.merges, earlier);
+        line.push_str(&format!(" {merges}."));
+    }
+    writeln!(out, "{line}")?;
+    if waits.not_built.is_empty() {
+        return render::not(out, "  ", &waits.missing);
+    }
+    for not_built in &waits.not_built {
+        match not_built {
+            NotBuilt::NoCheck { output, check } => writeln!(
+                out,
+                "  the branch's policy names no check {check}, which makes {output}"
+            )?,
+            NotBuilt::NotEnded { output, check } => writeln!(
+                out,
+                "  {check}, which makes {output}, runs after the merge and has not ended"
+            )?,
+        }
+    }
+    Ok(())
+}
+
 fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
     let publish = match answer {
         Ok(publish) => publish,
@@ -563,6 +713,7 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
         writeln!(out, "no component was touched since its last release")?;
     }
     for (component, answer) in &publish.components {
+        let waits = publish.waiting.iter().find(|w| w.component == *component);
         match answer {
             Ok(Published::Version {
                 version,
@@ -615,14 +766,30 @@ fn text(out: &mut dyn Write, answer: &SeamResult<Publish>) -> io::Result<()> {
                         writeln!(out, "{}", format!("    {line}").trim_end())?;
                     }
                 }
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
+            }
+            Ok(Published::Waiting { .. }) => {
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
             }
             Ok(Published::Unchanged { last, .. }) => match last {
                 Some(last) => writeln!(out, "{component} unchanged since {last}")?,
                 None => writeln!(out, "{component} unchanged, and never released")?,
             },
             Err(not) => {
-                writeln!(out, "{component}:")?;
-                render::not(out, "  ", not)?;
+                // A merge that waits says its own fault, which this answer is
+                // where the publish made nothing of an earlier one.
+                let said = waits.is_some_and(|w| w.fault() == Some(not));
+                if let Some(waits) = waits {
+                    waiting(out, waits)?;
+                }
+                if !said {
+                    writeln!(out, "{component}:")?;
+                    render::not(out, "  ", not)?;
+                }
             }
         }
     }
@@ -683,6 +850,7 @@ mod tests {
             moved: None,
             policy: Ok(nothing()),
             components: if declared { vec![unchanged()] } else { vec![] },
+            waiting: vec![],
             declarations,
             unknown_keys: vec![],
         }
@@ -702,6 +870,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![],
+            waiting: vec![],
         })
     }
 
@@ -714,6 +883,99 @@ mod tests {
                 last: Some("lib-v0.1.0".into()),
             }),
         )
+    }
+
+    /// `lib` at a publish of a merge that changed it or did not, two merges of
+    /// it waiting: the newest lacks its file, for `not_built`.
+    fn waits(by_this_merge: bool, not_built: Vec<NotBuilt>) -> Publish {
+        let waiting = Waiting {
+            component: ComponentName::new("lib"),
+            by_this_merge,
+            first: false,
+            merges: vec![Revision::new("d580a763ce11"), Revision::new("88d9b8263122")],
+            missing: SeamError::refused(
+                &Source::new(Seam::Landing, BOUND),
+                Why::Said,
+                Some("no result".into()),
+            ),
+            not_built,
+        };
+        let answer = match waiting.fault() {
+            Some(fault) => Err(fault.clone()),
+            None => Ok(Published::Waiting {
+                component: ComponentName::new("lib"),
+                last: None,
+            }),
+        };
+        Publish {
+            components: vec![(ComponentName::new("lib"), answer)],
+            waiting: vec![waiting],
+            ..under(Ok(declared_at(false)))
+        }
+    }
+
+    // Requirement: A publish exits not 0 only for a file that should be there
+
+    #[test]
+    fn a_merge_that_changed_nothing_exits_0_and_names_the_merges_that_wait() {
+        let publish = waits(false, vec![]);
+        assert_eq!(exit(&Ok(publish.clone())), 0);
+        let text = written(publish);
+        let line = "lib: no version from this merge, it changed nothing there. 2 earlier merges \
+                    wait for the next version: d580a763ce, 88d9b82631.\n  ";
+        assert!(text.contains(line), "{text}");
+        assert_eq!(text.matches("no result").count(), 1, "{text}");
+    }
+
+    #[test]
+    fn a_merge_whose_file_no_check_was_to_build_exits_0_and_says_which() {
+        let output = timber_seams::OutputName::new("pack");
+        let check = timber_seams::Check::new("lib:pack");
+        for (why, says) in [
+            (
+                NotBuilt::NoCheck {
+                    output: output.clone(),
+                    check: check.clone(),
+                },
+                "the branch's policy names no check lib:pack, which makes pack",
+            ),
+            (
+                NotBuilt::NotEnded { output, check },
+                "lib:pack, which makes pack, runs after the merge and has not ended",
+            ),
+        ] {
+            let publish = waits(true, vec![why]);
+            assert_eq!(exit(&Ok(publish.clone())), 0);
+            let text = written(publish);
+            let line = "lib: no version from this merge. 2 merges wait for the next version: ";
+            assert!(text.contains(line) && text.contains(says), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_component_with_no_version_says_that_its_first_one_waits() {
+        let mut publish = waits(false, vec![]);
+        publish.waiting[0].first = true;
+        let text = written(publish);
+        let line = "lib: no version from this merge, it changed nothing there. Its first version \
+                    waits for a file that is not built. 2 earlier merges wait for the next \
+                    version: d580a763ce, 88d9b82631.\n";
+        assert!(text.contains(line), "{text}");
+    }
+
+    /// The fault is said once, and is the exit too where the version of an
+    /// earlier merge was made.
+    #[test]
+    fn a_merge_that_lacks_a_file_that_should_be_there_exits_not_0() {
+        let publish = waits(true, vec![]);
+        assert_eq!(exit(&Ok(publish.clone())), render::REFUSED);
+        let text = written(publish.clone());
+        assert_eq!(text.matches("no result").count(), 1, "{text}");
+        let beside = Publish {
+            components: vec![unchanged()],
+            ..publish
+        };
+        assert_eq!(exit(&Ok(beside)), render::REFUSED);
     }
 
     /// A publish whose head was left out of the ledger warns of it after
@@ -730,6 +992,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let warning = "the head of timber_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>";
         let drive = weir_resident::store::DriveId::new("local").unwrap();
@@ -809,6 +1072,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![(ComponentName::new("lib"), Ok(published))],
+            waiting: vec![],
         };
         let lines: Vec<String> = written(publish.clone())
             .lines()
@@ -960,6 +1224,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         assert_eq!(
             written(publish.clone()),
@@ -1026,6 +1291,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let text = written(publish.clone());
         let mut beneath = Vec::new();
@@ -1058,6 +1324,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         let text = written(publish.clone());
         for named in [
@@ -1158,6 +1425,7 @@ mod tests {
             declarations: Ok(declared_at(false)),
             unknown_keys: vec![],
             components: vec![unchanged()],
+            waiting: vec![],
         };
         assert_eq!(
             written(publish.clone()),
@@ -1452,6 +1720,7 @@ mod tests {
     #[test]
     fn branch_of_a_remote_that_the_landing_does_not_read_is_refused_and_moves_nothing() {
         let host = following(&[]);
+        host.follows_origin();
         let (code, printed) = host.run_reading_no_remote(&["publish"]);
         assert_eq!(code, render::REFUSED, "{printed}");
         for words in ["[landing]", "a newer one at origin", "remote = \"origin\""] {
@@ -1460,17 +1729,176 @@ mod tests {
         nothing_recorded(&host.fakes.drive_store);
         let (code, printed) = host.run_reading_no_remote(&["publish", "HEAD"]);
         assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
     }
 
-    /// A branch with no remote is the whole of its history.
+    /// The tags that the history beside `host`'s checkout holds.
+    fn tags_at_the_shared_history(host: &Host) -> Vec<String> {
+        let shared = git2::Repository::open(host.root().join("shared.git")).unwrap();
+        let names = shared.tag_names(None).unwrap();
+        let names = names.iter().map(|name| name.unwrap().unwrap().to_string());
+        names.collect()
+    }
+
+    // Requirement: A publish needs a remote for its tag
+
+    /// With no remote named anywhere no other clone would see the tag, so
+    /// nothing is made and the words say what to write. Once the landing names
+    /// the remote, the same landing's tag goes there.
     #[test]
-    fn branch_with_no_remote_is_published_where_the_landing_reads_none() {
+    fn branch_with_no_remote_named_is_refused_before_anything_is_made() {
+        let host = following(&[]);
+        for args in [
+            &["publish"][..],
+            &["publish", "HEAD"],
+            &["publish", "--json"],
+            &["publish", "HEAD", "--json"],
+        ] {
+            let (code, printed) = host.run_reading_no_remote(args);
+            assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+            for words in [
+                "[landing]",
+                "branch.main.remote",
+                "would stay in this clone",
+            ] {
+                assert!(
+                    printed.contains(words),
+                    "{args:?}: {words} is not in {printed}"
+                );
+            }
+        }
+        nothing_recorded(&host.fakes.drive_store);
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+        let own = git2::Repository::open(&host.repo).unwrap();
+        assert_eq!(own.tag_names(None).unwrap().len(), 0);
+
+        let (code, printed) = host.run(&["publish"]);
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
+    }
+
+    /// A repository with no remote is refused before anything is made, also
+    /// where `[landing]` names a remote that it does not have.
+    #[test]
+    fn branch_of_a_repository_with_no_remote_is_refused_with_the_lines_to_write() {
+        for args in [
+            &["publish"][..],
+            &["publish", "HEAD"],
+            &["publish", "--json"],
+        ] {
+            let host = following(&[]);
+            let own = git2::Repository::open(&host.repo).unwrap();
+            own.remote_delete("origin").unwrap();
+            for (code, printed) in [host.run(args), host.run_reading_no_remote(args)] {
+                assert_eq!(code, render::REFUSED, "{args:?}: {printed}");
+                for words in [
+                    "This repository has no remote",
+                    "git remote add origin <host>:<owner>/<name>.git",
+                    "git push -u origin main",
+                ] {
+                    assert!(printed.contains(words), "{args:?}: {printed}");
+                }
+                assert!(!printed.contains("[landing]"), "{args:?}: {printed}");
+            }
+            nothing_recorded(&host.fakes.drive_store);
+            assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+            assert_eq!(own.tag_names(None).unwrap().len(), 0);
+        }
+    }
+
+    /// `timber publish` refused in `host`'s repository, which has no remote or
+    /// not the one named: each line that it gives to run.
+    fn lines_of(host: &Host, landing: Option<&str>) -> Vec<String> {
+        let (code, printed) = host.run_reading(landing, &["publish"]);
+        assert_eq!(code, render::REFUSED, "{printed}");
+        nothing_recorded(&host.fakes.drive_store);
+        let lines = printed.lines().filter_map(|line| line.strip_prefix("  "));
+        let lines = lines.map(|line| line.trim_start().to_string());
+        lines.filter(|line| line.starts_with("git ")).collect()
+    }
+
+    /// The one branch is `master`: its commits get the name that the publish
+    /// reads, and with no commit yet the first one comes before.
+    #[test]
+    fn branch_that_the_repository_lacks_is_made_by_the_lines_to_write() {
+        let host = following(&[]);
+        let own = git2::Repository::open(&host.repo).unwrap();
+        own.remote_delete("origin").unwrap();
+        let mut main = own.find_branch("main", git2::BranchType::Local).unwrap();
+        main.rename("master", false).unwrap();
+        let rest = [
+            "git branch main",
+            "git remote add origin <host>:<owner>/<name>.git",
+            "git push -u origin main",
+        ];
+        assert_eq!(lines_of(&host, None), rest);
+
+        own.set_head("refs/heads/trunk").unwrap();
+        let first = "git commit --allow-empty -m \"chore: the repository\"";
+        assert_eq!(lines_of(&host, None), [&[first], &rest[..]].concat());
+        own.set_head("refs/heads/main").unwrap();
+        assert_eq!(lines_of(&host, None), [&[first], &rest[1..]].concat());
+    }
+
+    /// git takes no address for a remote's name, and no answer prints a
+    /// password or a token.
+    #[test]
+    fn branch_whose_landing_gives_an_address_adds_it_as_origin() {
+        let host = following(&[]);
+        let own = git2::Repository::open(&host.repo).unwrap();
+        own.remote_delete("origin").unwrap();
+        let hidden = Some("<the address that [landing] names>");
+        for (address, shown) in [
+            ("https://example.com/sites/shop.git", None),
+            ("ssh://git@example.com/sites/shop.git", None),
+            ("studio:sites/shop.git", None),
+            ("https://me:s3cret@example.com/sites/shop.git", hidden),
+            ("https://s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab/s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab#s3cret@example.com/sites/shop.git", hidden),
+            ("https://me:ab?s3cret@example.com/sites/shop.git", hidden),
+            ("https://example.com/sites/shop.git#s3cret", hidden),
+        ] {
+            let shown = shown.unwrap_or(address);
+            let lines = [
+                format!("git remote add origin {shown}"),
+                "git push -u origin main".into(),
+            ];
+            assert_eq!(lines_of(&host, Some(address)), lines);
+            for args in [&["publish"][..], &["publish", "--json"]] {
+                let (_, printed) = host.run_reading(Some(address), args);
+                assert!(!printed.contains("s3cret"), "{args:?}: {printed}");
+            }
+        }
+    }
+
+    #[test]
+    fn branch_whose_landing_names_a_remote_that_the_repository_lacks_says_what_to_write() {
+        let host = following(&[]);
+        let line = "git remote add upstream <host>:<owner>/<name>.git";
+        assert_eq!(lines_of(&host, Some("upstream")), [line]);
+        let (_, printed) = host.run_reading(Some("upstream"), &["publish"]);
+        for words in ["[landing]", "remote upstream", "one that it has (origin)"] {
+            assert!(printed.contains(words), "{words} is not in {printed}");
+        }
+        assert!(host.fakes.store.calls().is_empty(), "the store was asked");
+    }
+
+    /// The landing's remote counts over the one that git names for the branch.
+    #[test]
+    fn branch_whose_landing_and_git_name_two_remotes_claims_at_the_landings() {
         let host = following(&[]);
         let repo = git2::Repository::open(&host.repo).unwrap();
+        let fork = host.root().join("fork.git");
+        git2::Repository::init_bare(&fork).unwrap();
+        repo.remote("fork", fork.to_str().unwrap()).unwrap();
         let mut config = repo.config().unwrap();
-        config.remove("branch.main.remote").unwrap();
-        let (code, printed) = host.run_reading_no_remote(&["publish"]);
+        config.set_str("branch.main.remote", "fork").unwrap();
+        let (code, printed) = host.run(&["publish"]);
         assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(tags_at_the_shared_history(&host), ["v0.1.0"]);
+        let fork = git2::Repository::open(&fork).unwrap();
+        assert_eq!(fork.tag_names(None).unwrap().len(), 0);
     }
 
     /// With a revision, the answer has the one form of a publish and no
@@ -1554,6 +1982,7 @@ mod tests {
     #[test]
     fn params_of_a_branch_whose_newest_landing_is_not_known_publish_nothing() {
         let host = following(&[]);
+        host.follows_origin();
         let file = params_file(&host, r#"{"drive": "d1", "branch": "main"}"#);
         let (code, printed) = host.run_reading_no_remote(&["publish", "--params", &file]);
         assert_eq!(code, render::REFUSED, "{printed}");

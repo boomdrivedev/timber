@@ -2,7 +2,7 @@
 //! the host's and the repository's
 //! (timber-meets-each-system-through-an-adapter): a table of TOML naming
 //! the settings its installations give, how their credentials reach its
-//! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs must not read, the
+//! programs and, where it takes one alone, the variable it is handed in, the host's variables its programs need, the
 //! variables it sets, the runs of its apply, in order, and its read of
 //! what runs. A setting is a string, where its `type` names none, a
 //! boolean, an output of the component or a list of its outputs. Every
@@ -16,7 +16,7 @@
 //! ```toml
 //! [adapters.fly]
 //! credentials = "value"
-//! drop = ["FLY_*"]
+//! pass_env = ["FLY_REGION"]
 //! apply = [["flyctl", "deploy", "--app", "{{app}}", "--image-label", "{{version}}"]]
 //!
 //! [adapters.fly.settings]
@@ -29,14 +29,19 @@
 //! ```
 //!
 //! An apply's run may name `{{asking}}` as a whole argument, which stands
-//! for the definition's `asking.terminal` where timber runs in a terminal,
-//! whose person the run asks, and for its `asking.job` where it runs with
-//! none, as in a job, such as `--yes`: the same runs in both places, and
+//! for the definition's `asking.terminal` where a person is at timber's
+//! terminal, whom the run asks, and for its `asking.job` in every other
+//! apply, as in a job or one given its yes, such as `--yes`: the same runs in both places, and
 //! only the asking differs.
 //!
 //! A definition may name `packages`, what installs the packages of the
 //! program its runs run, from the program's own lockfile, before any run of
 //! its apply or its read ([`super::packages`]).
+//!
+//! One whose runs are made in a worktree at the version's revision may name
+//! `state`, the folder in which its program can keep state of its own, which a
+//! worktree would lose: a deploy whose state is in such a folder is refused, and a
+//! worktree in which one left some stays ([`super::Adapter`]).
 //!
 //! A definition may name `code`, a code of timber's own that reads its
 //! system where one run does not say enough ([`super::code`]). It then
@@ -44,6 +49,11 @@
 //! `apply` or `read`; a role run outside an apply names nothing of the
 //! version, and a placeholder its code fills with a list stands as a
 //! whole argument.
+//!
+//! A definition may say under `keys` what a key must be allowed and where a
+//! person makes one, and timber's own may name `programs` and `place`, by
+//! which `timber init` makes a thing ([`super::making`]). One with a `place`
+//! and neither `code` nor `apply` deploys nothing.
 //!
 //! Anything else, a key it does not hold or a key of another form, is the
 //! words that make the definition unreadable, naming its table, where it
@@ -53,19 +63,35 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use timber_seams::OutputName;
 use timber_verify::policy::{
-    no_variable_of_a_credential, DEFINITION_ASKING_KEYS as ASKING_KEYS, DEFINITION_KEYS as KEYS,
-    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, POLICY_FILE,
+    no_variable_of_a_credential, pass_env, DEFINITION_ASKING_KEYS as ASKING_KEYS,
+    DEFINITION_KEYS as KEYS, DEFINITION_MAKING_KEYS as MAKING_KEYS,
+    DEFINITION_READ_KEYS as READ_KEYS, DEFINITION_SETTING_KEYS as SETTING_KEYS, PASS_ENV,
+    PASS_ENV_IN_PLACE_OF_DROP, POLICY_FILE,
 };
 
 use super::code::{self, Declared, Role, CODES};
+use super::making::{self, Making};
 use super::packages::Installer;
 
+/// The placeholder of the channel that the installation follows, a branch's own
+/// where it follows a pattern, so that each branch gets an address of its own
+/// (each-bolt-moves-an-alpha-channel-of-its-own). A definition's own setting of
+/// the name wins over it.
+pub const CHANNEL: &str = "channel";
+
+/// The placeholder of the same channel in the form of
+/// [`ChannelName::slug`](timber_seams::ChannelName::slug), for a tool that takes
+/// no `/` in a name. A definition's own setting of the name wins over it too.
+pub use timber_seams::CHANNEL_SLUG;
+
 /// What timber gives every run, beside the settings: the installation's
-/// component, its name, an empty folder of the operation's own, and the
-/// checkout's repository, `<owner>/<name>`, its owner and its name.
-pub const GIVEN: [&str; 6] = [
+/// component, its name, its channel in both forms, an empty folder of the operation's own,
+/// and the checkout's repository, `<owner>/<name>`, its owner and its name.
+pub const GIVEN: [&str; 8] = [
     "component",
     "installation",
+    CHANNEL,
+    CHANNEL_SLUG,
     "scratch",
     "repository",
     "repository_owner",
@@ -82,7 +108,7 @@ pub const REPOSITORY: [&str; 3] = ["repository", "repository_owner", "repository
 pub const VERSION: [&str; 6] = ["index", "version", "tag", "files", "notes", "at"];
 
 /// What an apply's run may name as a whole argument: the arguments
-/// `asking` gives for a run in a terminal or for one with none.
+/// `asking` gives for a run that asks a person or for one that asks nobody.
 pub const ASKING: &str = "asking";
 
 /// What a setting's default may name.
@@ -266,8 +292,8 @@ pub struct Read {
 }
 
 /// The arguments `{{asking}}` stands for in an apply's run: `terminal`
-/// where timber runs in a terminal, so the run asks the person there, and
-/// `job` where it runs with none, as in a job; each none where the
+/// where a person is at timber's terminal and gave no yes, so the run asks
+/// them, and `job` in every other apply, as in a job; each none where the
 /// definition names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asking {
@@ -285,6 +311,9 @@ pub struct Definition {
     pub origin: String,
     pub at_revision: bool,
     pub folder: Option<String>,
+    /// The folder, inside the one that its runs run in, where its program keeps
+    /// the state of what it deployed, where it keeps that on a disk.
+    pub state: Option<String>,
     /// What installs its program's packages before its runs, where it
     /// names one.
     pub packages: Option<Installer>,
@@ -292,7 +321,11 @@ pub struct Definition {
     /// The variable its one credential is handed in, where it names one:
     /// its installations then name that credential by `credential`.
     pub credential: Option<String>,
-    pub drop: Vec<String>,
+    /// The host's variables that its programs may need beside the few that every
+    /// program sees ([`SEEN`](crate::profiles::run::SEEN)). A deploy's see one
+    /// only where the installation's own table names it
+    /// ([`held_back`](super::held_back)); those that make a key see each.
+    pub pass_env: Vec<String>,
     pub env: BTreeMap<String, String>,
     /// The runs of its apply, in order; none where it names `code`.
     pub apply: Vec<Run>,
@@ -306,6 +339,9 @@ pub struct Definition {
     /// Each run its code asks for, by its role; none where it names no
     /// `code`.
     pub runs: BTreeMap<String, Run>,
+    /// What it makes for `timber init`, and says of the keys that a person
+    /// makes ([`super::making`]).
+    pub making: Making,
 }
 
 /// One piece of a string as a definition writes it: text as written, or
@@ -362,8 +398,8 @@ enum Place {
     /// An apply's run: what `Apply` names, and `{{asking}}` as a whole
     /// argument.
     Run,
-    /// A read's run or `folder`: the settings and what timber gives every
-    /// run, nothing of the version.
+    /// A read's run, `folder` or `state`: the settings and what timber gives
+    /// every run, nothing of the version.
     Unversioned,
     /// A setting's default: the component and the installation alone.
     Default,
@@ -371,15 +407,15 @@ enum Place {
 
 /// The reader of one definition: its table as an answer names it, and
 /// where it is written.
-struct Reader<'a> {
-    table: String,
-    origin: &'a str,
+pub(super) struct Reader<'a> {
+    pub table: String,
+    pub origin: &'a str,
 }
 
 impl Reader<'_> {
     /// The words that make the definition unreadable: its table, where it
     /// is written, and `said`.
-    fn no(&self, said: impl std::fmt::Display) -> String {
+    pub fn no(&self, said: impl std::fmt::Display) -> String {
         format!("{} in {} {said}", self.table, self.origin)
     }
 
@@ -388,8 +424,8 @@ impl Reader<'_> {
             None => Ok(false),
             Some(toml::Value::Boolean(b)) => Ok(*b),
             Some(_) => Err(self.no(
-                "names at_revision, which is no boolean: true where the apply runs only in a \
-                 checkout at the version's revision",
+                "names at_revision, which is no boolean: true where the apply runs in a \
+                 worktree at the version's revision",
             )),
         }
     }
@@ -439,26 +475,14 @@ impl Reader<'_> {
         Ok(Some(variable.clone()))
     }
 
-    fn drop(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
+    /// The variables that `value` names, a `pass_env`; none where there is none.
+    pub(super) fn pass_env(&self, value: Option<&toml::Value>) -> Result<Vec<String>, String> {
         let Some(value) = value else {
             return Ok(Vec::new());
         };
-        let names = strings(value).ok_or_else(|| {
-            self.no(
-                "names drop, which is no list of strings: drop names the host's variables its \
-                 programs must not read, each by its name or by a prefix ending *",
-            )
-        })?;
-        for name in &names {
-            let inner = name.strip_suffix('*').unwrap_or(name);
-            if inner.is_empty() || inner.contains('*') {
-                return Err(self.no(format!(
-                    "names {name} in drop, and drop names variables, each by its name or by a \
-                     prefix ending *"
-                )));
-            }
-        }
-        Ok(names)
+        let items = value.as_array();
+        let items = items.map(|items| items.iter().map(toml::Value::as_str));
+        pass_env(items).map_err(|why| self.no(why))
     }
 
     fn settings(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, Setting>, String> {
@@ -478,6 +502,12 @@ impl Reader<'_> {
                     "names settings.credentials, and credentials is the installation's table of \
                      its credentials, never a setting",
                 ));
+            }
+            if name == PASS_ENV {
+                return Err(self.no(format!(
+                    "names settings.{PASS_ENV}, and {PASS_ENV} is the installation's list of the \
+                     host's variables that its runs see, never a setting"
+                )));
             }
             if name == "credential" {
                 return Err(self.no(
@@ -506,7 +536,8 @@ impl Reader<'_> {
                     ))
                 })?,
             };
-            let given = GIVEN.contains(&name.as_str())
+            let of_the_channel = [CHANNEL, CHANNEL_SLUG].contains(&name.as_str());
+            let given = (GIVEN.contains(&name.as_str()) && !of_the_channel)
                 || VERSION.contains(&name.as_str())
                 || name == ASKING;
             // A boolean and a list fill no placeholder, so either may bear
@@ -547,7 +578,7 @@ impl Reader<'_> {
         }
     }
 
-    fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
+    pub fn env(&self, value: Option<&toml::Value>) -> Result<BTreeMap<String, String>, String> {
         let Some(value) = value else {
             return Ok(BTreeMap::new());
         };
@@ -576,6 +607,32 @@ impl Reader<'_> {
         }
     }
 
+    /// The folder of state that `value` names, for a definition whose runs are made
+    /// `at_revision`, as each of the repository's own are, none of whose worktrees
+    /// outlives its apply.
+    fn state(
+        &self,
+        value: Option<&toml::Value>,
+        at_revision: bool,
+    ) -> Result<Option<String>, String> {
+        let Some(value) = value else {
+            return Ok(None);
+        };
+        let Some(state) = value.as_str() else {
+            return Err(self.no(
+                "names state, which is no string: state is the path, inside the folder its runs \
+                 run in, where its program keeps its state",
+            ));
+        };
+        if !at_revision && self.origin != super::REPOSITORY {
+            return Err(self.no(
+                "names state and no at_revision = true: state is what a deploy in a worktree \
+                 would lose, and its runs are made in the checkout",
+            ));
+        }
+        Ok(Some(state.to_string()))
+    }
+
     fn packages(&self, value: Option<&toml::Value>) -> Result<Option<Installer>, String> {
         let Some(value) = value else {
             return Ok(None);
@@ -593,7 +650,7 @@ impl Reader<'_> {
     }
 
     /// The runs `value` lists, as `place` names them.
-    fn runs(&self, value: &toml::Value, place: &str) -> Result<Vec<Run>, String> {
+    pub fn runs(&self, value: &toml::Value, place: &str) -> Result<Vec<Run>, String> {
         let no_list = || {
             self.no(format!(
                 "names {place}, which is no list of runs: a run is a list of strings, the program \
@@ -884,12 +941,12 @@ impl Reader<'_> {
 }
 
 /// `name` as a placeholder is written: `{{name}}`.
-fn braced(name: &str) -> String {
+pub(super) fn braced(name: &str) -> String {
     format!("{{{{{name}}}}}")
 }
 
 /// `value`'s strings, where it is a list of strings.
-fn strings(value: &toml::Value) -> Option<Vec<String>> {
+pub(super) fn strings(value: &toml::Value) -> Option<Vec<String>> {
     value
         .as_array()?
         .iter()
@@ -898,7 +955,7 @@ fn strings(value: &toml::Value) -> Option<Vec<String>> {
 }
 
 /// Names as an answer lists them: `none`, `a`, `a and b`, `a, b and c`.
-fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
+pub(super) fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
     let names: Vec<S> = names.into_iter().collect();
     let names: Vec<&str> = names.iter().map(AsRef::as_ref).collect();
     match names.as_slice() {
@@ -912,6 +969,16 @@ fn listed<S: AsRef<str>>(names: impl IntoIterator<Item = S>) -> String {
 /// `origin`, or the words that make it unreadable, naming
 /// `[adapters.<name>]`, `origin`, and the key or the placeholder.
 pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition, String> {
+    read_of(table, name, origin, false)
+}
+
+/// [`read`] for a definition that timber ships, which alone may make a place,
+/// a key or a sign-in.
+pub fn read_own(table: &toml::Table, name: &str, origin: &str) -> Result<Definition, String> {
+    read_of(table, name, origin, true)
+}
+
+fn read_of(table: &toml::Table, name: &str, origin: &str, own: bool) -> Result<Definition, String> {
     let reader = Reader {
         table: format!("[adapters.{name}]"),
         origin,
@@ -926,7 +993,15 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
              none"
         )));
     }
-    if let Some(key) = table.keys().find(|k| !KEYS.contains(&k.as_str())) {
+    if table.contains_key("drop") {
+        return Err(reader.no(format!(
+            "names drop, which is {PASS_ENV} now: remove drop, and write in {PASS_ENV} \
+             {PASS_ENV_IN_PLACE_OF_DROP}"
+        )));
+    }
+    let making = making::read(table, name, origin, own)?;
+    let held = |key: &str| KEYS.contains(&key) || (own && MAKING_KEYS.contains(&key));
+    if let Some(key) = table.keys().find(|k| !held(k)) {
         return Err(reader.no(format!(
             "names {key}, which a definition does not hold: a definition holds {}, and an \
              installation names no command line",
@@ -935,11 +1010,12 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     }
     let at_revision = reader.at_revision(table.get("at_revision"))?;
     let credentials = reader.credentials(table.get("credentials"))?;
-    let drop = reader.drop(table.get("drop"))?;
+    let pass_env = reader.pass_env(table.get(PASS_ENV))?;
     let settings = reader.settings(table.get("settings"))?;
     let env = reader.env(table.get("env"))?;
     let credential = reader.credential(table.get("credential"), credentials, &env)?;
     let folder = reader.folder(table.get("folder"))?;
+    let state = reader.state(table.get("state"), at_revision)?;
     let packages = reader.packages(table.get("packages"))?;
     let code = reader.code(table.get("code"))?;
     let asking = reader.asking(table.get(ASKING))?;
@@ -965,15 +1041,15 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
                      definition with no code names its apply",
                 ));
             }
-            let apply = reader.runs(
-                table.get("apply").ok_or_else(|| {
-                    reader.no(
+            let apply =
+                match table.get("apply") {
+                    Some(apply) => reader.runs(apply, "apply")?,
+                    None if making.place.is_some() => Vec::new(),
+                    None => return Err(reader.no(
                         "names no apply, which is required where it names no code: the runs of \
                          the apply, in order, each the program and its arguments",
-                    )
-                })?,
-                "apply",
-            )?;
+                    )),
+                };
             (apply, reader.read(table.get("read"))?, BTreeMap::new())
         }
     };
@@ -993,6 +1069,9 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
     }
     if let Some(folder) = &folder {
         reader.placeholders(folder, "folder", Place::Unversioned, &settings)?;
+    }
+    if let Some(state) = &state {
+        reader.placeholders(state, "state", Place::Unversioned, &settings)?;
     }
     if apply.iter().any(|run| run[0] == braced(ASKING)) {
         return Err(reader.no(format!(
@@ -1028,10 +1107,11 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         origin: origin.to_string(),
         at_revision,
         folder,
+        state,
         packages,
         credentials,
         credential,
-        drop,
+        pass_env,
         env,
         apply,
         asking,
@@ -1039,12 +1119,25 @@ pub fn read(table: &toml::Table, name: &str, origin: &str) -> Result<Definition,
         read,
         code: code.map(|code| code.name.to_string()),
         runs,
+        making,
     })
 }
 
 impl Definition {
+    /// The host's variables that it says its programs may need.
+    pub fn named(&self) -> impl Iterator<Item = &str> {
+        self.pass_env.iter().map(String::as_str)
+    }
+
+    /// Whether an installation deploys by it: one that makes a place for keys
+    /// alone names neither an apply nor a code.
+    pub fn deploys(&self) -> bool {
+        self.code.is_some() || !self.apply.is_empty()
+    }
+
     /// Every string of the definition a placeholder may stand in: each
-    /// run's, `asking`'s, its read's, each role's, `env`'s and `folder`'s.
+    /// run's, `asking`'s, its read's, each role's, `env`'s, `folder`'s and
+    /// `state`'s.
     fn texts(&self) -> impl Iterator<Item = &String> {
         self.apply
             .iter()
@@ -1054,6 +1147,7 @@ impl Definition {
             .chain(self.runs.values().flatten())
             .chain(self.env.values())
             .chain(self.folder.iter())
+            .chain(self.state.iter())
     }
 
     /// Whether any string of the definition names one of `placeholders`.
@@ -1141,10 +1235,11 @@ mod tests {
                 r#"
                 at_revision = true
                 folder = "{{folder}}"
+                state = ".alchemy/state/{{stack}}/{{stage}}"
                 packages = "bun"
                 credentials = "value"
                 credential = "CLOUDFLARE_API_TOKEN"
-                drop = ["ALCHEMY_*", "CLOUDFLARE_API_TOKEN"]
+                pass_env = ["AWS_REGION", "TERM"]
                 env = { ALCHEMY_HOME = "{{scratch}}", RELEASE = "{{tag}}" }
                 apply = [["alchemy", "deploy", "{{program}}", "--stage", "{{stage}}", "{{asking}}"]]
                 asking = { job = ["--yes"] }
@@ -1179,10 +1274,11 @@ mod tests {
                 origin: ORIGIN.into(),
                 at_revision: true,
                 folder: Some("{{folder}}".into()),
+                state: Some(".alchemy/state/{{stack}}/{{stage}}".into()),
                 packages: Some(Installer::Bun),
                 credentials: Some(Handed::Value),
                 credential: Some("CLOUDFLARE_API_TOKEN".into()),
-                drop: vec!["ALCHEMY_*".into(), "CLOUDFLARE_API_TOKEN".into()],
+                pass_env: vec!["AWS_REGION".into(), "TERM".into()],
                 env: BTreeMap::from([
                     ("ALCHEMY_HOME".into(), "{{scratch}}".into()),
                     ("RELEASE".into(), "{{tag}}".into()),
@@ -1248,6 +1344,7 @@ mod tests {
                 }),
                 code: None,
                 runs: BTreeMap::new(),
+                making: Making::default(),
             }
         );
         assert_eq!(
@@ -1355,6 +1452,26 @@ mod tests {
                 prop_assert_eq!(filled(&text, &values), None);
             }
         }
+    }
+
+    // Requirement: A definition names where its program keeps state on a disk
+
+    /// The runs of the repository's own are made at the version's revision whatever
+    /// it says, and a host's in the checkout where it names no `at_revision`.
+    #[test]
+    fn state_with_no_at_revision_is_refused_of_a_hosts_definition_alone() {
+        let text = "state = \"state\"\napply = [[\"flyctl\", \"deploy\"]]\n";
+        let said = read(&table(text), "fly", "/home/a/config.toml").unwrap_err();
+        assert!(
+            said.contains("names state and no at_revision = true"),
+            "{said}"
+        );
+        let own = read(
+            &table(text),
+            "fly",
+            crate::profiles::target::adapter::REPOSITORY,
+        );
+        assert_eq!(own.unwrap().state.as_deref(), Some("state"));
     }
 
     /// Every case of `wrong/definitions/` read as the repository's

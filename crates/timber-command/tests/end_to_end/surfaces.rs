@@ -20,13 +20,15 @@ use timber_core::RepositoryName;
 /// The world's fakes as the one binding a surface is handed.
 fn binding(world: &FakeWorld) -> Binding {
     Binding {
+        state: None,
         drive: timber_command::profiles::drive_store::drive::open::local(),
         seams: world.seams(),
         store: world.store(),
         signer: Some(world.host.clone()),
         trust: Vec::new(),
         upstreams: Default::default(),
-        landing_reads_no_remote: false,
+        landing_remote: Some("origin".into()),
+        landing_profile: None,
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
     }
@@ -138,6 +140,7 @@ impl Page {
             config: state.path().join("no bindings file"),
             home: None,
             data: None,
+            cloud: None,
         };
         let repository = RepositoryName {
             owner: "o".into(),

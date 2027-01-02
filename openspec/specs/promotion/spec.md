@@ -45,6 +45,61 @@ be signed, appended or written but the refusal's record (58, core.7).
 - **WHEN** the repository declares `lib` and `web`, only `web` has a channel `edge`, and `edge` is promoted for `lib`
 - **THEN** the answer is absent naming `edge` and `lib`, and nothing is read of the version or written
 
+### Requirement: A promotion reads the newest landing that is known
+
+The landed head that `timber promote` reads SHALL be the governed branch's
+newest landing, also where the clone's own branch is behind it. Where the
+landing's remote does not answer, it SHALL be the newest that the clone last
+read. The ask and the record SHALL then go on, and SHALL warn with the
+remote's words and with the commit and the time that the policy is from, since
+each apply judges the move again.
+
+#### Scenario: A clone behind another's merge
+
+- **WHEN** another clone landed a policy that adds the channel `preview`, and `timber promote 0.2.0 --to preview` runs in a clone whose own `main` lacks it
+- **THEN** the move is judged by the newer policy, and `preview` is found
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** the landing's remote does not answer, and `timber promote` asks a move or records a signed one
+- **THEN** it goes on, and its warnings hold the remote's words and `The policy and its roots are from <commit>, read <time>. A newer one may have merged.`
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's own copy of the remote lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber promote` runs
+- **THEN** it goes on by the policy at the pulled landing, and its warning says `merged <time>`, the commit's, in place of `read <time>`
+
+### Requirement: A promotion by a branch's policy moves that branch's own channel alone
+
+Where a promotion is asked or recorded for another branch than the default one,
+any channel but the branch's own SHALL be refused, naming whose it is, before
+anything of the version is read
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+`timber qualify` SHALL refuse it in the same words.
+
+#### Scenario: A bolt's promotion of beta
+
+- **WHEN** `timber promote 0.3.0 --to beta --branch bolt/x` runs
+- **THEN** it is refused with `beta is main's channel. bolt/x may only put out its own preview.`, and nothing is asked of a member
+
+### Requirement: A person moves a bolt's channel to that bolt's versions alone
+
+A person's move of a channel that a pattern makes the own one of a bolt SHALL be
+refused, when asked and when recorded, where its version is none of that bolt's:
+by the default branch too, and though a policy writes the channel by hand. The
+refusal SHALL name the channel, the bolt and the version
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Main's version
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]` beside `[channels."alpha/*"]`, and `timber promote 0.3.0 --to alpha/x` runs for `main`
+- **THEN** it is refused, saying that `alpha/x` is `bolt/x`'s own channel
+
+#### Scenario: The bolt's version
+
+- **WHEN** `timber promote 0.3.0-bolt.x.1 --to alpha/x` runs there
+- **THEN** it is not refused for whose version it is
+
 ### Requirement: The promotion claim records the move
 
 The promotion claim SHALL be about the index of the version moved to,
@@ -377,6 +432,23 @@ or, asked to where the channel is, the chain it walked
 
 - **WHEN** `timber promote 0.2.0 --to stable` runs twice with nothing between
 - **THEN** both answers name the same move, but for the moment each was asked, and the chain holds nothing new
+
+### Requirement: A move of a channel to a bolt's version says so before it is signed
+
+A person's move asked by the default branch's policy, of a bolt's version to a
+channel that no channel pattern gives a bolt, SHALL say in one line, beside the
+move to sign, that the version is that bolt's and the channel the default
+branch's. It SHALL refuse nothing for it.
+
+#### Scenario: A bolt's version to stable
+
+- **WHEN** `timber promote 0.3.0-bolt.x.1 --to stable` is asked on `main`, and the version meets what `stable` requires
+- **THEN** the answer is the move to sign, and one warning names 0.3.0-bolt.x.1, the bolt `x`, and `stable` as `main`'s channel
+
+#### Scenario: A release to stable
+
+- **WHEN** `timber promote 0.3.0 --to stable` is asked on `main`
+- **THEN** no warning names a bolt
 
 ### Requirement: A person's move asked to where the channel is brings its chain
 

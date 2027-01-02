@@ -36,6 +36,18 @@ naming the branch and the revision, and nothing SHALL be read or offered
 - **WHEN** the fake landing answers landed from its copy as last fetched
 - **THEN** the publish goes on as for a revision landed on the remote, and its answer equals that one's
 
+### Requirement: A publish makes versions of the default branch and of bolts alone
+
+A publish of a branch that is neither the default one nor under `bolt/` SHALL
+be refused before it asks whether the revision landed, reads the policy file or
+builds, and SHALL make no version, no tag and no entry of a store. It SHALL say
+which branches timber makes versions of, and that this one is neither.
+
+#### Scenario: A release line
+
+- **WHEN** `timber publish --branch release/1.x` runs where the default branch is `main`
+- **THEN** it exits 1 with `Timber makes versions of main and of bolts. release/1.x is neither.`, and no history holds a new tag
+
 ### Requirement: A publish names its components
 
 A publish SHALL publish the one component it is asked for, or, when it
@@ -65,6 +77,108 @@ nothing claimed or offered.
 
 - **WHEN** a landing after `lib`'s prerelease `lib-v0.1.1-pre.1` is a housekeeping commit on `lib`'s paths
 - **THEN** `lib` takes the version `lib-v0.1.1-pre.2`
+
+### Requirement: A publish makes the version of the newest merge that is built
+
+For each component that changed since its newest version, a publish SHALL
+take the newest merge, up to the revision asked for, that changed one of its
+paths and at which each of its files is built. It SHALL make the version of
+that merge, at its commit and under the policy that judged it. Where none
+has its files, it SHALL make none
+(`a-publish-names-what-runs-it-as-an-apply-does`,
+`a-version-holds-every-file-built-for-its-own-merge`).
+
+#### Scenario: A page after a feature whose publish did not run
+
+- **WHEN** a feature that changed `lib` merged with its files built, a page of documents merged after it, and the page's publish runs, twice
+- **THEN** the first makes `lib`'s version at the feature's commit, and the second makes nothing
+
+#### Scenario: The newest merge lacks its file and an earlier one has it
+
+- **WHEN** two merges changed `lib`, the newer has no result of a task of its outputs, and the older has each
+- **THEN** the version of the older is made at its commit
+
+#### Scenario: Two components, one changed
+
+- **WHEN** an earlier merge that changed `lib` waits without its files, and a merge that changed only `web` has `web`'s
+- **THEN** `web` takes its version, and `lib` takes none
+
+#### Scenario: A component with a version whose change no policy declares
+
+- **WHEN** `lib` has a version, the policy that judged a merge that changed it declares no `lib`, and the policy of a page of documents after it does
+- **THEN** no version is made, and the page's publish names the merge that waits
+
+### Requirement: A component with no version takes its first at any merge that declares it
+
+A component with no version yet has all of its files changed since its last
+version, since there is none, and the merge that declares it is what makes it
+one. So its first version SHALL be of the newest merge, up to the revision
+asked for, whose policy declares it and at which each of its files is built,
+whatever that merge changed, and of none from before the declaration. From then
+on, only a change of its paths SHALL make a version.
+
+#### Scenario: A component declared after its files were merged
+
+- **WHEN** the files of `late` merged, a policy then declared it, and a merge judged under that policy touches none of them and has its file built
+- **THEN** `late`'s first version is of that merge, so the team that declares a component touches no file for it
+
+#### Scenario: Declared after its files, with a file that is not built
+
+- **WHEN** that merge has no result of the task of `late`'s output, which its gate requires, and a page of documents merges after it
+- **THEN** each publish makes no version and says that the first version waits for a file that is not built, the first exits not 0, and the page's exits 0
+
+#### Scenario: A merge after the first version
+
+- **WHEN** `late` has its first version, and a merge that touches none of its files has its file built
+- **THEN** that merge makes no version of `late`
+
+### Requirement: One push is one merge
+
+A publish SHALL count every entry that landed in one push as one merge, made
+at the last of them, which names the results of all. Commits that say nothing
+of where their push began SHALL count as one push since the component's newest
+version.
+
+#### Scenario: Two merges in one push, the earlier of which changed the component
+
+- **WHEN** one push lands an entry that changed `lib` and then one that did not, and the last names the results of `lib`'s tasks
+- **THEN** `lib`'s version is made at the last entry's commit
+
+### Requirement: A publish names the merges that wait
+
+Where the newest merge that changed a component has no version, the publish
+SHALL say that this merge has made none, whether it changed the component,
+which merges wait for the next version, the newest first, and why the newest
+has none. With `--json`, the component's answer SHALL hold them as `waiting`.
+
+#### Scenario: A page of documents after three publishes that failed
+
+- **WHEN** three merges changed `lib` and lack its files, and a page of documents merges after them
+- **THEN** the page's publish prints `lib: no version from this merge, it changed nothing there. 3 earlier merges wait for the next version:` and the three, claims no name, and exits 0
+
+### Requirement: A publish exits not 0 only for a file that should be there
+
+A publish SHALL exit not 0 for a missing file where the merge that started it
+changed the component and should have the file, also where it made the version
+of an earlier merge. It SHALL exit 0 where that merge changed nothing of the
+component, where the branch's policy names no check that makes the file, and
+where that check runs after the merge and has not ended. It SHALL say which.
+What cannot be read is none of these.
+
+#### Scenario: A check that had to pass before the merge
+
+- **WHEN** the merge that started the publish changed `lib`, its gate requires `lib`'s task, and no result of the task is named
+- **THEN** the newest merge is refused and recorded, and the exit is a refusal's, also where an earlier merge's version was made
+
+#### Scenario: No check builds the file
+
+- **WHEN** the policy of the branch names no check that is the task of `lib`'s output
+- **THEN** the publish says so, and exits 0
+
+#### Scenario: A check after the merge that runs still
+
+- **WHEN** the task of `lib`'s output is a check that runs after the merge, and no result of it is recorded at the commit
+- **THEN** the publish says so, and exits 0
 
 ### Requirement: A component is unchanged only since a published version
 
@@ -479,7 +593,7 @@ name no repository, and the publish SHALL go on.
 
 #### Scenario: A repository with no remote
 
-- **WHEN** a revision of a repository whose branch names no remote is published
+- **WHEN** the core publishes a revision of a repository whose branch names no remote
 - **THEN** the index names the revision and no repository, and the publish answers as it otherwise would
 
 ### Requirement: A declared component's version is named with its component
@@ -522,7 +636,8 @@ been built and its outcome read (core.12).
 ### Requirement: Where the landing carries verdicts, the outputs come from the store
 
 Where the landing carries verdicts, a publish SHALL resolve the cache
-entry of each output's build identity, once each, and render each the
+entry of each output's build identity whose file a trusted pass names, once
+each, and render each the
 store holds into the checkout through every bound projection that renders
 cache entries, before each time the build is asked to restore it (52, 135). It
 SHALL ask the store only to resolve and read for this, write nothing to
@@ -560,7 +675,7 @@ the landing's.
 
 #### Scenario: One output's entry missing from the store
 
-- **WHEN** a component's two outputs' tasks pass in the landing's verdicts on two build identities, and the store holds the entry of only one
+- **WHEN** a component's two outputs' tasks pass on two build identities, each pass naming its file, and the store holds the entry of only one
 - **THEN** the publish is refused naming the other output and its build identity, no tag is claimed, and the store records no put
 
 #### Scenario: Every entry held
@@ -1576,7 +1691,7 @@ landing named results, and SHALL ask the store for no signed result.
 
 #### Scenario: An old landing published again
 
-- **WHEN** a landing with no line, whose signed run is under `refs/sluice/runs`, is published
+- **WHEN** a landing with no line, whose signed run is under `refs/sluice/runs` and names the files that it made, is published
 - **THEN** it gives the version, the index and the artifacts that it gave before
 
 ### Requirement: A named result is carried as its signer wrote it
@@ -1617,12 +1732,27 @@ of `[signers]` that would name it.
 #### Scenario: A pass by a key not listed
 
 - **WHEN** the store holds the entry only under the digest that `studio`'s pass of `cli:dist` names, and no entry of the policy lists `studio`'s key
-- **THEN** the publish is refused naming the output and its build identity, and its words name `studio` and give its `[signers.studio]` lines
+- **THEN** the publish is refused naming the output and its build identity, and its words name `studio`, give its `[signers.studio]` lines and name no store
 
 #### Scenario: Every pass counts
 
 - **WHEN** the pass that names the files counts, and the store holds no entry at their digests
 - **THEN** the refusal names the output, its build identity and the store asked, and no signer
+
+### Requirement: A publish of a landing that names no file says what to set
+
+Where no trusted result of an output's task names the file that it made, a
+publish SHALL be refused in one line that names the output, its build and the
+task, says to set `[cache] push`, a signer of the task's result and a sluice
+later than 0.150.1, and says that the next landing that changes the component
+is then published. It SHALL ask the store for no entry of the output, and take
+no earlier merge in its place
+(`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`).
+
+#### Scenario: A pass that names no file
+
+- **WHEN** the one pass of `cli:dist` names no file, and the store holds bytes under its build identity's own name
+- **THEN** the publish is refused naming `cli:dist`, `timber push {folder}`, `[signers.<name>]`, the sluice and the next landing that changes the component, and no tag is claimed
 
 ### Requirement: Only a result that counts chooses the build a publish takes
 
@@ -1647,7 +1777,7 @@ as it would without this requirement
 #### Scenario: No signer of results is listed
 
 - **WHEN** the policy lists no signer that may claim a verdict
-- **THEN** the publish takes the first pass of each output's task
+- **THEN** the publish takes the build of the first pass of each output's task, and is refused, since no trusted result names its file
 
 ### Requirement: A provenance carries an earlier pass only by a listed signer's replay
 
@@ -1864,8 +1994,9 @@ landing found it (12).
 Where a publish is refused since its store holds no cache entry of an output, or
 no signed result that the landing names, the refusal SHALL name the store asked,
 as a publish records it, and say that the run of the checks pushed to another
-store or did not push. It SHALL offer nothing, and build nothing in the entry's
-place (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
+store or did not push. Where no pass that counts names a file, no store is
+asked, and it SHALL say neither. It SHALL offer nothing, and build nothing in the
+entry's place (`a-publish-with-verdicts-asks-the-build-seam-for-nothing`).
 
 #### Scenario: A computer that did not run the checks
 

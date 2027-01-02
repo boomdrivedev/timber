@@ -132,8 +132,7 @@ names or the given one, when its path is missing or an empty directory,
 and write into it thereafter; push SHALL need no `[signing]`, since it
 signs nothing. verify, status, sync and rebuild SHALL never make a
 layout, and only sync's binding writes into one, what a fetch keeps (60,
-core.32): verify over a layout that is not there SHALL answer unreadable
-with the operating system's words.
+core.32).
 
 #### Scenario: The first publish on a laptop
 
@@ -147,13 +146,13 @@ with the operating system's words.
 
 #### Scenario: verify over no layout
 
-- **WHEN** verify runs while the layout path the file names does not exist
-- **THEN** it exits 3 naming the layout, and no directory is made
+- **WHEN** verify runs for a version that no record names, while the layout path the file names does not exist
+- **THEN** it exits 4 naming the version's name and the layout, and no directory is made
 
 #### Scenario: verify over no given layout
 
-- **WHEN** verify runs on a host with no bindings file and no given layout yet
-- **THEN** it exits 3 naming the given layout's path, and no directory is made
+- **WHEN** verify runs for a version that no record names, on a host with no bindings file and no given layout yet
+- **THEN** it exits 4 naming the version's name and the given layout's path, and no directory is made
 
 #### Scenario: The first push on a landing host
 
@@ -169,6 +168,31 @@ with the operating system's words.
 
 - **WHEN** sync must fetch a public package on a host whose file names `[cache.npm]` and a layout path that does not exist
 - **THEN** the pin is answered unreadable naming the layout, and no directory is made
+
+### Requirement: A layout that nobody has made holds nothing
+
+Where nothing is at the path of the layout that the host binds, or an empty
+directory, each read of it SHALL answer as a layout that holds nothing does,
+and each write by a command that makes none SHALL be unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`). Anything else
+there that is no layout SHALL be unreadable, and so SHALL a layout that is gone
+where a version's record names it. A rebuild SHALL be unreadable over either,
+since it writes the record from the store.
+
+#### Scenario: The first apply
+
+- **WHEN** nothing was ever published on a host, `preview` follows `alpha/*`, and `timber apply preview` runs
+- **THEN** it exits 4 naming `alpha/*`, and no directory is made
+
+#### Scenario: A layout that is there and broken
+
+- **WHEN** the layout's `oci-layout` is not JSON, or its path is a link to a directory that is gone, and a command reads it
+- **THEN** it is unreadable naming the layout
+
+#### Scenario: A layout that a record names is gone
+
+- **WHEN** a version was published to the layout that the host binds, the layout is removed, and the version is read
+- **THEN** it is unreadable naming the layout
 
 ### Requirement: A laptop publishes a sluice landing from the installed binary
 
@@ -331,7 +355,7 @@ C.6).
 #### Scenario: A host that never published
 
 - **WHEN** status is bound on a host with no bindings file whose given layout is not there
-- **THEN** the binding is made, the store answers every operation unreadable naming the layout, and no layout is made
+- **THEN** the binding is made, the store is read as one that holds nothing, and no layout is made
 
 ### Requirement: Status needs only what it asks
 
@@ -347,7 +371,7 @@ and the drive store of the drive's store; it SHALL need no `[signing]` (60,
 
 #### Scenario: A store that cannot be opened
 
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there
+- **WHEN** status is bound by a file whose `[store]` names a layout whose `oci-layout` cannot be read
 - **THEN** the binding is made, the channels are read from the drive's store, and the store answers every operation unreadable naming the layout
 
 ### Requirement: A host with no bindings file is bound to the given profiles
@@ -579,9 +603,9 @@ and names no installation's target.
 ### Requirement: Status's given layout is opened and never made
 
 Where the host holds no bindings file, status SHALL be bound to the
-given layout as the store, opened and never made, and a layout that is
-not there SHALL be bound as a store whose every operation answers unreadable with the
-opening's words. Status SHALL write nothing to bind the given bindings
+given layout as the store, opened and never made, and a layout that
+cannot be opened SHALL be bound as a store whose every operation answers
+unreadable with the opening's words. Status SHALL write nothing to bind the given bindings
 (60).
 
 #### Scenario: A clone with no remote and no layout
@@ -687,7 +711,7 @@ each be absent naming the binding, and no signer reached (145, 135).
 #### Scenario: A host with no layout
 
 - **WHEN** a host whose given store is a layout that does not exist is bound for prune
-- **THEN** no layout is made, and the store's answers say the layout is not there
+- **THEN** no layout is made, and the store lists no entry
 
 ### Requirement: `timber follow` binds the host's signer to sign each move
 
@@ -933,7 +957,7 @@ are read and each installation is answered from its copy (61).
 
 #### Scenario: Installations answered from the copy
 
-- **WHEN** status is bound by a file whose `[store]` names a layout that is not there, and the host's copy holds an installation's reports
+- **WHEN** status is bound by a file whose `[store]` names a layout whose `oci-layout` cannot be read, and the host's copy holds an installation's reports
 - **THEN** that installation is answered from the copy, and the channels are read
 
 ### Requirement: The file names an upstream for each ecosystem the pull-through cache serves
@@ -1079,8 +1103,8 @@ is one. Nothing SHALL be built or written.
 
 ### Requirement: A reader of an account's drive binds no store
 
-For an account's drive, promote, follow, apply, verify and status SHALL
-bind no store of the file, and none of the sign-in. Their bound store
+For an account's drive, promote, follow, apply, verify, status and qualify
+SHALL bind no store of the file, and none of the sign-in. Their bound store
 SHALL hold nothing and take no write, and each version SHALL be read in
 the store that its record names (`version-stores`).
 
@@ -1123,8 +1147,8 @@ Where a job's trade answer marks its drive's registry `hosted`, the
 binding SHALL sign in as the job, with the job's cloud origin, at the
 host of that registry's `name`: in the store it binds, and in each store
 that a version's record names at that host. Where the answer's registry
-is not hosted, every store's credential SHALL be the host's Docker
-configuration's.
+is not hosted, each store at its host SHALL take the Docker
+configuration's credential.
 
 #### Scenario: A hosted publish
 
@@ -1139,7 +1163,37 @@ configuration's.
 #### Scenario: An outside registry
 
 - **WHEN** a job's trade answer's `registry` is `{ "name": "ghcr.io/acme-inc", "path": "shop", "hosted": false }`
-- **THEN** no store of the binding signs in as the job, and each reaches its credential through the Docker configuration
+- **THEN** each store at `ghcr.io` reaches its credential through the Docker configuration, and no identity token is asked for it
+
+### Requirement: A job signs in at the registry that its account left
+
+Where a job's trade answer marks no registry `hosted`, the binding SHALL
+sign in as the job at the host of the cloud's own registry alone,
+`registry.timber.dev` for `https://app.timber.dev`, in each store that a
+version's record names there. Every other store's credential SHALL be the
+Docker configuration's.
+
+#### Scenario: A record at the registry that the account left
+
+- **WHEN** a job's trade answer names `ghcr.io/acme-inc`, not `hosted`, and its apply reads a version whose record names `registry registry.timber.dev/acme/shop`
+- **THEN** that store signs in with the job's identity token for the job's cloud origin, and the Docker configuration's login for `ghcr.io` is not sent there
+
+### Requirement: A job's read before any trade signs in at the cloud's own registry
+
+In a job that can ask an identity token, verify, status and qualify SHALL
+sign in as the job at the host of the cloud's own registry, with no trade
+made for it in binding. In a job that can ask none, each store's credential
+SHALL be the Docker configuration's.
+
+#### Scenario: A verify in a job
+
+- **WHEN** a job of the drive `d1` with `id-token: write` runs `timber verify 0.1.0`, and its record names `registry registry.timber.dev/acme/shop`
+- **THEN** the version is read with the job's identity token for the job's cloud origin
+
+#### Scenario: A job with no identity token
+
+- **WHEN** the same command runs in a job that is given no identity token, and its Docker configuration holds a login for `registry.timber.dev`
+- **THEN** the version is read with that login
 
 ### Requirement: A table that the file does not bind is unreadable
 
@@ -1272,6 +1326,76 @@ and never the origin in `host.toml`.
 
 - **WHEN** the Docker configuration of the same host holds a login for `registry.timber.dev`
 - **THEN** the push reads no Docker configuration, and that login is never sent
+
+### Requirement: An attached host's writer signs in at the registry that its account left
+
+Where the cloud marks the registry of an attached host's drive not
+`hosted`, publish, rebuild and prune SHALL sign in as the host at the host
+of the cloud's own registry alone, in each store that a version's record
+names there.
+
+#### Scenario: A publish after the account named another registry
+
+- **WHEN** publish runs for `d1` on an attached host, the cloud names `ghcr.io/acme-inc`, not `hosted`, and the newest record names `registry registry.timber.dev/acme/shop`
+- **THEN** the cache entries that `ghcr.io/acme-inc/shop` lacks are read at `registry.timber.dev` with the host's statement, and are written to `ghcr.io` with the Docker configuration's login
+
+### Requirement: An attached host's reader signs in to the hosted registry
+
+Outside a job, for an account's drive, a command that binds no registry of
+the cloud's SHALL sign in as the host, as a push does, at the host of the
+registry that the cloud marks `hosted` for the drive, or, where it marks
+none, at that of the cloud's own registry, and at no other. It
+SHALL ask the cloud for that registry one time, and only once a registry
+names a realm at the cloud's origin. Every other sign-in SHALL be the Docker
+configuration's.
+
+#### Scenario: A verify on the computer that published
+
+- **WHEN** `timber verify 0.3.0` runs for `d1` on an attached host, its record names `registry registry.timber.dev/acme/shop`, and the cloud names `registry.timber.dev/acme`, `hosted`
+- **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
+
+#### Scenario: A version from before the account named another registry
+
+- **WHEN** a record names `registry registry.timber.dev/acme/shop`, and the cloud names `ghcr.io/acme-inc`, not `hosted`, for `d1`, or no registry
+- **THEN** the version is read with the host's statement for `https://app.timber.dev`, and no Docker configuration is read
+
+#### Scenario: A deploy in the version's own folder
+
+- **WHEN** a launch hands `timber apply` a start of `d1` on an attached host, and the version's runs are made in a folder outside the checkout
+- **THEN** the version is read with the host's statement for the origin that the command's `TIMBER_CLOUD` names, and the run's end is recorded under the start
+
+#### Scenario: A record of another drive at the same host
+
+- **WHEN** a record names `registry registry.timber.dev/acme/tools`, and the same host reads it for `d1`
+- **THEN** the host signs in with its statement, and the cloud decides whether it may read there
+
+#### Scenario: A registry that the cloud does not name
+
+- **WHEN** a record names a registry at `registry.example`, whose realm is at the cloud's origin, and the cloud names `registry.timber.dev/acme`
+- **THEN** no statement is asked, and the read takes the Docker configuration's login or none
+
+#### Scenario: Binding asks nothing
+
+- **WHEN** status is bound for `d1` on an attached host, and it reads no registry
+- **THEN** the cloud is not asked for the drive's registry
+
+### Requirement: A cloud that is away stops no read of an outside registry
+
+Where the cloud can't be asked for the drive's registry, a reader on an
+attached host SHALL read each registry that asks for no sign-in, or whose
+realm is not at the cloud's origin, as it does otherwise. A read of a
+registry whose realm is at the cloud's origin SHALL be unreadable, saying
+that the cloud could not be asked, and SHALL send no login.
+
+#### Scenario: A version in an outside registry
+
+- **WHEN** the serving process can get no sync token, and a record names `registry ghcr.io/acme-inc/shop`
+- **THEN** the version is read with the Docker configuration's login or none, and the cloud is not asked
+
+#### Scenario: A version in the cloud's own registry
+
+- **WHEN** the serving process can get no sync token, and a record names `registry registry.timber.dev/acme/shop`
+- **THEN** the read is unreadable, naming `registry.timber.dev`, the cloud and the serving process's words
 
 ### Requirement: An attached host's push refuses an outside registry
 

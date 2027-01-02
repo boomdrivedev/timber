@@ -10,13 +10,12 @@ checkout breaks.
 
 ### Requirement: timber check reads the checkout alone
 
-`timber check` SHALL read `.config/timber.toml`, each root's file that it
-names, `.config/sluice.toml`, moon's own files where a rule rests on them, and
-workflows of `.github/workflows/`, from
-the working tree that holds the folder it runs in. What it reads
-SHALL govern no act (`the-policy-is-read-from-a-landed-revision`). It
-SHALL read no bindings file, open no key, credential or store, reach no
-network and run no program
+`timber check` SHALL read, from the working tree that holds its folder,
+`.config/timber.toml`, each root's file that it names, `.config/sluice.toml`,
+moon's own files where a rule rests on them, and workflows, and from git's copy
+of the remote the default branch. It SHALL govern no act
+(`the-policy-is-read-from-a-landed-revision`), read no bindings file, open no
+key, credential or store, reach no network and run no program
 (`a-plugins-check-is-a-program-that-its-project-pins-and-runs`).
 
 #### Scenario: A host that binds nothing
@@ -160,6 +159,34 @@ kept, which it does not read.
 - **WHEN** `[secrets]` names a `store` and `sign_in = []`
 - **THEN** nothing is refused for it
 
+### Requirement: timber check refuses a preview at a place that is not its own
+
+`timber check` SHALL refuse each preview that an apply would refuse for its
+place, in the apply's words: at one place for every channel, at one that its
+target's system does not take, or at another installation's. It SHALL judge a
+pattern by channels that the pattern would make, and by each channel of it that
+another installation follows.
+
+#### Scenario: A stage of one name
+
+- **WHEN** `preview` of `web` follows `alpha/*` with `target.alchemy = { stage = "preview" }`
+- **THEN** it refuses, naming `web/preview`, the stage `preview` and `write {{channel_slug}} in its stage`, and exits 1
+
+#### Scenario: The channel in the stage
+
+- **WHEN** the same table says `stage = "preview-{{channel_slug}}"`
+- **THEN** nothing is refused for it
+
+#### Scenario: A stage that holds a slash
+
+- **WHEN** the same table says `stage = "preview-{{channel}}"`
+- **THEN** it refuses, naming the stage `preview-alpha/x`, that Alchemy takes no `/` there, and `write {{channel_slug}} in its stage`
+
+#### Scenario: Another installation's Worker
+
+- **WHEN** `live` follows `beta` with `folder = "site"`, and `preview` follows `alpha/x` with `folder = "./site/"`, both through `cloudflare_workers`
+- **THEN** it refuses `preview`, naming `live` and the Worker
+
 ### Requirement: Each refusal of timber check is one the reader can act on
 
 `timber check` SHALL print each refusal as the file it is of, `: `, and the
@@ -184,6 +211,75 @@ its adapter.
 
 - **WHEN** it runs with `--json` over a policy with two parts refused
 - **THEN** it prints one JSON document whose two refusals each hold an `error` of the `kind` `unreadable`, with the entry's words
+
+### Requirement: timber check warns where the remote's default branch is another than main
+
+Where git's copy of the remote, `origin` or else the one remote, names another
+default branch than `main`, and the repository holds `main`, `timber check`
+SHALL warn that timber makes no version of `main`, naming that branch, what to
+change and how to read the remote again. The warning SHALL refuse nothing and
+change no exit. With no remote or no such answer it SHALL say nothing.
+
+#### Scenario: A team that releases from main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `develop`, the repository holds `main`, and nothing in the policy is refused
+- **THEN** it exits 0, and a line begins `warning: ` and names `develop`, `main` and `git remote set-head origin --auto`
+
+#### Scenario: As JSON
+
+- **WHEN** it runs there with `--json`
+- **THEN** the document's `warnings` holds the same words, and its `refusals` is empty
+
+#### Scenario: Nothing known of the remote
+
+- **WHEN** the repository has no remote, or no `refs/remotes/origin/HEAD`
+- **THEN** no line and no `warnings` says anything of it
+
+#### Scenario: A repository with no main
+
+- **WHEN** `refs/remotes/origin/HEAD` names `trunk`, and the repository holds no `main`
+- **THEN** no line warns
+
+### Requirement: timber check names each variable that a definition mentions and no run sees
+
+Where a command line of a definition of the repository's mentions a variable, as
+`$NAME`, `${NAME}` or `env.NAME`, that a run of it does not see, since not each
+installation that deploys by it names it, `timber check` SHALL warn, naming the
+definition, the variable and the `pass_env` line to write in the installation's
+table, or, for the program of its tell, in the integration's. The warning SHALL refuse nothing and change no exit.
+
+#### Scenario: A variable that nobody names
+
+- **WHEN** `[adapters.fly]` runs `sh -c 'flyctl deploy --region $FLY_REGION'` and names no `pass_env`
+- **THEN** it exits 0, and a line begins `warning: ` and holds `[adapters.fly]` and `pass_env = ["FLY_REGION"]`
+
+#### Scenario: A variable of a tell
+
+- **WHEN** the program of `[adapters.tracker.tells.deployment]` mentions `$TRACKER_SITE`, and `[integrations.tracker]` names no `pass_env`
+- **THEN** a line holds `pass_env = ["TRACKER_SITE"]` and `[integrations.tracker]`
+
+#### Scenario: A variable that a run sees
+
+- **WHEN** a command line mentions `$HOME`, `$TIMBER_INDEX` and a variable that the definition's `env` sets
+- **THEN** no line warns of them
+
+### Requirement: timber check warns of an own adapter that names no state
+
+A definition of the repository's own that deploys SHALL be warned of where it
+names neither `state` nor `at_revision = true`, since what its program writes
+beside itself goes away with the worktree of the deploy. The warning SHALL say to
+name that folder in `state` where the program keeps its state there, and
+`packages` where it needs installed ones. It SHALL refuse nothing.
+
+#### Scenario: A definition that says nothing of its state
+
+- **WHEN** `[adapters.fly]` names `apply` and neither `state` nor `at_revision`
+- **THEN** timber check warns of `[adapters.fly]` naming `state`, and exits 0
+
+#### Scenario: A definition that says where it runs
+
+- **WHEN** `[adapters.fly]` names `at_revision = true`, or names `state`
+- **THEN** timber check warns of neither
 
 ### Requirement: The task that runs timber check is the repository's own
 
@@ -399,6 +495,98 @@ count for no task, and the refusal SHALL say so where the gate names one.
 
 - **WHEN** `[branches."teamless/deneb"]` requires no output's task
 - **THEN** nothing of it is refused
+
+### Requirement: A channel pattern names bolts alone
+
+`timber check` SHALL refuse a channel pattern whose `branches` names a branch
+that is neither the default one nor a bolt's, one under `bolt/`: timber makes
+no version of such a branch, so nothing would move its channel. The refusal
+SHALL name the policy file, the pattern's table and `branches`.
+
+#### Scenario: A pattern of a release line
+
+- **WHEN** `[channels.api."lts/*"]` names `branches = "release/*"`
+- **THEN** it refuses, naming `.config/timber.toml`, `[channels.api."lts/*"]` and `branches = "release/*"`
+
+#### Scenario: Some bolts
+
+- **WHEN** `[channels."alpha/*"]` names `branches = "bolt/web/*"`
+- **THEN** nothing of it is refused
+
+### Requirement: timber check refuses a gate on a channel pattern
+
+`timber check` SHALL refuse a pattern's table that names `require`, `approvers`,
+`promotes_from`, a `policy` other than `auto` or `prereleases = false`, in the
+words that a move of the pattern's channel would be refused in, so that a merge
+says it before each bolt does
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A manual pattern
+
+- **WHEN** `[channels."alpha/*"]` names `policy = "manual"`, and no installation follows it
+- **THEN** it refuses, naming `[channels."alpha/*"]` and `policy`, and exits as unreadable
+
+#### Scenario: A pattern that takes no prereleases
+
+- **WHEN** `[channels."alpha/*"]` names `prereleases = false`
+- **THEN** it refuses, naming the table and `prereleases = false`
+
+### Requirement: timber check refuses a channel whose slug a pattern's can be
+
+`timber check` SHALL refuse a declared channel, and a pattern, where a branch of
+another pattern of its component can have the same `{{channel_slug}}`, naming
+both, that slug and the pattern: one would go out over the other at a place that
+the slug names (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A channel with a dash
+
+- **WHEN** the policy declares `[channels."alpha-x"]` and `[channels."alpha/*"]`
+- **THEN** it refuses, naming `[channels.alpha-x]`, `alpha/x` and `[channels."alpha/*"]`
+
+#### Scenario: The pattern's own channel by hand
+
+- **WHEN** the policy declares `[channels."alpha/x"]` and `[channels."alpha/*"]`
+- **THEN** nothing is refused for it
+
+### Requirement: timber check prints what a preview's settings fill to
+
+Where nothing is refused, and git holds a branch that a pattern names, `timber
+check` SHALL print beneath each installation that follows the pattern each of
+its settings that names the channel, filled for that branch, and the branch. It
+SHALL ask no remote, and the JSON document SHALL hold none of it.
+
+#### Scenario: A bolt that stands
+
+- **WHEN** `preview` follows `alpha/*` with `stage = "p-{{channel_slug}}"`, and `bolt/x` stands
+- **THEN** it prints `stage is p-alpha-x for bolt/x`
+
+#### Scenario: No bolt
+
+- **WHEN** no branch that the pattern names stands
+- **THEN** it prints the installation and its adapter alone
+
+### Requirement: Main's prereleases sort after a bolt's version
+
+Where a channel pattern takes bolts, `timber check` SHALL refuse a `prerelease`
+of `[version]` that does not sort after `bolt` by semantic version precedence,
+since npm and Cargo would take a bolt's version for newer than main's of the
+same number. The refusal SHALL name `[version]`, the word and one that works
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and `[channels."alpha/*"]` names `branches = "bolt/*"`
+- **THEN** it refuses, naming `[version]`, `alpha` and `prerelease = "pre"`
+
+#### Scenario: No channel that takes bolts
+
+- **WHEN** `[version]` names `prerelease = "alpha"`, and no channel pattern names bolts
+- **THEN** nothing is refused for it
+
+#### Scenario: A word that sorts after
+
+- **WHEN** `[version]` names `prerelease = "rc"`, and a channel pattern takes bolts
+- **THEN** nothing is refused for it
 
 ### Requirement: The acceptance asks each output its own task's verdict
 

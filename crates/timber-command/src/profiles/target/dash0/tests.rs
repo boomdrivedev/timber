@@ -313,22 +313,18 @@ mod reads {
     // Requirement: current is unread where the marker does not say
 
     #[test]
-    fn a_dataset_timber_never_applied_to_is_unread_naming_the_dataset() {
+    fn a_dataset_timber_never_applied_to_has_nothing_live() {
         let world = World::new();
-        let id = marker_of(&deneb()).id();
-        for (what, said) in [
-            unreadable(world.target.current(&deneb(), &given())),
-            unreadable(world.target.report(&deneb(), &given())),
+        for answer in [
+            world.target.current(&deneb(), &given()).map(drop),
+            world.target.report(&deneb(), &given()).map(drop),
         ] {
-            assert_eq!(what, "what installation deneb of dashboards runs");
-            assert_eq!(
-                said,
-                format!(
-                    "the dataset deneb at {API} holds no marker {id} of timber's: it holds \
-                     nothing timber applied for the installation, or what it holds was applied \
-                     otherwise"
-                )
-            );
+            match answer {
+                Err(SeamError::Absent(a)) => {
+                    assert_eq!(a.what, "version live on installation deneb of dashboards")
+                }
+                other => panic!("answered {other:?}, not absent"),
+            }
         }
         assert_eq!(world.dash0.ran(), ["marker", "marker"]);
     }

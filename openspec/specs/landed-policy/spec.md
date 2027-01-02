@@ -293,3 +293,148 @@ own form is outside this requirement.
 
 - **WHEN** no policy that an answer rests on holds an unknown key
 - **THEN** its JSON holds no `unknown_keys`
+
+### Requirement: The default branch's policy governs all but a branch's own channel and preview
+
+The policy of the repository's default branch, at its newest landing, SHALL
+govern every channel and installation. Another branch's SHALL govern its own
+channel alone: with the pattern `alpha/*` of `bolt/*` in the default branch's
+policy, `alpha/x` for `bolt/x`. One function SHALL decide it for every act that
+goes by a branch (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's own channel
+
+- **WHEN** `main`'s policy has `bolt/*` move `alpha/*`, and `bolt/x`'s names `alpha/x`, `alpha/y` and `beta`
+- **THEN** `bolt/x`'s policy governs `alpha/x`, and neither of the others
+
+#### Scenario: A branch that no pattern names
+
+- **WHEN** `release` matches no pattern of `main`'s policy, and its own policy names `beta`
+- **THEN** its policy governs no channel and no installation
+
+### Requirement: A pattern makes a branch's own channel
+
+Each act that reads the channels in force at a revision of a branch SHALL read
+there the own channel that each pattern of the policy at that revision gives the
+branch, `alpha/x` for `bolt/x`, though no table names it. A table that names it
+SHALL say how it moves; otherwise each publish of the branch moves it, and it
+takes prereleases (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt that no table names
+
+- **WHEN** the policy at `bolt/x`'s head has `bolt/*` move `alpha/*` and names no `alpha/x`, and `bolt/x` publishes 0.3.0-bolt.x.1
+- **THEN** `timber follow 0.3.0-bolt.x.1 --branch bolt/x` moves `alpha/x` to it
+
+#### Scenario: The same policy on main
+
+- **WHEN** the channels in force are read at `main`'s head, with the same file
+- **THEN** no channel that the pattern makes is among them
+
+### Requirement: A branch whose name a shell could run gets no channel
+
+Where a pattern names a branch, and the channel that it would give holds more
+than ASCII letters, digits, `.`, `_`, `-` and `/`, no channel SHALL be made. Each
+act that goes by the branch's channels SHALL be refused, naming the branch, the
+channel, the signs allowed and the way on. The name SHALL never be cleaned or
+quoted, since an adapter's run may hand the channel to a shell
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A command in a branch's name
+
+- **WHEN** `main`'s policy has `bolt/*` move `alpha/*`, and `timber follow` or `timber apply preview` runs for the branch `bolt/x$(id);id|sh`
+- **THEN** it is refused naming that branch and the signs allowed, no channel moves, and no program is run
+
+#### Scenario: A plain name
+
+- **WHEN** the branch is `bolt/Reads_its-store/1.2`
+- **THEN** its own channel is `alpha/Reads_its-store/1.2`
+
+### Requirement: A bolt whose policy lacks the pattern is told
+
+Where the default branch's policy gives a branch a channel of its own and the
+policy at the branch's head does not, a publish of the branch and a follow SHALL
+warn, naming the channel, the pattern and the branch to merge.
+
+#### Scenario: A bolt cut before the pattern landed
+
+- **WHEN** `main` landed the pattern `alpha/*` after `bolt/x` was cut, and `bolt/x` publishes
+- **THEN** no channel moves, and a warning names `alpha/x` and `alpha/*` and says `Merge main into bolt/x.`
+
+### Requirement: A branch that is not the default one is told which decides
+
+For a branch that is neither the remote's default one nor a bolt, and that no
+pattern gives a channel, a publish, which is refused, and a follow SHALL warn
+with the channels that its policy moves on a publish. That warning, and
+the refusal of any act on a channel or an installation of the default branch's,
+SHALL say that the remote's default branch decides, naming it, and how to make
+this branch the one.
+
+#### Scenario: A team that releases from main
+
+- **WHEN** the remote's default branch is `develop`, `main`'s policy has `beta` move on a publish, and `timber publish` runs for `main`
+- **THEN** its warnings name `beta` and hold `develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch.`
+
+#### Scenario: A move of the channel
+
+- **WHEN** `timber promote 0.3.0 --to beta` runs for `main` there
+- **THEN** it is refused with `beta is develop's channel. main may only put out its own preview.` and the same advice
+
+#### Scenario: A bolt
+
+- **WHEN** `bolt/x` publishes, and `main`'s policy gives it no channel, or one that its own policy has too
+- **THEN** no warning names a channel that it leaves out
+
+### Requirement: A version moves the channels of its own branch alone
+
+The policy's move, on a publish, on reports or on requirements, SHALL by the
+default branch move no channel that a pattern makes, though its file writes one
+by hand, and by a bolt none of the default branch's or another bolt's, whatever
+a policy says of prereleases. A bolt's own channel SHALL take each version of
+that bolt, though its table does not name `prereleases`
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt's version on main
+
+- **WHEN** `beta` takes prereleases, and `timber follow 0.3.0-bolt.x.1` runs for `main`, which reaches that version's tag
+- **THEN** no channel moves
+
+#### Scenario: Main's version on a bolt
+
+- **WHEN** `timber follow 0.3.0 --branch bolt/x` runs, and `bolt/x`'s policy has `alpha/x` move on a publish
+- **THEN** no channel moves
+
+#### Scenario: A bolt's channel that main's file writes
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]` with `promotes_from = "beta"`, and `timber follow` runs for `main`
+- **THEN** `alpha/x` is not moved and not answered, and each other channel moves as it would
+
+#### Scenario: A bolt's own channel
+
+- **WHEN** `alpha/x` moves on a publish and names no `prereleases`, and `bolt/x` publishes 0.3.0-bolt.x.1
+- **THEN** `alpha/x` moves to it
+
+### Requirement: A gate on the default branch's pattern holds for every bolt
+
+A move of a bolt's own channel SHALL be refused where the default branch's policy
+for that channel cannot be read, in the words of that policy, though the bolt's
+own file lacks what makes it so
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A bolt cut before the gate
+
+- **WHEN** `main`'s `[channels."alpha/*"]` names `policy = "manual"`, `bolt/x`'s does not, and `timber follow` runs for a version of `bolt/x`
+- **THEN** `alpha/x` is not moved, and the refusal names `[channels."alpha/*"]` and `policy`
+
+### Requirement: The default branch's policy places each preview
+
+The preview of a branch SHALL be the installation that the default branch's
+policy has follow the branch's pattern, on the branch's own channel. That policy
+alone SHALL give its target, its address, its settings but those that name
+outputs, where its keys are and the tools told of its deploys
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`,
+`each-bolt-moves-an-alpha-channel-of-its-own`).
+
+#### Scenario: A bolt's policy with another place for its preview
+
+- **WHEN** `main`'s policy has `preview` follow `alpha/*`, and `bolt/x`'s gives it the target, the address and the keys of `live`
+- **THEN** the preview of `bolt/x` is at the place that `main`'s policy gives `preview`

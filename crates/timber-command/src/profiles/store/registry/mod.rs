@@ -131,7 +131,7 @@ use super::oci::{
 };
 use super::{End, SignIn};
 use client::{encoded, Address, Answered, Client};
-pub use hosted::{Asks, Hosted};
+pub use hosted::{Asks, Attached, Hosted};
 use parts::Length;
 
 /// What a cache entry's name begins with, and the space of repositories
@@ -413,10 +413,13 @@ impl Registry {
     /// identity token for the cloud's origin, or as the attached host, with
     /// its registry statement, where `sign_in` marks this registry's host
     /// the cloud's own registry's, and through the host's
-    /// Docker configuration otherwise, for every other host
+    /// Docker configuration otherwise, for every other host. A reader on an
+    /// attached host learns from the cloud whether this host is the one, at
+    /// a challenge that names the cloud's realm ([`Attached`])
     /// (docker-credential-timber-signs-in-to-the-clouds-registry).
     pub fn signing_in(mut self, sign_in: &SignIn) -> Registry {
         self.client.signing_in(sign_in.at(&self.host).cloned());
+        self.client.attached(sign_in.attached().cloned());
         self.client
             .taking_a_runs_login(sign_in.run().map(Path::to_path_buf));
         self
@@ -2124,6 +2127,14 @@ impl Registry {
 /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed;
 /// the-registry-store-on-githubs-registry-asks-to-pull-and-push).
 impl Store for Registry {
+    /// Refused where no tag can hold the name ([`tag::of`]): a declared
+    /// component's version by its own tag alone, since its component is the
+    /// repository's, as [`Registry::place`] holds it.
+    fn takes_name(&self, name: &Name) -> SeamResult<()> {
+        let version = name.as_version().map(|(_, tag)| Name::new(tag));
+        self.tag(version.as_ref().unwrap_or(name)).map(drop)
+    }
+
     /// The blob asked after first, and uploaded only when it is not held,
     /// in the repository's own, or, for a store bound for a push, its
     /// cache repository; the binding's answer where the store is bound
@@ -5896,6 +5907,27 @@ mod tests {
             }
             Err(other) => panic!("answered {other:?}, not refused"),
             Ok(r) => panic!("answered a registry at {}", r.base()),
+        }
+    }
+
+    /// Asked of the name alone: nothing listens at the registry's address. A
+    /// component's name is its repository's and takes no part of the tag.
+    #[test]
+    fn a_name_longer_than_a_tag_is_refused_with_no_request() {
+        let registry = Registry::new("127.0.0.1:1/acme/store").unwrap();
+        let version = |bolt: usize| format!("v1.3.0-bolt.{}.1", "x".repeat(bolt));
+        let fits = 128 - version(0).len();
+        for component in ["", "web:", "a-component-with-a-long-name:"] {
+            let name = |bolt: usize| Name::new(format!("{component}{}", version(bolt)));
+            assert_eq!(registry.takes_name(&name(fits)), Ok(()), "{component}");
+            let Err(SeamError::Refused(not)) = registry.takes_name(&name(fits + 1)) else {
+                panic!("a name longer than a tag was taken")
+            };
+            let said = not.said.unwrap();
+            assert!(
+                said.contains(&version(fits + 1)) && said.contains("129 characters"),
+                "{said}"
+            );
         }
     }
 

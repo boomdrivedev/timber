@@ -103,8 +103,10 @@ fn moved_world(world: &World) -> (FakeStore, BuildId, BuildId) {
         build_of("lib-pack", &world.head),
         build_of("lib-docs", &world.head),
     );
-    held_in(&left, &pack);
-    held_in(&left, &docs);
+    for build in [&pack, &docs] {
+        let file = held_in(&left, build);
+        world.fakes.landing.pushed(build, &file);
+    }
     (left, pack, docs)
 }
 
@@ -318,7 +320,7 @@ fn a_file_under_its_builds_own_name_is_carried_past_other_bytes_there() {
 
 /// `main`'s pass names a file of the build, which the bound store holds, and
 /// `bolt/x`'s pass of the same build names none: the build's own name, which
-/// the bolt's reader takes, is carried too.
+/// the bolt's landing names, is carried too.
 #[test]
 fn a_builds_own_name_is_carried_for_the_landing_that_names_no_file() {
     let world = World::new();
@@ -368,10 +370,18 @@ fn a_bolts_entries_are_carried_at_mains_publish() {
     );
 
     let next = world.next("feat: the bolt lands");
-    passed(&world, &next, "lib-pack:make", &bolts);
     let docs = build_of("lib-docs", &next);
-    passed(&world, &next, "lib-docs:make", &docs);
-    held_in(&world.fakes.store, &docs);
+    let docs_file = held_in(&world.fakes.store, &docs);
+    let bolts_file = left.resolve(&cache_name(&bolts)).unwrap();
+    for (check, build, file) in [
+        ("lib-pack:make", &bolts, bolts_file),
+        ("lib-docs:make", &docs, docs_file),
+    ] {
+        let pass = [(check, Outcome::Pass)];
+        let verdict = world::verdict_at(&next, &pass, build, world::MAKER).remove(0);
+        world.fakes.landing.verdict(&next, verdict);
+        world.fakes.landing.pushed(build, &file);
+    }
     let since = left.calls().len();
     let later = world
         .publish(&timber_core::Ask {
@@ -456,13 +466,18 @@ fn a_carry_again_reads_nothing_of_the_store_left() {
 fn an_entry_neither_store_holds_is_not_held() {
     let world = World::new();
     let (left, pack, docs) = moved_world(&world);
+    let file = left.resolve(&cache_name(&pack)).unwrap();
     left.forget(&cache_name(&pack));
 
     let answer = publish_of(&world);
 
     let moved = answer.moved.clone().expect("no move was read");
+    let lacked = moved
+        .entries
+        .iter()
+        .find(|(entry, _)| cache_name(entry) == cache_name_at(&pack, &file));
     assert!(
-        moved.entries.contains(&(pack.clone(), MovedEntry::NotHeld)),
+        matches!(lacked, Some((_, MovedEntry::NotHeld))),
         "{moved:?}"
     );
     assert!(

@@ -13,6 +13,7 @@ use timber_seams::SeamResult;
 
 use super::report::OUTPUTS;
 use super::Moon;
+use crate::profiles::tree::git_with_no_hook;
 
 /// Where the checkout of `commit` is kept: under the common directory, so
 /// every worktree of the repository finds the one checkout of a revision.
@@ -27,7 +28,9 @@ impl Moon {
     pub(super) fn checkout(&self, common: &Path, commit: &str) -> SeamResult<PathBuf> {
         let at = path(common, commit);
         if self.made(common, commit).is_none() {
-            self.git(
+            git_with_no_hook(
+                &self.git,
+                &self.repository,
                 &[
                     OsStr::new("worktree"),
                     OsStr::new("add"),
@@ -37,7 +40,6 @@ impl Moon {
                     at.as_os_str(),
                     OsStr::new(commit),
                 ],
-                &[0],
             )?;
         }
         self.share_outputs(&at)?;
@@ -192,7 +194,7 @@ mod tests {
         let added: Vec<Vec<String>> = git
             .calls()
             .iter()
-            .map(|call| call.args_text())
+            .filter_map(crate::profiles::tree::stand_in::asked)
             .filter(|args| args.get(2).is_some_and(|a| a == "worktree"))
             .collect();
         let add = |checkout: &std::path::Path, commit: &str| {

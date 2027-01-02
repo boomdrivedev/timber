@@ -15,7 +15,7 @@ use crate::scratch::git;
 
 #[test]
 fn the_git_command_merges_as_the_suite_says() {
-    merges_as_git(&GitCommand);
+    merges_as_git(&GitCommand::default());
 }
 
 /// A branch renames a file that its base changed meanwhile, and is landed

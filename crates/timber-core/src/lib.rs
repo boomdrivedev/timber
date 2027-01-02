@@ -7,6 +7,7 @@
 //! | module | what it keeps | claims |
 //! |---|---|---|
 //! | [`landed`] | a revision is read only once the landing seam says its branch landed it, and the policy for an audience only at such a revision or at the judging revision its landing names | publish-refuses-a-revision-that-has-not-landed, the-policy-is-read-from-a-landed-revision |
+//! | [`governed`] | the default branch's policy governs every channel and installation but another branch's own channel and preview, and each act that goes by a branch asks it here | the-policy-is-read-from-a-landed-revision, each-bolt-moves-an-alpha-channel-of-its-own |
 //! | [`history`] | the files, commits and tags of a landed revision, from the local history and the shared one; the record of the roots the repository published under, read from the shared history into a copy that only moves forward and written without force; each component's mark, made once and read from the shared history ever after; a commit's message, and the commit as the rule's tool reads it, from the local history alone; a remote's address as written; a branch's head and the newest revision of it a checkout descends from, a revision resolved to its commit, the working tree's root, the common directory every worktree shares, and each worktree's own git directory | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, every-record-is-readable-with-no-timber-process-running, the-policy-is-read-from-a-landed-revision, one-serving-process-answers-a-host, a-version-belongs-to-a-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, every-act-resolves-a-name-to-a-digest-first, each-version-carries-the-path-of-what-caused-it |
 //! | [`declared`] | the components, each output's build task, the version rule and the projection each output is packed by, as the policy seam answers them at the landed revision, or for a publish at the revision whose gate judged its landing | the-policy-is-read-from-a-landed-revision, a-version-belongs-to-a-declared-component |
 //! | [`version`] | a version per component from the history alone, the commits it is derived from, the components a landing touched, and the claim of the version's name | the-version-is-derived-from-history-after-the-landing, the-version-is-derived-and-claimed-before-anything-is-packed, a-version-is-derived-for-one-declared-component, a-versions-notes-are-rendered-by-the-version-rules-tool, a-name-moves-only-from-the-digest-it-is-expected-at |
@@ -83,6 +84,7 @@ pub mod declared;
 pub mod domain;
 pub mod follow;
 pub mod given;
+pub mod governed;
 pub mod heads;
 pub mod history;
 pub mod in_force;
@@ -95,6 +97,7 @@ pub mod names;
 pub mod notes;
 mod output_settings;
 pub mod place;
+pub mod previews;
 pub mod promotion;
 mod proof;
 pub mod prune;
@@ -109,6 +112,7 @@ pub mod release;
 pub mod render;
 pub mod repair;
 mod results;
+pub mod runs;
 pub mod served;
 pub mod setup;
 pub mod shared;
@@ -120,6 +124,7 @@ mod telling;
 pub mod verify;
 pub mod version;
 pub mod versions;
+pub mod waiting;
 
 pub use actions::*;
 pub use after::*;
@@ -130,19 +135,23 @@ pub use copy::*;
 pub use counted::{Counted, Waits};
 pub use declared::*;
 pub use export::{verify_export, ExportDocument, ExportVerified, HeadKey, StoreVerified};
-pub use follow::{follow_publish, following, FollowPublish, PublishFollowed};
+pub use follow::{follow_publish, follow_publish_at, following, FollowPublish, PublishFollowed};
+pub use governed::{default_decides, takes_a_bolts_version, Governed};
 pub use history::*;
 pub use in_force::*;
 pub use moved::{Moved, MovedEntry};
 pub use named::*;
 pub use place::{address_of, joined_name};
+pub use previews::{previews, PreviewOf, Previews};
 pub use promotion::*;
 pub use prune::*;
 pub use publish::*;
 pub use publisher::Publisher;
 pub use push::*;
 pub use qualify::*;
-pub use reading::{reading, AskedFor, FoundTarget, ReadInstallation, Reading, Stated, Targets};
+pub use reading::{
+    reading, AskedFor, FoundTarget, ReadFor, ReadInstallation, Reading, Stated, Targets,
+};
 pub use record::*;
 pub use refused::*;
 pub use render::*;
@@ -150,11 +159,12 @@ pub use repair::*;
 pub use served::*;
 pub use setup::*;
 pub use shared::*;
-pub use shown::{ApplyShown, BuiltBy, ChangedLine, PolicyShown, RunsBefore};
+pub use shown::{ApplyShown, BuiltBy, ChangedLine, PolicyShown, RunsBefore, Yes};
 pub use standing::Stands;
 pub use status::*;
 pub use verify::*;
 pub use version::*;
+pub use waiting::{NotBuilt, Unversioned, Waiting};
 
 // The one JSON form of an answer, and the profile that an answer the core
 // makes names, are the seams', which timber-verify writes too; the core

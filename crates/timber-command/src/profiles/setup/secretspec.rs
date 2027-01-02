@@ -11,7 +11,7 @@
 //! gives SecretSpec its reason, `timber init <component>/<installation>`,
 //! which its audit log keeps beside the key's name and never its value.
 
-use inquire::{InquireError, Password};
+use inquire::{Confirm, InquireError, Password, Select, Text};
 use secretspec::{
     Generation, NamedResolution, ResolutionStatus, Secret, SecretBytes, SecretSpecError, Secrets,
     Spec,
@@ -19,7 +19,8 @@ use secretspec::{
 use timber_seams::{CredentialName, Seam, SeamError, SeamResult, Source, FINGERPRINT_KEY};
 use zeroize::Zeroizing;
 
-use super::{Hidden, Keys, Lacks, PROFILE, PROJECT};
+use super::plain_file::PlainFile;
+use super::{as_shown, unseen, Hidden, Keys, Lacks, PROFILE, PROJECT};
 
 fn source() -> Source {
     Source::new(Seam::Host, "SecretSpec")
@@ -99,6 +100,10 @@ impl Keys for SecretSpec {
             .map_err(unreadable(format!("{key} of {of} into {address}")))
     }
 
+    fn plain_file(&self, address: &str, key: &str) -> Option<PlainFile> {
+        PlainFile::of(address, key)
+    }
+
     fn make_fingerprint_key(&self, address: &str, of: &str) -> SeamResult<()> {
         let what = || format!("{FINGERPRINT_KEY} of {of} into {address}");
         let declared = fingerprint_key().generate(Generation::hex());
@@ -116,8 +121,22 @@ impl Keys for SecretSpec {
     }
 }
 
-/// One hidden question at a terminal.
+/// The questions of the setup at a terminal.
 pub trait Prompt {
+    /// `words` shown, on lines of their own.
+    fn show(&self, words: &str);
+
+    /// Whether the person says yes to `question`; no answer is a no.
+    fn yes(&self, question: &str) -> bool;
+
+    /// Which of `names` the person picks, by its place among them; none where
+    /// they cancel it.
+    fn pick(&self, question: &str, names: &[String]) -> Result<Option<usize>, String>;
+
+    /// What the person gave for `question`, shown as they type, so for
+    /// nothing that is a secret; none where they cancelled it.
+    fn shown(&self, question: &str) -> Result<Option<String>, String>;
+
     /// What the person gave for `question`, unseen as they type, with
     /// `help` beside it; none where they cancelled it, and why where the
     /// terminal could not be read.
@@ -128,17 +147,42 @@ pub trait Prompt {
 /// SecretSpec asks with, on its stderr.
 pub struct Terminal;
 
+/// An answer of `inquire`'s; none where the person cancelled the question.
+fn answered<T>(answer: Result<T, InquireError>) -> Result<Option<T>, String> {
+    match answer {
+        Ok(given) => Ok(Some(given)),
+        Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 impl Prompt for Terminal {
+    fn show(&self, words: &str) {
+        eprintln!("{words}");
+    }
+
+    fn yes(&self, question: &str) -> bool {
+        let asked = unseen::asked(|| Confirm::new(question).with_default(false).prompt());
+        matches!(asked, Ok(true))
+    }
+
+    fn pick(&self, question: &str, names: &[String]) -> Result<Option<usize>, String> {
+        let asked = unseen::asked(|| Select::new(question, names.to_vec()).raw_prompt());
+        Ok(answered(asked)?.map(|picked| picked.index))
+    }
+
+    fn shown(&self, question: &str) -> Result<Option<String>, String> {
+        answered(unseen::asked(|| Text::new(question).prompt()))
+    }
+
     fn hidden(&self, question: &str, help: &str) -> Result<Option<Zeroizing<String>>, String> {
-        let asked = Password::new(question)
-            .without_confirmation()
-            .with_help_message(help)
-            .prompt();
-        match asked {
-            Ok(given) => Ok(Some(Zeroizing::new(given))),
-            Err(InquireError::OperationCanceled | InquireError::OperationInterrupted) => Ok(None),
-            Err(e) => Err(e.to_string()),
-        }
+        let asked = unseen::asked(|| {
+            Password::new(question)
+                .without_confirmation()
+                .with_help_message(help)
+                .prompt()
+        });
+        Ok(answered(asked)?.map(Zeroizing::new))
     }
 }
 
@@ -158,7 +202,7 @@ pub fn ask_key(prompt: &dyn Prompt, key: &CredentialName, of: &str) -> SeamResul
 pub fn ask_sign_in(prompt: &dyn Prompt, name: &str, address: &str) -> SeamResult<Option<Hidden>> {
     ask_for(
         prompt,
-        &format!("the sign-in {name} of {address}"),
+        &format!("the sign-in {name} of {}", as_shown(address)),
         "give one that reads that place alone; it is not shown, and Esc leaves it missing",
     )
 }
@@ -367,6 +411,22 @@ mod ask {
     }
 
     impl Prompt for Scripted {
+        fn show(&self, words: &str) {
+            panic!("an ask of a secret showed {words}")
+        }
+
+        fn yes(&self, question: &str) -> bool {
+            panic!("an ask of a secret asked {question}")
+        }
+
+        fn pick(&self, question: &str, _: &[String]) -> Result<Option<usize>, String> {
+            panic!("an ask of a secret asked {question}")
+        }
+
+        fn shown(&self, question: &str) -> Result<Option<String>, String> {
+            panic!("an ask of a secret asked {question}")
+        }
+
         fn hidden(&self, question: &str, help: &str) -> Result<Option<Zeroizing<String>>, String> {
             self.asked
                 .borrow_mut()

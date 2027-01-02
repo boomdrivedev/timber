@@ -864,6 +864,7 @@ fn timbers_own_policy_reads() {
         "timber-x86_64-linux.tar.gz",
         "timber-aarch64-linux.tar.gz",
         "timber-aarch64-darwin.tar.gz",
+        "timber-starts-wasm.tar.gz",
     ];
     assert_eq!(
         timber.outputs,
@@ -881,6 +882,7 @@ fn timbers_own_policy_reads() {
         (timber, archives[0], "cli:dist-x86_64-linux"),
         (timber, archives[1], "cli:dist-aarch64-linux"),
         (timber, archives[2], "cli:dist-aarch64-darwin"),
+        (timber, archives[3], "starts:dist-wasm"),
         (site, "timber-site.tar.gz", "site:release"),
     ] {
         let output = OutputName::new(archive);

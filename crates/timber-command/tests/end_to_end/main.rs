@@ -33,6 +33,9 @@ mod terminal;
 mod upstream;
 
 mod adapter;
+mod alchemy_script;
+mod attached_computer;
+mod bare_clone;
 mod build_moon;
 mod cargo_projection;
 mod cargo_served;
@@ -47,6 +50,7 @@ mod herdr_documents;
 mod host;
 mod init;
 mod init_actions;
+mod init_makes;
 mod init_setup;
 mod integrations;
 mod keys;
@@ -56,6 +60,7 @@ mod landing_sluice;
 mod laptop;
 mod ledger;
 mod machine;
+mod masks;
 mod merges;
 mod newer_sluice;
 mod nix_cache;
@@ -75,8 +80,10 @@ mod publish_no_outputs;
 mod push_after_landing;
 mod registry_store;
 mod serve;
+mod setups;
 mod shared_history;
 mod signed_results;
+mod starts;
 mod status_across_machines;
 mod surfaces;
 
@@ -97,6 +104,27 @@ mod live {
     mod nix_fleet_push;
     mod registry_ecr;
     mod registry_ghcr;
+    mod setup_cloudflare;
     mod setup_github;
+    mod setup_onepassword;
     mod sign_in_registry;
+
+    /// What `setting` names; a panic naming the setting, and that it is to
+    /// be `what`, where the host sets none.
+    fn the_setting(setting: &str, what: &str) -> String {
+        let named = std::env::var(setting).unwrap_or_default();
+        let named = named.trim();
+        assert!(
+            !named.is_empty(),
+            "the proof names no account: set env.{setting} in devenv.local.nix to {what}"
+        );
+        named.to_string()
+    }
+
+    /// The seconds since the epoch, by which a proof names what it makes.
+    fn seconds() -> u64 {
+        let now = std::time::SystemTime::now();
+        let since = now.duration_since(std::time::UNIX_EPOCH);
+        since.expect("the clock is past the epoch").as_secs()
+    }
 }

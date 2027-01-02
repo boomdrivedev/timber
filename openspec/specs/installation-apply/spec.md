@@ -12,15 +12,390 @@ reports, and no name moved and no store made (40, 42, 88 to 90).
 
 ### Requirement: Apply finds the installation at the landed head
 
-The core's apply SHALL read the governed branch's head, landed, and the
-component it is asked for, as a promotion reads them (65, 77, 123), and
-SHALL find the installation of that name in that component among the
-installations the policy answers at that revision (136, rule core.22).
+The core's apply SHALL take as the landed head the governed branch's newest
+landing, as the landing answers it from its source, also where the checkout's
+own branch is behind it. It SHALL read the component it is asked for there
+(65, 77, 123), and SHALL find the installation of that name in that component
+among the installations the policy answers at that revision (136, rule
+core.22).
 
 #### Scenario: An installation the policy does not declare
 
 - **WHEN** apply is asked for `cache` of `web`, and the policy at the landed head declares no installation `cache` in `web`
 - **THEN** the answer is absent naming `cache` and `web`, and no target is asked anything
+
+#### Scenario: A merge by another clone
+
+- **WHEN** another clone landed a revision that declares `preview` and published it, and apply of `preview` runs in a clone whose own `main` is at the landing before
+- **THEN** the policy is read at the newer landing, and the version that `preview`'s channel names is applied
+
+### Requirement: Apply for a branch puts out that branch's own preview alone
+
+Where apply is asked for another branch than the default one, it SHALL go on only
+for the branch's preview, where the default branch's policy places it
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). Any other
+installation of that policy SHALL be refused before a key is read or a target is
+asked, naming the channel that it follows, and one that it lacks SHALL be absent.
+
+#### Scenario: An installation that follows main's channel
+
+- **WHEN** `main`'s policy has `live` follow `beta`, and `timber apply live --branch bolt/x` runs
+- **THEN** it is refused with `live follows main's beta. bolt/x may only put out its own preview.`, no key is read, and no target is asked anything
+
+#### Scenario: A bolt's policy that gives it a channel of the bolt's
+
+- **WHEN** `main`'s policy has `live` follow `beta`, and `bolt/x`'s has it follow `alpha/x` or `alpha/*`
+- **THEN** `timber apply live --branch bolt/x` is refused in the same words
+
+#### Scenario: The bolt's own preview
+
+- **WHEN** `main`'s policy has `preview` follow `alpha/*`, `bolt/x`'s gives it another target, and `alpha/x` is at 0.3.0
+- **THEN** `timber apply preview --branch bolt/x` hands 0.3.0 to the target that `main`'s policy names, with the settings and the key that it gives
+
+#### Scenario: An installation that the bolt's policy alone declares
+
+- **WHEN** `bolt/x`'s policy declares `own`, which `main`'s does not, and `timber apply own --branch bolt/x` runs
+- **THEN** it is absent, naming `main`'s policy and saying that a preview has to land there before a branch can put it out
+
+#### Scenario: A default branch that is not the one released from
+
+- **WHEN** the remote's default branch is `develop`, whose policy has `cache` follow `stable`, and `timber apply cache` runs for `main`
+- **THEN** it is refused naming `develop`'s `stable`, and says that `develop`'s policy decides and how to make `main` the remote's default branch
+
+### Requirement: Apply by the default branch puts out each open branch's preview
+
+Where apply is asked by the default branch for an installation that follows a
+pattern, it SHALL be made once for each branch that the pattern names, that the
+repository holds and whose own channel holds a version that landed on it, each
+answered on its own: one that fails SHALL stop no other. Where there is none, it
+SHALL be absent, naming the pattern
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two bolts
+
+- **WHEN** `preview` follows `alpha/*`, `bolt/x` and `bolt/y` each published a version, and `timber apply preview` runs
+- **THEN** each version is put out for its own channel, `alpha/x` and `alpha/y`
+
+#### Scenario: A deleted bolt
+
+- **WHEN** `bolt/x` is deleted, and `timber apply preview` runs again
+- **THEN** `alpha/y` alone is applied
+
+#### Scenario: A bolt made anew
+
+- **WHEN** `bolt/x` is deleted once it published, another `bolt/x` is made of `main` and published nothing, and `timber apply preview` runs
+- **THEN** `alpha/x` is not applied, and `alpha/y` is, with exit 0
+
+#### Scenario: A bolt that fails
+
+- **WHEN** the deploy of `bolt/x` fails, and that of `bolt/y` goes well
+- **THEN** `alpha/y` runs its version, the answer names the failure at `alpha/x`, and the exit is not 0
+
+#### Scenario: No bolt
+
+- **WHEN** no open bolt has a version, and `timber apply preview` runs
+- **THEN** it is absent naming `alpha/*`, exits as absent, and no target is asked anything
+
+### Requirement: A CI job puts out no bolt's preview
+
+In a CI job, whichever service's, the apply under a start of an installation that follows a
+pattern, or a channel that a pattern makes, SHALL be refused by whichever branch it
+goes, before a key is read or a program started. The refusal SHALL say in one line
+which variable shows the job, and to run the apply from a computer. Every other
+installation SHALL be applied there as elsewhere.
+
+#### Scenario: A preview that the policy gives to a computer
+
+- **WHEN** the policy names `runs = { preview = "sluice" }` for the preview, and a job of GitHub Actions is given its start
+- **THEN** the job leaves the start to that computer, as `apply-runs` has it, and refuses nothing
+
+#### Scenario: A job of the default branch's
+
+- **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs
+- **THEN** no program is run: under a start it is refused naming `preview`, `CI` and `timber apply preview --branch bolt/x --again` from a computer, and with none it applies nothing, as each apply of a job (`apply-runs`)
+
+#### Scenario: The live installation
+
+- **WHEN** the same job runs `timber apply production`, which follows `beta`, under a start of it
+- **THEN** its version goes out
+
+#### Scenario: A computer
+
+- **WHEN** no variable shows a job, and `timber apply preview` runs
+- **THEN** the version of `bolt/x` goes out
+
+### Requirement: An open branch whose name gives no channel is told
+
+Where one apply is of each open branch's preview, it SHALL answer each open branch
+that the pattern names and whose name gives no channel as refused, naming the
+branch, beside the others, which go out. Its exit SHALL not be 0
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A sign that a shell reads
+
+- **WHEN** `bolt/x` published, `bolt/fix#12` is open, and `timber apply preview` runs
+- **THEN** `alpha/x` is applied, `bolt/fix#12` is answered as refused with the signs allowed, and the exit is not 0
+
+### Requirement: Each open branch's preview goes out from its own revision
+
+Where one apply is of each open branch's preview, each SHALL be made in a
+detached worktree at its version's revision, in timber's state folder, removed
+once that apply is over. The act SHALL open its drive's store
+once for all of them. The checkout that the apply was asked in SHALL stay as it is
+(`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: An adapter that needs the revision
+
+- **WHEN** `preview` follows `alpha/*` through an adapter whose definition says `at_revision = true`, `bolt/x` and `bolt/y` each published, and `timber apply preview` runs in a checkout at `main`
+- **THEN** both versions go out, each run in a checkout at its own revision
+
+#### Scenario: The person's checkout
+
+- **WHEN** that checkout holds a change to a tracked file
+- **THEN** its head and that file are as they were, and `git worktree list` names no worktree that the apply made
+
+### Requirement: An apply goes out once the branch moved on
+
+An installation SHALL be applied as well where the branch landed more since its
+version. The branch's newest landing SHALL say the installation, its channel,
+its target, its settings but those that name outputs, its address and its keys
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`). An adapter that asks
+for the version's revision SHALL take the program and its files from there
+(`adapter-definitions`).
+
+#### Scenario: Two landings later
+
+- **WHEN** `production` follows `beta`, which is at a version of the commit `a`, `main` landed `b` with another deploy program and another place for `production`, and `timber apply production` runs in a checkout at `b`
+- **THEN** the version goes out by the program of `a`, to the place that the policy of `b` names
+
+### Requirement: A worktree that a killed apply left is removed by the next
+
+An apply that makes a worktree SHALL first remove each one that an apply left
+which was killed, and have git forget it. It SHALL leave the worktree of an apply
+that goes on, one in which a program that an apply started still runs, one whose
+lock it cannot read, and any other of the repository's.
+
+#### Scenario: A kill
+
+- **WHEN** `timber apply preview` is killed while the deploy of `bolt/x` runs, and then runs again
+- **THEN** the version goes out, `git worktree list` names no worktree that an apply made, and the checkouts of the builds stay
+
+#### Scenario: Two at once
+
+- **WHEN** one apply's deploy runs, and another starts
+- **THEN** the first one's worktree stays until that apply is over
+
+#### Scenario: A deploy that outlives timber
+
+- **WHEN** timber alone is killed, the deploy that it started goes on, and `timber apply preview` runs
+- **THEN** that deploy's worktree stays, and the next apply after the deploy ends removes it
+
+#### Scenario: A lock that cannot be read
+
+- **WHEN** the lock of a worktree's folder is there and does not open
+- **THEN** the folder stays, and git forgets nothing of it
+
+### Requirement: No hook runs where timber has git write a tree
+
+Where timber has git make a worktree, or read the status of the tree that an
+adapter applies, git SHALL run no hook of the repository, neither one in the
+folder of its hooks nor one that its configuration names, and no monitor of its
+files, and SHALL see no `TIMBER_*` variable. For a tree that a bolt wrote, whose
+attributes pick the filters that git runs, it SHALL see no more of the host's
+variables than a program of that version does (`timber-keeps-no-credential`).
+
+#### Scenario: A hook that writes a file
+
+- **WHEN** the repository has a `post-checkout` hook in its hooks' folder and another in its configuration, each of which writes a file, and `timber apply preview` puts out `bolt/x`
+- **THEN** the version goes out, and neither file is there
+
+#### Scenario: A filter
+
+- **WHEN** `AWS_PROFILE` is set, and git writes the tree of a bolt's version
+- **THEN** git, and so each filter that it runs, sees no `AWS_PROFILE`
+
+### Requirement: Apply sends no preview to a place that every channel shares
+
+Where the default branch's policy has an installation follow a pattern, and its
+settings fill to one place for two channels of it, or to one that the target's
+system does not take, apply SHALL be refused before a key is read or the target
+is asked what runs, naming the installation, the pattern, the place, and what
+gives each channel its own (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: A Worker of one name
+
+- **WHEN** `preview` follows `alpha/*` through timber's `cloudflare_workers`, and is applied for `bolt/x`
+- **THEN** it is refused naming `preview`, `alpha/*` and the Worker that the Wrangler configuration names, and no program is run
+
+#### Scenario: The channel in the name
+
+- **WHEN** `preview` follows `alpha/*` through the repository's own definition, with `name = "site-{{channel_slug}}"`, and is applied for `bolt/x`
+- **THEN** the version goes out, and the run is given `site-alpha-x`
+
+#### Scenario: Another installation
+
+- **WHEN** the policy also declares `live` on `beta`, and `live` is applied
+- **THEN** the preview's place stops nothing
+
+### Requirement: Apply sends no preview out over another open bolt's
+
+Where the channels that a pattern gives two open branches have one
+`{{channel_slug}}`, the preview of each SHALL be refused, before a key is read or
+the target is asked what runs, naming both channels, the other's branch and the
+slug (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: Two names of one hash
+
+- **WHEN** `bolt/reaDS-ITs-StoRe-Of-Every` published, `bolt/REAds-itS-StOrE-OF-Every` is open, and the first one's preview is applied
+- **THEN** it is refused naming both and `alpha-reads-its-store-of-every-d238c876`, and once the other is deleted it goes out
+
+### Requirement: Apply sends no preview out over another installation
+
+A preview, an installation that follows a pattern or a channel that a pattern
+makes, SHALL be refused, before a key is read or the target is asked what runs,
+where its target puts it at the place of another installation of the policy,
+whichever branch it goes by. The places SHALL be compared as the settings fill to
+them, never as a setting or a channel is written, and the refusal SHALL name both
+and the place (`each-bolt-moves-an-alpha-channel-of-its-own@9f291fb4dcfd`).
+
+#### Scenario: One channel by its name
+
+- **WHEN** `main`'s policy writes `[channels."alpha/x"]`, `preview` follows it, and `live` follows `beta`, both through `cloudflare_workers` with one folder
+- **THEN** `timber apply preview` is refused by `main` and by `bolt/x`, naming `preview`, `live` and the Worker, and no program is run
+
+#### Scenario: Two stages that fill to one
+
+- **WHEN** `live` names `stage = "alpha-x"`, `preview` names `stage = "{{channel_slug}}"`, and it is applied for `bolt/x`
+- **THEN** it is refused naming `live` and the stage `alpha-x`, and for `bolt/y` it goes out
+
+#### Scenario: Another stack of one program
+
+- **WHEN** `live` and `preview` name one `stage`, `folder` and `program` through `alchemy`, and `preview` another `stack`, which no deploy reads
+- **THEN** it is refused naming `live`, the stage and the program
+
+#### Scenario: A place that the target cannot tell
+
+- **WHEN** both go out through a definition of the repository's
+- **THEN** nothing is refused for their places, since timber cannot judge its runs
+
+### Requirement: A preview's reports are read for its own channel
+
+What a branch's preview runs SHALL be read from the reports that name the
+branch's own channel, since one installation has a preview for each branch.
+
+#### Scenario: A newer report of another bolt
+
+- **WHEN** `alpha/x` was applied, then `alpha/y`, and `timber apply preview --branch bolt/x` runs with nothing new
+- **THEN** it answers the report made for `alpha/x`, and signs none
+
+### Requirement: A branch's apply needs the default branch's newest landing
+
+An apply for another branch than the default one SHALL be unreadable where the
+landing's remote does not answer, whoever gives the yes, since where the preview
+goes is then not known. Where the default branch lands between what a person is
+shown and their yes, the apply SHALL read its policy again.
+
+#### Scenario: No remote
+
+- **WHEN** the landing's remote does not answer, and a person types their yes to `timber apply preview --branch bolt/x`
+- **THEN** it is unreadable in the remote's words, and nothing is applied
+
+#### Scenario: Another place, landed before the yes
+
+- **WHEN** `main` lands another place for `preview` while the person answers
+- **THEN** nothing goes to the place that its policy named before
+
+### Requirement: An apply that no person answers needs the newest landing
+
+Where the landing answers the newest landing as last fetched, an apply that
+asks nobody SHALL be unreadable naming that landing with the landing's words:
+one in a job or a script, with `--yes` or with `--json`. Where the newest
+landing lacks the checkout's own landed head, every apply SHALL be refused
+saying what to do, as a publish is. In each case no target SHALL be asked
+anything.
+
+#### Scenario: A remote that does not answer
+
+- **WHEN** `timber apply --yes` runs and the landing's remote does not answer
+- **THEN** it exits 3 naming the newest landing of `main` and the remote's words, and nothing is applied
+
+### Requirement: A person may apply by the policy as last read
+
+Where the remote does not answer, an apply before a person at a terminal SHALL
+read the policy at the newest landing last read. The question SHALL also show
+the remote's words, and the line `The policy and its roots are from <commit>,
+read <time>. A newer one may have merged.` A yes typed there SHALL put the
+version live. The answer SHALL warn of the same, also a refusal and an absence.
+No JSON SHALL hold it, since `--json` asks nobody.
+
+#### Scenario: A yes with the remote away
+
+- **WHEN** the landing's remote does not answer, `timber apply` runs at a terminal, and the person types `y`
+- **THEN** the version is put live, and the question and the answer each hold the remote's words and the policy's commit and time
+
+#### Scenario: An installation that the policy as last read lacks
+
+- **WHEN** the remote does not answer, and `timber apply preview` runs at a terminal where the policy as last read declares no `preview`
+- **THEN** it exits as absent, and warns with the remote's words and the policy's commit and time
+
+#### Scenario: A remote that stops answering before the yes
+
+- **WHEN** the remote answers before the question, and no longer answers after the yes
+- **THEN** the person is asked again, with both lines, before anything is put live
+
+### Requirement: The newest landing last read is one that the remote gave
+
+The newest landing last read SHALL be the one of timber's copy of the remote's
+branch or of git's `refs/remotes/<remote>/<branch>`, whichever holds the other,
+and never the clone's own branch. Where neither holds the other, or the
+version's commit is in neither, the act SHALL be refused. The line SHALL say
+`read <time>` of timber's copy of that branch, and `merged <time>`, the
+commit's, where git's alone holds the landing.
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought a landing that timber's copy lacks, the clone's `main` holds a commit over it that never landed, the remote goes away, and `timber apply` runs at a terminal
+- **THEN** the person is asked over the policy at the pulled landing, `merged` at its commit's time
+
+#### Scenario: Copies that part
+
+- **WHEN** the remote is away, and neither timber's copy nor git's holds the other's commit
+- **THEN** the apply is refused naming both, and the person is asked nothing
+
+#### Scenario: A version that neither copy holds
+
+- **WHEN** the remote is away, and the clone has the tag of a version whose commit neither copy holds
+- **THEN** the apply is refused as not landed as last fetched, and the person is asked nothing
+
+### Requirement: A newer landing that could not be read is named
+
+Where the remote named a newer landing and then did not give it, the line SHALL
+end with `A newer one has merged, <commit>, and could not be read.` in place of
+`A newer one may have merged.` A person who said yes before that was known SHALL
+be asked again.
+
+#### Scenario: A listing with no fetch
+
+- **WHEN** a plain branch's remote lists a head that the clone lacks, and the fetch of it fails
+- **THEN** the person is asked over the policy as last read, and the line names that commit as merged and not read
+
+### Requirement: An apply by the policy as last read reads no chain so
+
+An apply that a person answers while the remote is away SHALL still be
+unreadable where the drive store answers the channel's chain, or a signed
+policy, as last read (`nothing-acts-on-a-chain-read-as-last-read`). It SHALL
+take the version's tag and the roots that the repository was published under
+from the clone, and SHALL be unreadable where the clone lacks that tag.
+
+#### Scenario: Cut off from the store too
+
+- **WHEN** neither the landing's remote nor the drive store answers, and `timber apply` runs at a terminal
+- **THEN** it exits 3 with the drive store's words, and the person is asked nothing
+
+#### Scenario: A clone that lacks the version's tag
+
+- **WHEN** the remote does not answer, the clone lacks the version's tag, and `timber apply` runs at a terminal
+- **THEN** it exits 3, and the person is asked nothing
 
 ### Requirement: Apply reaches the target the installation names
 
@@ -189,7 +564,7 @@ no build as sealed for what its provenance states of its executor.
 
 ### Requirement: An apply makes exactly what a yes was given to
 
-After a yes the core SHALL read the branch's head, the channel's chain and
+After a yes the core SHALL read the newest landing, the channel's chain and
 the newest report again, and SHALL check the head's move again as it did
 before the question, the channel's policy, its counted approvers and the
 standing of the move's key included. A head that counts no more SHALL refuse
@@ -241,6 +616,23 @@ target's apply SHALL be the answer, in the target's words verbatim (59).
 
 - **WHEN** the head is applied to an installation whose target answers current and report unreadable, saying it holds no marker
 - **THEN** the apply is asked, and the answer names the version applied with current before and the report after as those unreadable answers, never as converged
+
+### Requirement: A first deploy says in one line that nothing is live yet
+
+Where the target's `current` answers absent, apply SHALL print `before:
+nothing is live yet` and go on. A target SHALL answer so only where what it
+reads through says that nothing is there; any other failure is unreadable
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: A site's first deploy
+
+- **WHEN** `live` follows `beta` with `cloudflare_workers`, and Cloudflare answers that it holds no such Worker
+- **THEN** apply prints `  before: nothing is live yet`, deploys, and prints no other line of what ran before
+
+#### Scenario: A key that Cloudflare does not take
+
+- **WHEN** the read before the deploy fails with `Authentication error [code: 10000]`
+- **THEN** what ran before is an error of two lines, the second those words with what to check, and no line says that nothing is live
 
 ### Requirement: Apply moves no name and makes no store
 
@@ -684,7 +1076,7 @@ carry its words (58).
 
 #### Scenario: Applied again
 
-- **WHEN** `job` applies `production` a second time, and no counted report names the head's index
+- **WHEN** `job` applies `production` a second time with `--again`, and no counted report names the head's index
 - **THEN** the target is asked no apply, a report is signed again, and the answer names `job` as before
 
 ### Requirement: Apply reads every credential before the target's tool starts

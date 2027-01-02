@@ -17,8 +17,9 @@
 //! init` then makes the installation's place, and GitHub is read: its
 //! mark, the default branch alone and the address, and no secret, since
 //! the file opens with no sign-in.
-//! A second run changes none of it; a policy without the installation
-//! removes it; and the place with no mark is as the test made it, until
+//! A second run changes none of it; with a policy without the installation, a
+//! run with nobody there leaves it, and one in a terminal removes it after the
+//! yes; and the place with no mark is as the test made it, until
 //! the test removes it. Whatever the run answered, both are removed at its
 //! end, saying where one could not be.
 //!
@@ -36,6 +37,7 @@ use serde_json::Value;
 
 use super::github::{cli, GitHub};
 use crate::scratch::POLICY_FILE;
+use crate::terminal::Terminal;
 
 /// The setting a host names the repository by.
 const SETTING: &str = "TIMBER_TOOLS_SETUP_GITHUB";
@@ -163,6 +165,29 @@ impl Proof {
     /// `timber init` for the drive `local`, which names no drive on
     /// GitHub: its exit and what it printed, which holds no value of a key.
     fn init(&self) -> (i32, String) {
+        let (args, env) = self.run();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let (code, printed) = self.github.timber_with(&args, &env);
+        assert!(!printed.contains(VALUE), "{printed}");
+        println!("{printed}");
+        (code, printed)
+    }
+
+    /// [`Proof::init`] in a terminal, whose one question, of the removal, is
+    /// answered yes.
+    fn removes(&self) -> (Option<i32>, String) {
+        let (args, env) = self.run();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let mut command = self.github.command(&args, &env);
+        command.env("TERM", "xterm").env_remove("GITHUB_ACTIONS");
+        let mut terminal = Terminal::run(command);
+        terminal.waits_for("remove what is named?");
+        terminal.pastes("y\r");
+        terminal.ended()
+    }
+
+    /// The arguments and the variables of `timber init`.
+    fn run(&self) -> (Vec<String>, Vec<(&'static str, String)>) {
         let bin = self.github.dir.path().join("bin");
         let path = std::env::var("PATH").unwrap_or_default();
         let env = vec![
@@ -175,10 +200,7 @@ impl Proof {
         ];
         let branch = &self.github.branch;
         let args = ["init", "--drive", "local", "--branch", branch.as_str()];
-        let (code, printed) = self.github.timber_with(&args, &env);
-        assert!(!printed.contains(VALUE), "{printed}");
-        println!("{printed}");
-        (code, printed)
+        (args.map(str::to_string).to_vec(), env)
     }
 
     /// What GitHub holds of the installation's place: its rule, its
@@ -264,6 +286,9 @@ fn an_installations_place_is_made_left_and_removed() {
     proof.land("");
     let (code, printed) = proof.init();
     assert_eq!(code, 0, "{printed}");
+    assert_eq!(proof.held(), held, "a run with nobody there changed GitHub");
+    let (code, shown) = proof.removes();
+    assert_eq!(code, Some(0), "{shown}");
     let gone = proof.github.read(&proof.at(PLACE, ""));
     assert!(
         gone.as_ref().is_err_and(|why| why.contains("HTTP 404")),

@@ -15,7 +15,7 @@ use std::io::{self, Write};
 use serde::Serialize;
 use serde_json::Value;
 use timber_core::{answer_json, Told, Waits};
-use timber_seams::{printable, Keeping, SeamError, SeamResult, UnknownKey};
+use timber_seams::{printable, Keeping, Revision, SeamError, SeamResult, UnknownKey};
 use weir_resident::store::DriveId;
 
 /// An answer.
@@ -28,6 +28,8 @@ pub const ARGUMENTS: i32 = 2;
 pub const UNREADABLE: i32 = 3;
 /// An absence.
 pub const ABSENT: i32 = 4;
+/// A CI job's apply whose run has no recorded end, whatever its answer is.
+pub const NO_END: i32 = 5;
 
 /// The exit code of `not`.
 pub fn code(not: &SeamError) -> i32 {
@@ -43,16 +45,41 @@ pub fn exit<T>(answer: &SeamResult<T>) -> i32 {
     answer.as_ref().err().map_or(OK, code)
 }
 
-/// The worst of several exit codes: unreadable over refused over absent
-/// over an answer.
+/// The worst of several exit codes: a run with no recorded end over
+/// unreadable over refused over absent over an answer.
 pub fn worst(codes: impl IntoIterator<Item = i32>) -> i32 {
     let rank = |c: i32| match c {
+        NO_END => 4,
         UNREADABLE => 3,
         REFUSED => 2,
         ABSENT => 1,
         _ => 0,
     };
     codes.into_iter().max_by_key(|c| rank(*c)).unwrap_or(OK)
+}
+
+/// The most merges that a line of text names.
+const MOST_NAMED: usize = 10;
+
+/// `merges`, the newest first, as those that wait for a component's next
+/// version: `3 earlier merges wait for the next version: d580a763ce, ...`,
+/// `which` before the word where it is not empty; the first ten named, and how
+/// many more there are.
+pub fn merges_waiting(merges: &[Revision], which: &str) -> String {
+    let names: Vec<&str> = merges
+        .iter()
+        .take(MOST_NAMED)
+        .map(|merge| merge.as_str().get(..10).unwrap_or(merge.as_str()))
+        .collect();
+    let more = match merges.len() - names.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    let wait = match merges.len() {
+        1 => format!("1 {which}merge waits"),
+        n => format!("{n} {which}merges wait"),
+    };
+    format!("{wait} for the next version: {}{more}", names.join(", "))
 }
 
 /// How long cache entries are kept from their push, as the policy file

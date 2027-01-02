@@ -1,0 +1,4 @@
+# An adapter's keys that are no table.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+keys = "FLY_API_TOKEN"

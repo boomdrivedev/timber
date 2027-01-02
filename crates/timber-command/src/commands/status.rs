@@ -30,14 +30,15 @@ use std::path::Path;
 
 use clap::Args;
 use serde_json::Value;
+use timber_core::runs::{is_pattern, NextTry, StartState};
 use timber_core::{
-    overview, overview_kept, overview_unbound, AskedMove, Between, Channel, ChannelStatus,
-    Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus, Installations,
-    Logged, MovesOn, Overview, OverviewAsk, State, Status,
+    overview, overview_kept, overview_unbound, unanswered, AskedMove, Between, Channel,
+    ChannelStatus, Channels, Direction, HeadAt, History, InstallationCounts, InstallationStatus,
+    Installations, Logged, MovesOn, Overview, OverviewAsk, State, Status, Unversioned,
 };
 use timber_seams::{
     printable, AppliedBy, Branch, ChannelName, CloudSync, ComponentName, Digest, InstallationName,
-    Promotion, Read, SeamError, SeamResult, Standing, StoreSync,
+    Promotion, ProvenAt, Read, SeamError, SeamResult, Standing, StoreSync,
 };
 
 use crate::commands::now;
@@ -51,7 +52,7 @@ use weir_resident::store::DriveId;
 #[derive(Debug, Args)]
 pub struct StatusArgs {
     /// The branch whose landed head holds the policy that declares the
-    /// channels.
+    /// channels; of another than the default one, its own channel and preview.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// Only the channels and versions of this component.
@@ -100,7 +101,11 @@ pub fn run(
     }
     let (answer, drive) = ask(args, binding, at);
     let drive = drive.as_ref();
-    let warnings = render::warnings_of(binding);
+    let mut warnings = render::warnings_of(binding);
+    // Where another has the address of this home's pages and packages, status
+    // says so, as no command that needs no address does.
+    let state = binding.as_ref().ok().and_then(|b| b.state.as_deref());
+    warnings.extend(state.and_then(host::address_warning));
     let _ = match (&answer, args.json) {
         (_, true) => {
             let mut value = document(&answer, drive);
@@ -294,7 +299,7 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
                 overview.branch, channels.revision
             )?;
             landing(out, &channels.landing)?;
-            self::channels(out, channels)?;
+            self::channels(out, channels, &overview.waiting)?;
         }
         Err(not) => {
             writeln!(out, "{}, as of {asked}", overview.branch)?;
@@ -322,28 +327,43 @@ fn text(out: &mut dyn Write, overview: &Overview, drive: Option<&DriveId>) -> io
 
 /// How the landing read the branch's head, under the branch and the
 /// revision: nothing where it read itself, and where it read the host's
-/// copy, when that was fetched and the remote's words, unchanged, on
+/// copy, when that was fetched, or by git's own copy when the revision
+/// merged ([`landing_read`]), and the remote's words, unchanged, on
 /// lines of their own beneath, as a chain read as last read is printed
 /// (absent-refused-and-unreadable-are-three-answers).
 fn landing(out: &mut dyn Write, read: &Read) -> io::Result<()> {
-    match read {
-        Read::Source => Ok(()),
-        Read::Kept { at, said } => {
-            writeln!(out, "  landing: as last fetched {}", render::utc(*at))?;
+    match read.away() {
+        None => Ok(()),
+        Some((when, said)) => {
+            writeln!(out, "  landing: {}", landing_read(when))?;
             words(out, said)
         }
     }
 }
 
+/// The moment that proves how new a landing read from a copy is, as the
+/// command line and the page say it.
+pub(super) fn landing_read(when: ProvenAt) -> String {
+    match when {
+        ProvenAt::Read(at) => format!("as last fetched {}", render::utc(at)),
+        ProvenAt::Merged(at) => format!("merged {}", render::utc(at)),
+    }
+}
+
 /// Each component's channels in a block of its own, in the order the
 /// policy declares them.
-fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
+fn channels(out: &mut dyn Write, channels: &Channels, waiting: &[Unversioned]) -> io::Result<()> {
     let mut components: Vec<(ComponentName, Vec<&ChannelStatus>)> = Vec::new();
     for channel in &channels.channels {
         let component = channel.declared.channel.component_name();
         match components.iter_mut().find(|(c, _)| *c == component) {
             Some((_, of)) => of.push(channel),
             None => components.push((component, vec![channel])),
+        }
+    }
+    for waits in waiting {
+        if !components.iter().any(|(c, _)| *c == waits.component) {
+            components.push((waits.component.clone(), Vec::new()));
         }
     }
     for (component, of) in components {
@@ -356,6 +376,12 @@ fn channels(out: &mut dyn Write, channels: &Channels) -> io::Result<()> {
             .unwrap_or(0);
         for channel in of {
             self::channel(out, channel, width)?;
+        }
+        for waits in waiting.iter().filter(|w| w.component == component) {
+            match &waits.merges {
+                Ok(merges) => writeln!(out, "  {}", render::merges_waiting(merges, ""))?,
+                Err(not) => render::not(out, "  ", not)?,
+            }
         }
     }
     Ok(())
@@ -452,7 +478,7 @@ fn checks(out: &mut dyn Write, indent: &str, channel: &ChannelStatus) -> io::Res
     )?;
     match &checks.landing {
         Read::Source => writeln!(out, ":")?,
-        Read::Kept { at, said } => {
+        Read::Kept { at, said } | Read::Merged { at, said } => {
             writeln!(out, ", as last fetched {}:", render::utc(*at))?;
             words(out, said)?;
         }
@@ -608,7 +634,7 @@ fn installation(
         Ok(State::Converged) => "running what it should",
         Ok(State::Behind) => "behind",
         Ok(State::Waiting) => "waiting",
-        Err(_) => "unreadable",
+        Err(not) => unanswered(not),
     };
     let mut parts = Vec::new();
     let mut reasons: Vec<&SeamError> = Vec::new();
@@ -664,7 +690,7 @@ fn installation(
     }
     let kept = match &installation.runs {
         Ok(runs) => match &runs.read {
-            Read::Kept { at, said } => {
+            Read::Kept { at, said } | Read::Merged { at, said } => {
                 parts.push(format!("reports as last read {}", render::utc(*at)));
                 Some(said)
             }
@@ -673,6 +699,9 @@ fn installation(
         Err(_) => None,
     };
     if let Err(not) = &installation.state {
+        reasons.push(not);
+    }
+    if let Err(not) = &installation.start {
         reasons.push(not);
     }
     // One reason said once: a chain that cannot be read is what the
@@ -699,6 +728,9 @@ fn installation(
         words(out, said)?;
     }
     let indent = " ".repeat(width + 4);
+    if let Some(line) = start(installation) {
+        writeln!(out, "{indent}{line}")?;
+    }
     for not in once {
         render::not(out, &indent, not)?;
     }
@@ -706,6 +738,63 @@ fn installation(
         Some(between) => self::between(out, &indent, between),
         None => Ok(()),
     }
+}
+
+/// The newest start of `installation`, on one line: its version, its try, how
+/// it stands, and, where it stopped, its source's words and what its next try
+/// waits for. None where there is none, and where it converged on the version
+/// that runs, which the line above gives
+/// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+fn start(installation: &InstallationStatus) -> Option<String> {
+    let start = installation.start.as_ref().ok()?.as_ref()?;
+    let patterned = is_pattern(&installation.channel);
+    let next = |next: &NextTry| match next {
+        NextTry::At(at) => format!("; the next try at {at}"),
+        NextTry::Due => "; the next try is due now".into(),
+        // No computer asks for a deploy of a channel of a pattern.
+        NextTry::Asked if patterned => format!(
+            "; the next move of {} starts it",
+            printable(start.channel.as_str())
+        ),
+        NextTry::Asked => format!(
+            "; `timber apply {} --again` tries it once more",
+            printable(installation.installation.as_str())
+        ),
+    };
+    let at = |at: &Option<String>| match at {
+        Some(at) => format!(" at {at}"),
+        None => String::new(),
+    };
+    let stands = match &start.state {
+        StartState::Waits { until } => format!("waits for its run until {until}"),
+        StartState::Runs { since, .. } => match since {
+            Some(since) => format!("runs since {since}"),
+            None => "runs".into(),
+        },
+        StartState::Lapsed { next: then } => format!("lapsed{}", next(then)),
+        StartState::Converged { at: ended } => {
+            let runs = installation.runs.as_ref().ok();
+            if runs.is_some_and(|runs| runs.index.as_str() == start.index) {
+                return None;
+            }
+            format!("converged{}", at(ended))
+        }
+        StartState::Stopped {
+            answer,
+            words,
+            at: ended,
+            next: then,
+        } => format!("{answer}{}: {}{}", at(ended), printable(words), next(then)),
+    };
+    let version = match &start.version {
+        Some(version) => printable(version.as_str()),
+        None => start.index.clone(),
+    };
+    let of = match patterned {
+        true => format!(" of {}", printable(start.channel.as_str())),
+        false => String::new(),
+    };
+    Some(format!("start {version}{of}, try {}: {stands}", start.try_))
 }
 
 /// Where a channel's head puts an installation: a version and its index,
@@ -804,9 +893,12 @@ fn published(out: &mut dyn Write, answer: &SeamResult<Status>) -> io::Result<()>
 /// one line that names it.
 #[cfg(test)]
 mod versions_printed {
+    use serde_json::json;
+    use timber_core::runs::StartShown;
     use timber_core::Runs;
     use timber_seams::{
-        ChannelId, DeclaredChannel, Moved, PromotionPolicy, Revision, Satisfied, SignerId, Version,
+        ChannelId, DeclaredChannel, Moved, PromotionPolicy, Revision, Satisfied, Seam, SignerId,
+        Source, Version,
     };
 
     use super::*;
@@ -875,8 +967,49 @@ mod versions_printed {
 
     /// The lines of `srv`, which runs `version` and should run it.
     fn of_installation(version: &str) -> Vec<String> {
-        let at = moved(version);
+        lines(|out| installation(out, &srv(version), 3))
+    }
+
+    /// The state that a line of `srv` shows where the store holds no `what`.
+    fn state_without(what: &str) -> String {
+        let not = SeamError::absent(&Source::new(Seam::Store, "bound"), what);
         let status = InstallationStatus {
+            runs: Err(not.clone()),
+            state: Err(not),
+            ..srv("1.0.0")
+        };
+        let lines = lines(|out| installation(out, &status, 3));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        let (state, _) = lines[0].split_once(" on cli/beta").expect("its state");
+        state.trim_start_matches("  srv  ").to_string()
+    }
+
+    // Requirement: An installation that has not reported is shown as no fault
+
+    #[test]
+    fn an_installation_that_has_not_reported_is_not_unreadable() {
+        for (what, state) in [
+            (
+                "report yet of what installation srv of cli runs",
+                "no report yet",
+            ),
+            (
+                "version of installation srv of cli: nothing is live yet, its channel beta is empty",
+                "nothing is live yet",
+            ),
+            (
+                "a counted report of installation srv of cli: the policy lets no signer claim one",
+                "unreadable",
+            ),
+        ] {
+            assert_eq!(state_without(what), state);
+        }
+    }
+
+    /// `srv`, which runs `version` and should run it, and never had a start.
+    fn srv(version: &str) -> InstallationStatus {
+        let at = moved(version);
+        InstallationStatus {
             installation: InstallationName::new("srv"),
             component: ComponentName::new("cli"),
             channel: ChannelName::new("beta"),
@@ -901,8 +1034,128 @@ mod versions_printed {
             }),
             state: Ok(State::Converged),
             between: None,
+            start: Ok(None),
+        }
+    }
+
+    // Requirement: Status shows an installation's newest start
+
+    /// Each state of a start of 1.0.2 at `srv`, which runs 1.0.1: one line
+    /// under the installation's, and the same start in the JSON. One that
+    /// converged on what runs has no line.
+    #[test]
+    fn the_status_shows_an_installations_newest_start() {
+        let id = |n: u32| {
+            let id = format!("019b2f1e-7c40-7a11-9e2d-{n:012x}");
+            timber_seams::ActId::parse(&id).unwrap()
         };
-        lines(|out| installation(out, &status, 3))
+        let (at, then) = ("2026-12-29T14:05:00Z", "2026-12-29T14:20:00Z");
+        let next = || NextTry::At(then.into());
+        let stopped = |answer, words: &str, next| StartState::Stopped {
+            answer,
+            words: words.into(),
+            at: Some(at.into()),
+            next,
+        };
+        for (state, line, form) in [
+            (
+                StartState::Waits { until: then.into() },
+                format!("waits for its run until {then}"),
+                json!({ "type": "waits", "until": then }),
+            ),
+            (
+                StartState::Runs {
+                    run: id(2),
+                    since: Some(at.into()),
+                },
+                format!("runs since {at}"),
+                json!({ "type": "runs", "run": id(2), "since": at }),
+            ),
+            (
+                StartState::Lapsed { next: next() },
+                format!("lapsed; the next try at {then}"),
+                json!({ "type": "lapsed", "next": { "at": then } }),
+            ),
+            (
+                stopped("unreadable", "the keys'\nstore is locked", next()),
+                format!("unreadable at {at}: the keys'\\nstore is locked; the next try at {then}"),
+                json!({ "type": "stopped",
+                    "answer": "unreadable", "words": "the keys'\nstore is locked",
+                    "at": at, "next": { "at": then },
+                }),
+            ),
+            (
+                StartState::Lapsed { next: NextTry::Due },
+                "lapsed; the next try is due now".into(),
+                json!({ "type": "lapsed", "next": "due" }),
+            ),
+            (
+                stopped("refused", "no rebuild", NextTry::Asked),
+                format!(
+                    "refused at {at}: no rebuild; `timber apply srv --again` tries it once more"
+                ),
+                json!({ "type": "stopped",
+                    "answer": "refused", "words": "no rebuild", "at": at, "next": "asked",
+                }),
+            ),
+        ] {
+            let mut live = srv("1.0.1");
+            live.start = Ok(Some(StartShown {
+                start: id(1),
+                channel: ChannelName::new("beta"),
+                version: Some(Version::new("1.0.2")),
+                index: Digest::of(b"1.0.2's index").to_string(),
+                try_: 2,
+                state,
+            }));
+            let shown = lines(|out| installation(out, &live, 3));
+            assert_eq!(shown.len(), 2, "{shown:?}");
+            assert_eq!(shown[1], format!("       start 1.0.2, try 2: {line}"));
+            let written = serde_json::to_value(&live).unwrap();
+            let start = &written["start"];
+            assert_eq!(start["start"], id(1).as_str(), "{written}");
+            assert_eq!(start["try"], 2, "{written}");
+            assert_eq!(start["state"], form, "{written}");
+        }
+
+        let mut live = srv("1.0.1");
+        assert_eq!(serde_json::to_value(&live).unwrap()["start"], json!(null));
+        let runs = live.runs.as_ref().unwrap();
+        live.start = Ok(Some(StartShown {
+            start: id(1),
+            channel: ChannelName::new("beta"),
+            version: Some(runs.version.clone()),
+            index: runs.index.to_string(),
+            try_: 1,
+            state: StartState::Converged {
+                at: Some(at.into()),
+            },
+        }));
+        assert_eq!(lines(|out| installation(out, &live, 3)).len(), 1);
+
+        // Each channel of a pattern has its own starts, which no computer asks
+        // for once more.
+        let mut patterned = srv("1.0.1");
+        patterned.channel = ChannelName::new("alpha/*");
+        patterned.start = Ok(Some(StartShown {
+            start: id(1),
+            channel: ChannelName::new("alpha/x"),
+            version: Some(Version::new("1.0.2")),
+            index: Digest::of(b"1.0.2's index").to_string(),
+            try_: 1,
+            state: stopped("refused", "no rebuild", NextTry::Asked),
+        }));
+        let shown = lines(|out| installation(out, &patterned, 3));
+        let line = format!(
+            "       start 1.0.2 of alpha/x, try 1: refused at {at}: no rebuild; the next move of \
+             alpha/x starts it"
+        );
+        assert_eq!(shown[1], line);
+
+        let events = Source::new(timber_seams::Seam::DriveStore, "stores/timber");
+        live.start = Err(SeamError::unreadable(&events, "v9.Later", None));
+        let shown = lines(|out| installation(out, &live, 3)).join("\n");
+        assert!(shown.contains("v9.Later"), "{shown}");
     }
 
     /// No one of `lines` begins as a CI job's command.

@@ -863,7 +863,10 @@ impl Connection {
             return Ok(());
         }
         let mut writer = self.stream.try_clone()?;
-        let hello = Hello::of(resident.version(), resident.managed());
+        let hello = Hello {
+            address_taken: resident.address_taken(),
+            ..Hello::of(resident.version(), resident.managed())
+        };
         put(&mut writer, &line(&hello)?)?;
         let mut reader = BufReader::new(self.stream.try_clone()?);
         let ending = resident.ending();
@@ -1065,6 +1068,17 @@ impl DriveStore for LedDriveStore {
 
     fn record(&self, _: &Record) -> SeamResult<()> {
         self.refused()
+    }
+
+    fn record_apply(&self, _: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.refused()
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.ask(Ask::ApplyEvents { of: of.cloned() })
     }
 
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {

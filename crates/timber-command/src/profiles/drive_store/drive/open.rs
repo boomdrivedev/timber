@@ -125,9 +125,19 @@ pub fn spoken() -> Spoken {
 /// `require/0/signers/0`; a text deeper than that is held to each form of
 /// secret.
 const REPOSITORY_NAMES: &[(&str, &str)] = &[
+    ("v1.ApplyFinished", "/component"),
+    ("v1.ApplyFinished", "/installation"),
+    ("v1.ApplyFinished", "/answer/source/profile"),
+    ("v1.ApplyFinished", "/answer/words"),
+    ("v1.ApplyJobStarted", "/component"),
+    ("v1.ApplyJobStarted", "/installation"),
+    ("v1.ApplyRetryRequested", "/component"),
+    ("v1.ApplyRetryRequested", "/installation"),
     ("v1.ApplyStarted", "/component"),
     ("v1.ApplyStarted", "/installation"),
     ("v1.ApplyStarted", "/channel"),
+    ("v1.ApplyTimedOut", "/component"),
+    ("v1.ApplyTimedOut", "/installation"),
     ("v1.ChannelClosed", "/component"),
     ("v1.ChannelClosed", "/channel"),
     ("v1.ChannelClosed", "/branch"),
@@ -590,7 +600,7 @@ pub static REFUSALS: LazyLock<Table> = LazyLock::new(|| {
 });
 
 /// Each policy a landing declares, by the sequence of its event, so a
-/// repository's newest is its row of the greatest sequence
+/// branch's newest is its row of the greatest sequence
 /// (timbers-records-are-events-of-its-store-for-each-drive).
 pub static POLICIES: LazyLock<Table> = LazyLock::new(|| {
     Table::new("policies")
@@ -621,19 +631,53 @@ pub static SIGNED_POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::json("installations"))
 });
 
+/// Each event of when an apply starts and how its run went, a start, a
+/// run's begin and end, a lapse and an ask, by the sequence of its event and
+/// as the store holds it, whoever wrote it. No row says that it counts, since
+/// timber's rule of when alone says so
+/// (timber-records-each-apply-start-in-its-own-store,
+/// a-start-counts-only-where-timbers-rule-makes-it).
+pub static STARTS: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("starts")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("component"))
+        .column(Column::text("installation"))
+        .column(Column::text("start"))
+        .column(Column::text("name"))
+        .column(Column::json("event"))
+});
+
+/// The row of `STARTS` of the event `e`, which names `start`.
+macro_rules! start_row {
+    ($e:expr, $start:expr, $context:expr) => {
+        row(
+            &STARTS,
+            [
+                ("seq", seq($context)),
+                ("repository", json!($e.repository.0)),
+                ("component", json!($e.component.0)),
+                ("installation", json!($e.installation.0)),
+                ("start", json!($start.0)),
+                ("name", json!($context.event.name)),
+                ("event", json!($e)),
+            ],
+        )
+    };
+}
+
 /// The sequence of the event a materializer is given, its place in the
 /// store's log.
 fn seq(context: &MaterializeContext<'_>) -> Value {
     json!(context.event.seq_num.global)
 }
 
-/// The store's LiveStore schema, which weir builds at the opening: its six
+/// The store's LiveStore schema, which weir builds at the opening: its seven
 /// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
-/// read again leaves one row, and every event is a row
+/// read again leaves one row
 /// (timbers-records-are-events-of-its-store-for-each-drive). An event that
-/// the cloud alone writes into the store and timber reads nothing of, a
-/// start of an apply among them, is no row of timber's: its materializer
+/// no question of timber's reads from a table is no row: its materializer
 /// writes nothing.
 pub fn schema() -> SchemaBuilder {
     let (publishes, promotions, reports, refusals, policies, signed) = (
@@ -651,7 +695,12 @@ pub fn schema() -> SchemaBuilder {
         .table(refusals.clone())
         .table(policies.clone())
         .table(signed.clone())
-        .materialize::<v1::ApplyStarted, _>(|_, _| Ok(()))
+        .table(STARTS.clone())
+        .materialize::<v1::ApplyStarted, _>(|e, context| start_row!(e, e.id, context))
+        .materialize::<v1::ApplyJobStarted, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyFinished, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyTimedOut, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyRetryRequested, _>(|e, context| start_row!(e, e.start, context))
         .materialize::<v1::ChannelClosed, _>(|_, _| Ok(()))
         .materialize::<v1::PolicyLanded, _>(|_, _| Ok(()))
         .materialize::<v1::RunCarried, _>(|_, _| Ok(()))
@@ -1191,6 +1240,13 @@ pub(super) mod tests {
                     example_of("SignedPolicyOffered", 0),
                 ),
                 ("v1.Declared", example_of("Declared", 4)),
+                ("v1.ApplyJobStarted", example_of("ApplyJobStarted", 0)),
+                ("v1.ApplyFinished", example_of("ApplyFinished", 0)),
+                ("v1.ApplyTimedOut", example_of("ApplyTimedOut", 0)),
+                (
+                    "v1.ApplyRetryRequested",
+                    example_of("ApplyRetryRequested", 0),
+                ),
             ];
             let inputs = events
                 .iter()
@@ -1204,6 +1260,7 @@ pub(super) mod tests {
                 ("refusals", 2),
                 ("policies", 3),
                 ("signed_policies", 1),
+                ("starts", 5),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
@@ -1222,6 +1279,9 @@ pub(super) mod tests {
             ] {
                 assert_eq!(signed[0][column], first[column], "{column}");
             }
+            let starts = rows(&store, "starts");
+            assert_eq!(starts[0]["seq"], 10);
+            assert_eq!(starts[0]["start"], example_of("ApplyStarted", 0)["id"]);
             let publishes = rows(&store, "publishes");
             let published = example_of("Published", 0);
             assert_eq!(json_of(&publishes[0]["outputs"]), published["outputs"]);

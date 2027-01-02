@@ -305,6 +305,7 @@ fn deployment_of_an_installation_no_one_can_open_is_not_asked_for() {
         credential: None,
         definition: None,
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![],
     };
     // What a job without its token and a table without a key both answer.

@@ -8,7 +8,9 @@
 //! installation's store, or, where the definition names the variable of
 //! its one credential, `credential`, that name alone
 //! (timber-gets-each-credential-through-secretspec,
-//! timber-keeps-no-credential). No other key is read, so no token or
+//! timber-keeps-no-credential). `pass_env` names the host's
+//! variables that this installation's runs see beside those that its
+//! definition names. No other key is read, so no token or
 //! command line sits in the table. A variable a run needs as the host
 //! gives it, one the definition's `env` sets, or one of timber's own
 //! holds no credential. A value that may be a credential is in no words.
@@ -17,12 +19,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use serde_json::Value;
-use timber_seams::{CredentialName, Installation, SeamError, SeamResult, Source};
-use timber_verify::policy::HOST_VARIABLES as HOSTS;
+use timber_seams::{ChannelName, CredentialName, Installation, SeamError, SeamResult, Source};
 /// The prefix of the variables timber sets for an apply's runs.
 pub use timber_verify::policy::TIMBER_VARIABLES as TIMBER;
+use timber_verify::policy::{pass_env, HOST_VARIABLES as HOSTS, PASS_ENV};
 
-use super::definition::{filled, output, outputs, Definition, Kind, Typed};
+use super::definition::{
+    braced, filled, output, outputs, Definition, Kind, Typed, CHANNEL, CHANNEL_SLUG,
+};
 
 /// What an installation's table gives the adapter: each setting's value,
 /// of its kind, and each credential's variable with its SecretSpec
@@ -31,6 +35,16 @@ use super::definition::{filled, output, outputs, Definition, Kind, Typed};
 pub struct Table {
     pub settings: BTreeMap<String, Typed>,
     pub credentials: BTreeMap<String, CredentialName>,
+    /// The host's variables that the installation's runs see beside those that
+    /// its definition names.
+    pub pass_env: Vec<String>,
+}
+
+/// The parts of `path`, a path in the checkout, however it is written.
+pub(super) fn parts(path: &str) -> Vec<&str> {
+    path.split('/')
+        .filter(|part| !matches!(*part, "" | "."))
+        .collect()
 }
 
 /// An installation as an answer names it: by its name and its component.
@@ -48,6 +62,31 @@ impl fmt::Display for Named<'_> {
     }
 }
 
+/// The setting `key` of `installation`'s table as it is written, where it names
+/// the channel in either form.
+pub fn names_the_channel<'a>(installation: &'a Installation, key: &str) -> Option<&'a str> {
+    let written = installation.settings.get(key).and_then(Value::as_str)?;
+    let names = [CHANNEL, CHANNEL_SLUG].map(braced);
+    names
+        .iter()
+        .any(|name| written.contains(name))
+        .then_some(written)
+}
+
+/// `text`, a setting as it is written, with the channel `name` in place of each
+/// form of it.
+pub fn with_the_channel(text: &str, name: &ChannelName) -> String {
+    text.replace(&braced(CHANNEL), name.as_str())
+        .replace(&braced(CHANNEL_SLUG), &name.slug())
+}
+
+/// The variables that `value`, an installation's `pass_env`, names, or the
+/// words that refuse it, which follow the table's name.
+pub(crate) fn named_in(value: &Value) -> Result<Vec<String>, String> {
+    let items = value.as_array();
+    pass_env(items.map(|items| items.iter().map(Value::as_str)))
+}
+
 /// The words every refusal of the table ends with: what the adapter
 /// reads.
 fn reads(definition: &Definition) -> String {
@@ -57,8 +96,9 @@ fn reads(definition: &Definition) -> String {
     } else if definition.credentials.is_some() {
         keys.push("credentials");
     }
+    keys.push(PASS_ENV);
     let keys = match keys.as_slice() {
-        [] => "no key".to_string(),
+        [] => String::new(),
         [one] => (*one).to_string(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     };
@@ -79,6 +119,17 @@ impl Table {
             SeamError::unreadable(source, what, Some(format!("{said}; {}", reads(definition))))
         };
         let setting = |key: &str, said: String| wanting(format!("setting {key} of {named}"), said);
+        if !definition.deploys() {
+            return Err(SeamError::unreadable(
+                source,
+                format!("the target of {named}"),
+                Some(format!(
+                    "it names {}, which makes a place for keys and deploys nothing: name the \
+                     adapter that deploys the installation",
+                    definition.name
+                )),
+            ));
+        }
         let Some(table) = installation.settings.as_object() else {
             return Err(wanting(
                 format!("the {} table of {named}", definition.name),
@@ -94,7 +145,14 @@ impl Table {
         ]);
         let mut settings = BTreeMap::new();
         let mut credentials = BTreeMap::new();
+        let mut passed = Vec::new();
         for (key, value) in table {
+            if key == PASS_ENV {
+                passed = named_in(value).map_err(|why| {
+                    wanting(format!("{PASS_ENV} of {named}"), format!("the table {why}"))
+                })?;
+                continue;
+            }
             if key == "credentials" {
                 if definition.credential.is_some() {
                     return Err(wanting(
@@ -133,7 +191,11 @@ impl Table {
                 ));
             };
             let read = match (declared.kind, value) {
-                (Kind::String, Value::String(text)) => Typed::String(text.clone()),
+                // A setting may name the channel, by which one table gives
+                // each branch's preview an address of its own.
+                (Kind::String, Value::String(text)) => {
+                    Typed::String(with_the_channel(text, &installation.channel.name))
+                }
                 (Kind::String, _) => {
                     return Err(setting(
                         key,
@@ -223,7 +285,16 @@ impl Table {
         Ok(Table {
             settings,
             credentials,
+            pass_env: passed,
         })
+    }
+
+    /// The value of the string setting `key`, empty where the table has none.
+    pub fn string(&self, key: &str) -> &str {
+        match self.settings.get(key) {
+            Some(Typed::String(text)) => text,
+            _ => "",
+        }
     }
 
     /// Each string setting's value and each output setting's, as the runs' placeholders name it.
@@ -359,9 +430,15 @@ mod tests {
                 "[A-Za-z0-9_-]([A-Za-z0-9._-]{0,20}[A-Za-z0-9_-])?",
                 0..4,
             ),
+            passed in prop::collection::vec("[A-SU-Z][A-Z0-9_]{0,12}", 0..3),
         ) {
             let files: Vec<String> = files.into_iter().collect();
-            let mut table = json!({ "stage": stage, "files": files, "credential": credential });
+            let mut table = json!({
+                "stage": stage,
+                "files": files,
+                "credential": credential,
+                "pass_env": passed,
+            });
             if let Some(draft) = draft {
                 table["draft"] = json!(draft);
             }
@@ -381,6 +458,7 @@ mod tests {
                         "CLOUDFLARE_API_TOKEN".to_string(),
                         CredentialName::of(credential).unwrap(),
                     )]),
+                    pass_env: passed,
                 })
             );
         }

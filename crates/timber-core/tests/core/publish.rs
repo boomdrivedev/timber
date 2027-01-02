@@ -128,7 +128,7 @@ fn each_output_is_handed_with_its_task() {
 const LIB: [&str; 2] = ["lib-pack", "lib-docs"];
 
 /// The cache entry of `build` held in the store, as a check job's push
-/// leaves it.
+/// leaves it, and named by each pass of the build.
 fn held_entry(world: &World, build: &BuildId) {
     let digest = world
         .fakes
@@ -141,6 +141,7 @@ fn held_entry(world: &World, build: &BuildId) {
         .store
         .name(&timber_core::cache_name(build), &digest, None)
         .unwrap();
+    world.fakes.landing.pushed(build, &digest);
 }
 
 /// The build identity the provenance claim on `artifact` names.
@@ -320,10 +321,16 @@ fn only_the_entries_of_the_outputs_builds_are_resolved() {
     held_entry(&world, &failed);
     let since = world.fakes.store.calls().len();
     world.publish_one(&world.ask_for("lib")).unwrap();
-    assert_eq!(
-        cache_names_resolved(&world, since),
-        LIB.map(|o| timber_core::cache_name(&world::build_of(o, &world.head)).to_string())
-    );
+    let names = LIB.map(|o| {
+        let build = world::build_of(o, &world.head);
+        let file = Digest::of(format!("the archive of {build}").as_bytes());
+        [
+            timber_core::cache_name_at(&build, &file),
+            timber_core::cache_name(&build),
+        ]
+    });
+    let names: Vec<String> = names.concat().iter().map(ToString::to_string).collect();
+    assert_eq!(cache_names_resolved(&world, since), names);
 }
 
 #[test]
@@ -422,7 +429,7 @@ fn two_passing_verdicts_of_one_task_take_the_first() {
         "lib-pack:make",
         &first,
         timber_seams::Outcome::Pass,
-        world::LANDING,
+        world::MAKER,
     );
     world.tasks_passed(&LIB);
     world.pushed(&LIB);
@@ -916,6 +923,7 @@ fn an_output_with_no_result_is_judged_by_the_policy_before_the_landing() {
         };
         policy.signers_at(with, &a_signer_of_results());
         policy.signers_at(without, &[]);
+        policy.makers(&[]);
         let answer = world.publish_one(&world.ask_for("lib"));
         if listed_before {
             assert_eq!(refused(answer).why, unchecked("lib-pack", &[]));
@@ -1084,7 +1092,7 @@ fn a_checked_outputs_own_bytes_ship_whatever_is_written_before_the_last_restore(
 #[test]
 fn a_landing_that_says_it_has_no_result_reads_no_ref_and_builds_with_no_signer_of_results() {
     let world = at_none();
-    world.fakes.policy.signers(&[]);
+    world.fakes.policy.makers(&[]);
     let since = world.fakes.store.calls().len();
     world.publish_one(&world.ask_for("lib")).unwrap();
     assert_eq!(asked_of_the_landing(&world), [LandingOp::ResultsOf]);
@@ -1140,6 +1148,11 @@ fn refused_for_studios_entry(
     pass.files = vec![named];
     world.fakes.landing.verdict(&world.head, pass);
     world.fakes.policy.signers(listed);
+    if listed.is_empty() {
+        // The policy lists no signer of results at all, the outputs' makers
+        // included, so the build is that of the first pass.
+        world.fakes.policy.makers(&[]);
+    }
     let seams = computer::seams(&world.fakes);
     let answer = publish(&seams, &world.history(), &world.ask_for("lib")).unwrap();
     let refusal = refused(answer.components.into_iter().next().unwrap().1);
@@ -1148,7 +1161,9 @@ fn refused_for_studios_entry(
     refusal
 }
 
-/// The store holds the entry only under the digest that the pass names.
+/// The store holds the entry only under the digest that the pass names. No
+/// pass that counts names one, so the store is asked for none, and the refusal
+/// says nothing of the store.
 #[test]
 fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
     let (world, studio) = (World::new(), Computer::new());
@@ -1162,13 +1177,17 @@ fn uncounted_files_of_a_key_not_listed_name_it_with_its_lines() {
         "a result recorded under the name studio does not count: the policy at {} lists no key \
          that made it. It was made with {}: compare it on that computer first. \
          To name it, write under [signers.studio]: ssh = \"{}\", kinds = [\"verdict\"], \
-         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it. \
-         {ASKED}",
+         checks = [\"lib-pack:make\"]. It counts for the landings after the one that writes it",
         world.head,
         studio.fingerprint(),
         studio.ssh()
     );
     assert_eq!(refusal.said, Some(expected));
+    let asked = cache_names_resolved(&world, 0);
+    assert!(
+        !asked.iter().any(|name| name.contains(build.as_str())),
+        "{asked:?}"
+    );
 }
 
 #[test]
@@ -1178,6 +1197,41 @@ fn uncounted_files_are_none_where_every_pass_counts() {
     let named = Digest::of(b"never pushed");
     let refusal = refused_for_studios_entry(&world, &studio, named, &[listed]);
     assert_eq!(refusal.said.as_deref(), Some(ASKED));
+}
+
+// Requirement: A pushed file is read only at the digest its pass names
+
+/// Another run left its bytes under the build's own name first, and the pass
+/// that the landing recorded names no file: the publish takes none, and says
+/// in one line what a repository sets so that a pass names one.
+#[test]
+fn bytes_under_a_builds_own_name_that_no_pass_names_are_never_published() {
+    let world = World::new();
+    world.tasks_passed(&LIB);
+    for o in LIB {
+        let build = world::build_of(o, &world.head);
+        let theirs = world.fakes.store.put_bytes(b"another run's").unwrap();
+        let name = timber_core::cache_name(&build);
+        let store = &world.fakes.store;
+        store.name(&name, &theirs.digest, None).unwrap();
+    }
+    let since = world.fakes.store.calls().len();
+    let r = refused(world.publish_one(&world.ask_for("lib")));
+    assert_eq!((r.source.seam, &r.why), (Seam::Landing, &Why::Said));
+    let said = r.said.unwrap();
+    for words in [
+        "no trusted result of lib-pack:make names the file that it made",
+        "push = \"timber push {folder}\" under [cache] in .config/sluice.toml",
+        "kinds = [\"verdict\"] and checks = [\"lib-pack:make\"]",
+        "a sluice later than 0.150.1",
+        "the next landing that changes lib is published",
+    ] {
+        assert!(said.contains(words), "{said}");
+    }
+    assert!(!said.contains('\n'), "{said}");
+    assert_eq!(cache_names_resolved(&world, since), Vec::<String>::new());
+    assert_eq!(world.fakes.build.calls(), []);
+    none_offered_since(&world, since);
 }
 
 // Requirement: A publish refused for what its store lacks names the store
@@ -1191,6 +1245,11 @@ const ASKED: &str = "timber asked the store layout /srv/timber/layout. The run o
 fn store_asked_is_named_where_it_lacks_an_entry_and_nothing_is_built() {
     let world = World::new();
     world.tasks_passed(&LIB);
+    for o in LIB {
+        let file = Digest::of(b"pushed elsewhere");
+        let build = world::build_of(o, &world.head);
+        world.fakes.landing.pushed(&build, &file);
+    }
     let r = refused(world.publish_one(&world.ask_for("lib")));
     assert!(matches!(r.why, Why::NotInStore { .. }), "{r:?}");
     assert_eq!(r.said.as_deref(), Some(ASKED));
@@ -2074,7 +2133,9 @@ fn a_result_of_an_earlier_address_publishes_nothing_and_gives_no_build() {
 fn answered_link(published: &Published) -> &Attached {
     match published {
         Published::Version { link, .. } => link,
-        Published::Unchanged { .. } => panic!("unchanged: {published:?}"),
+        Published::Unchanged { .. } | Published::Waiting { .. } => {
+            panic!("no version: {published:?}")
+        }
     }
 }
 
@@ -3004,6 +3065,64 @@ fn a_bolts_opening_landing_is_published_under_the_revision_of_main_it_was_cut_fr
         .expect("the publish was refused");
     assert_eq!(declarations_asked(&world), [world.start.as_str()]);
     assert_eq!(publish.declarations.unwrap().revision, world.start);
+}
+
+/// `release/1.x` landed the head, and makes no version: the publish reads no
+/// policy and makes no tag, and nothing is built, packed or put.
+#[test]
+fn a_publish_of_a_branch_that_is_neither_the_default_one_nor_a_bolt_makes_nothing() {
+    let world = World::new();
+    let release = timber_seams::Branch::new("release/1.x");
+    world.fakes.landing.land(&release, &world.head);
+    let (tags, held) = (world.repo.tags(None), world.fakes.store.contents());
+    let builds = world.fakes.build.calls().len();
+    let answer = world.publish(&Ask {
+        branch: release,
+        ..world.ask()
+    });
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    assert_eq!(
+        not.said.as_deref(),
+        Some("Timber makes versions of main and of bolts. release/1.x is neither.")
+    );
+    assert_eq!(declarations_asked(&world), Vec::<String>::new());
+    assert_eq!(world.repo.tags(None), tags);
+    assert_eq!(world.fakes.store.contents(), held);
+    assert_eq!(world.fakes.build.calls().len(), builds);
+}
+
+/// A bolt's version holds the bolt's whole name, so one that the store cannot
+/// hold is refused before a tag, a build or a write.
+#[test]
+fn a_bolts_version_longer_than_the_store_holds_claims_no_tag() {
+    let world = World::new();
+    let long = timber_seams::Branch::new(format!("bolt/{}", "grow-".repeat(24)));
+    let short = timber_seams::Branch::new("bolt/grow");
+    for bolt in [&long, &short] {
+        world.fakes.landing.land(bolt, &world.start);
+        world.fakes.landing.land(bolt, &world.head);
+    }
+    world.fakes.store.longest_name(110);
+    let ask = |bolt: &timber_seams::Branch| Ask {
+        branch: bolt.clone(),
+        ..world.ask_for("lib")
+    };
+    let (tags, held) = (world.repo.tags(None), world.fakes.store.contents());
+    let builds = world.fakes.build.calls().len();
+    let Err(SeamError::Refused(not)) = world.publish_one(&ask(&long)) else {
+        panic!("a version that the store cannot hold was published")
+    };
+    let said = not.said.unwrap();
+    assert!(said.contains("past the 110 a name holds"), "{said}");
+    let way_out = format!("holds the name of {long}: land its work on a bolt with a shorter name");
+    assert!(said.contains(&way_out), "{said}");
+    assert_eq!(world.repo.tags(None), tags);
+    assert_eq!(world.fakes.store.contents(), held);
+    assert_eq!(world.fakes.build.calls().len(), builds);
+
+    assert!(world.publish_one(&ask(&short)).is_ok());
 }
 
 #[test]

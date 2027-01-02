@@ -24,8 +24,8 @@ use glob::Pattern;
 use regex::Regex;
 use semver::Version;
 use timber_seams::{
-    Branch, ComponentName, Mark, PushedRef, RepositoryName, Revision, SeamError, SeamResult,
-    SharedHistory, Source, TreeMerge, Why,
+    Branch, ComponentName, Mark, ProvenAt, PushedRef, RepositoryName, Revision, Seam, SeamError,
+    SeamResult, SharedHistory, Source, TreeMerge, Why, BOUND,
 };
 
 use crate::{GitCommand, Landed};
@@ -42,6 +42,7 @@ pub struct History {
     cliff: git_cliff_core::repo::Repository,
     shared: Arc<dyn SharedHistory>,
     merges: Arc<dyn TreeMerge>,
+    landing: Option<String>,
 }
 
 /// A commit: its revision and its message as written.
@@ -108,7 +109,11 @@ impl History {
     /// command; unreadable naming the path with git's words when it is
     /// none.
     pub fn open(path: impl AsRef<Path>) -> SeamResult<History> {
-        History::reaching(path, Arc::new(GitCommand), Arc::new(GitCommand))
+        History::reaching(
+            path,
+            Arc::new(GitCommand::default()),
+            Arc::new(GitCommand::default()),
+        )
     }
 
     /// The repository at `path`, as [`History::open`] opens it, its
@@ -130,7 +135,16 @@ impl History {
             cliff,
             shared,
             merges,
+            landing: None,
         })
+    }
+
+    /// The history, `remote` the one that its landing reads, which each
+    /// branch then shares whatever git's configuration says of it
+    /// ([`History::remote`]); none leaves it to git's.
+    pub fn landing_at(mut self, remote: Option<String>) -> History {
+        self.landing = remote;
+        self
     }
 
     /// The commit the landed revision names; unreadable when this
@@ -371,6 +385,35 @@ impl History {
         }))
     }
 
+    /// Whether the merge or the commit of `revision` changed a file that
+    /// `paths` hold: whether one differs between its tree and its first
+    /// parent's, or is in its tree where it has no parent, matched as
+    /// [`paths_hold`] matches a path.
+    pub fn changed_by(&self, revision: &Revision, paths: &[String]) -> SeamResult<bool> {
+        let holds = paths_hold(paths)?;
+        let unreadable = |e: git2::Error| {
+            SeamError::unreadable(
+                &local(),
+                format!("the files that {revision} changed"),
+                words(&e),
+            )
+        };
+        let commit = self.held(revision)?;
+        let before = match commit.parent_count() {
+            0 => None,
+            _ => Some(
+                commit
+                    .parent(0)
+                    .and_then(|p| p.tree())
+                    .map_err(unreadable)?,
+            ),
+        };
+        let after = commit.tree().map_err(unreadable)?;
+        let differing = self.differing(before.as_ref(), &after);
+        let differing = differing.map_err(unreadable)?;
+        Ok(differing.iter().any(|path| holds(path)))
+    }
+
     /// The message of the commit `revision` names, as written, read from
     /// the local history alone and never a remote; absent naming the
     /// revision when the history holds no such commit
@@ -413,6 +456,27 @@ impl History {
     /// a shared history that cannot be reached makes the read unreadable,
     /// never one of the local history alone.
     pub fn tags(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<Tag>> {
+        let at = self.commit(landed.revision())?.id();
+        let mut reached = Vec::new();
+        for (tag, oid) in self.tags_at(landed, prefix)? {
+            let descends = self.descends(at, oid).map_err(|e| {
+                SeamError::unreadable(&local(), format!("the tags carrying {prefix}"), words(&e))
+            })?;
+            if descends {
+                reached.push(tag);
+            }
+        }
+        Ok(reached)
+    }
+
+    /// Every tag that [`History::tags`] reads, and those too that name a
+    /// revision which the landed one does not reach.
+    pub(crate) fn every_tag(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<Tag>> {
+        let tags = self.tags_at(landed, prefix)?.into_iter();
+        Ok(tags.map(|(tag, _)| tag).collect())
+    }
+
+    fn tags_at(&self, landed: &Landed, prefix: &str) -> SeamResult<Vec<(Tag, Oid)>> {
         let pattern = Regex::new(&format!("^{}(.+)$", regex::escape(prefix))).map_err(|e| {
             SeamError::unreadable(
                 &local(),
@@ -452,18 +516,50 @@ impl History {
             }
         }
 
-        let landed = self.commit(landed.revision())?.id();
-        let mut tags = Vec::new();
-        for (name, version, oid) in found {
-            if self.descends(landed, oid).map_err(unreadable)? {
-                tags.push(Tag {
-                    name,
-                    version,
-                    revision: Revision::new(oid.to_string()),
-                });
+        let tags = found.into_iter().map(|(name, version, oid)| {
+            let revision = Revision::new(oid.to_string());
+            let tag = Tag {
+                name,
+                version,
+                revision,
+            };
+            (tag, oid)
+        });
+        Ok(tags.collect())
+    }
+
+    /// The revision that the tag `name`, which carries `prefix`, names, reached
+    /// from the landed revision; none where no history that is read holds it.
+    /// Where the landed revision was read as last fetched, the remote does not
+    /// answer, and the local tag is the answer where there is one, since a tag
+    /// names one revision for good: one whose revision that landing does not
+    /// hold is refused as not landed as last fetched. A tag that the local
+    /// history lacks is read as [`History::tags`] reads it.
+    pub(crate) fn tagged(
+        &self,
+        landed: &Landed,
+        prefix: &str,
+        name: &str,
+    ) -> SeamResult<Option<Revision>> {
+        if let (Some((when, said)), Some(revision)) = (landed.read().away(), self.tag_at(name)?) {
+            if self.reaches(landed.revision(), &revision)? {
+                return Ok(Some(revision));
             }
+            return Err(SeamError::refused(
+                &Source::new(Seam::Landing, BOUND),
+                Why::NotLandedAsFetched {
+                    branch: landed.branch().clone(),
+                    revision,
+                    fetched: match when {
+                        ProvenAt::Read(at) | ProvenAt::Merged(at) => at,
+                    },
+                },
+                Some(said.into()),
+            ));
         }
-        Ok(tags)
+        let tags = self.tags(landed, prefix)?;
+        let tag = tags.into_iter().find(|tag| tag.name == name);
+        Ok(tag.map(|tag| tag.revision))
     }
 
     /// Whether `later` is `earlier` or a descendant of it, read from the
@@ -542,10 +638,15 @@ impl History {
     }
 
     /// The remote that holds the history every publisher of `branch`
-    /// shares, as `branch.<name>.remote` names it; none when it names no
-    /// remote, and the local history is then the whole of it
+    /// shares: the landing's ([`History::landing_at`]), and where that
+    /// names none, the one `branch.<name>.remote` names, a setting that a
+    /// bare clone lacks; none when neither names a remote, and the local
+    /// history is then all that is known of it
     /// (the-version-is-derived-and-claimed-before-anything-is-packed).
     pub fn remote(&self, branch: &Branch) -> SeamResult<Option<String>> {
+        if self.landing.is_some() {
+            return Ok(self.landing.clone());
+        }
         let key = format!("branch.{branch}.remote");
         let unreadable = |e: git2::Error| SeamError::unreadable(&local(), key.clone(), words(&e));
         match self.git.config().map_err(unreadable)?.get_string(&key) {
@@ -554,6 +655,35 @@ impl History {
             Err(e) if e.code() == ErrorCode::NotFound => Ok(None),
             Err(e) => Err(unreadable(e)),
         }
+    }
+
+    /// Whether `remote`, as a setting names one, is a remote's name and no
+    /// address.
+    pub fn names_a_remote(remote: &str) -> bool {
+        git2::Remote::is_valid_name(remote)
+    }
+
+    /// The names of the repository's remotes. One with none shares its history
+    /// with no other clone that it knows of.
+    pub fn remotes(&self) -> SeamResult<Vec<String>> {
+        let unreadable =
+            |e: git2::Error| SeamError::unreadable(&local(), "the repository's remotes", words(&e));
+        let remotes = self.git.remotes().map_err(unreadable)?;
+        let mut names = Vec::new();
+        for name in &remotes {
+            names.extend(name.map_err(unreadable)?.map(String::from));
+        }
+        Ok(names)
+    }
+
+    /// The branch that `HEAD` names, also one with no commit yet; none where
+    /// it names a commit.
+    pub fn checked_out(&self) -> SeamResult<Option<Branch>> {
+        let unreadable = |e: git2::Error| SeamError::unreadable(&local(), "HEAD", words(&e));
+        let head = self.git.find_reference("HEAD").map_err(unreadable)?;
+        let target = head.symbolic_target().map_err(unreadable)?;
+        let branch = target.and_then(|name| name.strip_prefix("refs/heads/"));
+        Ok(branch.map(Branch::new))
     }
 
     /// The address `remote.<remote>.url` names in the repository's git
@@ -706,6 +836,12 @@ impl History {
     /// empty list where neither holds it.
     pub fn roots(&self, landed: &Landed) -> SeamResult<Vec<RepositoryName>> {
         Ok(self.root_record(landed)?.roots)
+    }
+
+    /// The roots as [`History::roots`] last read them, from the repository's
+    /// copy alone; empty where it holds none.
+    pub(crate) fn roots_as_last_read(&self) -> SeamResult<Vec<RepositoryName>> {
+        self.walk_roots(self.root_copy()?, &local())
     }
 
     /// `root`, lowercased, recorded after the record as read: a commit
@@ -1155,6 +1291,54 @@ impl History {
             .peel_to_commit()
             .map(|c| Revision::new(c.id().to_string()))
             .map_err(absent)
+    }
+
+    /// The remote of the repository at `at`, `origin` or else its one remote,
+    /// with the default branch that git's own copy of that remote names, where
+    /// it is another than `branch` and the repository holds `branch` too. Read
+    /// by the git library, with no request; none where there is no such remote,
+    /// where the copy names no default branch, and where any of it cannot be
+    /// read.
+    pub fn default_beside(at: &Path, branch: &Branch) -> Option<(String, Branch)> {
+        let git = Repository::open(at).ok()?;
+        let listed = git.remotes().ok()?;
+        let remotes: Vec<&str> = listed.iter().flatten().flatten().collect();
+        let remote = match remotes.as_slice() {
+            named if named.contains(&"origin") => "origin",
+            [one] => one,
+            _ => return None,
+        };
+        let copy = format!("refs/remotes/{remote}/");
+        let head = git.find_reference(&format!("{copy}HEAD")).ok()?;
+        let default = Branch::new(head.symbolic_target().ok()??.strip_prefix(&copy)?);
+        let holds = |space: &str| git.find_reference(&format!("{space}{branch}")).is_ok();
+        let beside = default != *branch && (holds(&copy) || holds("refs/heads/"));
+        beside.then(|| (remote.to_string(), default))
+    }
+
+    /// The branches that stand beside the repository at `at`, its own and those
+    /// that git's copies of its remotes hold, each once, in their order. Read by
+    /// the git library, with no request; those that cannot be read left out.
+    pub fn branches_of(at: &Path) -> Vec<Branch> {
+        let named = |git: &Repository| -> Result<Vec<Branch>, git2::Error> {
+            let mut names = Vec::new();
+            for branch in git.branches(None)? {
+                let (branch, kind) = branch?;
+                let Ok(Some(name)) = branch.name() else {
+                    continue;
+                };
+                let name = match kind {
+                    git2::BranchType::Local => name,
+                    git2::BranchType::Remote => name.split_once('/').map_or(name, |(_, name)| name),
+                };
+                names.push(name.to_string());
+            }
+            names.sort();
+            names.dedup();
+            Ok(names.into_iter().map(Branch::new).collect())
+        };
+        let read = Repository::open(at).and_then(|git| named(&git));
+        read.unwrap_or_default()
     }
 
     /// The root of the working tree that holds the folder `at`, absolute,

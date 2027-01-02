@@ -14,6 +14,9 @@
 //! version and the requirement, a soak with the time it ran, or each check
 //! not met as missing or failed, and it exits 0 for it as for one moved,
 //! there already or held.
+//! The policy is the branch's newest landing's, whatever the checkout's own
+//! branch holds. Where the landing's remote does not answer, the move goes on
+//! by the newest one known here and says as of when ([`asked::newest`]).
 //! Each move is signed by the host's signer, which the channel's policy
 //! must name among its promoters. It takes no channel and computes no
 //! channel, signer or version of its own, and reads the moment of the
@@ -23,9 +26,9 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use clap::Args;
-use timber_core::after::{follow, After, FollowAsk};
+use timber_core::after::{follow_at, After, FollowAsk};
 use timber_core::release::Followed;
-use timber_core::{follow_publish, FollowPublish};
+use timber_core::{follow_publish_at, FollowPublish};
 use timber_seams::{Branch, ComponentName, SeamError, SeamResult, Version};
 
 use crate::commands::asked::{self, Moves};
@@ -44,7 +47,8 @@ pub struct FollowArgs {
     /// reports; needed only where more than one is declared.
     #[arg(long)]
     pub component: Option<String>,
-    /// The branch whose landed head holds the policy.
+    /// The branch whose newest landing holds the policy; another than the
+    /// default one moves its own channel alone.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
@@ -63,9 +67,13 @@ pub fn run(
     at: &Path,
     out: &mut dyn Write,
 ) -> i32 {
-    let answer = ask(args, binding, at);
+    let mut said = Vec::new();
+    let answer = ask(args, binding, at, &mut said);
     let drive = binding.as_ref().ok().map(|b| &b.drive);
-    let warnings = render::warnings_of(binding);
+    if answer.is_ok() {
+        said.extend(left_out(binding, at, &args.branch));
+    }
+    let warnings = [said, render::warnings_of(binding)].concat();
     let _ = if args.json {
         render::json_warned(out, &answer, drive, &warnings)
     } else {
@@ -79,27 +87,46 @@ pub fn run(
     }
 }
 
+/// The channels of `branch`'s policy that nothing moves, and which branch decides,
+/// where a publish or a move of it says so ([`timber_core::follow::left_out`]).
+pub(super) fn left_out(binding: &SeamResult<Binding>, at: &Path, branch: &str) -> Option<String> {
+    let binding = binding.as_ref().ok()?;
+    let history = binding.history(at).ok()?;
+    timber_core::follow::left_out(&binding.seams, &history, &Branch::new(branch))
+}
+
 /// The exit of a move that answered: the worst of its channels' answers.
 pub(super) fn exit(followed: &Followed) -> i32 {
     let answers = followed.channels().iter();
     render::worst(answers.map(|(_, answer)| render::exit(answer)))
 }
 
-fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Followed> {
+/// The move that `args` ask, and to `said` as of when its policy is known,
+/// where the landing's remote does not answer.
+fn ask(
+    args: &FollowArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    said: &mut Vec<String>,
+) -> SeamResult<Followed> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let signer = binding.signer.clone().ok_or_else(unsigned)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
     let component = args.component.as_ref().map(ComponentName::new);
     let version = args.version.as_ref().map(Version::new);
-    let moves = Moves {
-        component: component.as_ref(),
-        version: version.as_ref(),
-        ..Moves::default()
-    };
-    asked::moves(binding, &history, &branch, moves)?;
+    let newest = asked::newest(binding, &history, &branch, said);
+    if let Ok(landed) = &newest {
+        let moves = Moves {
+            component: component.as_ref(),
+            version: version.as_ref(),
+            policy_at: Some(landed.revision()),
+            ..Moves::default()
+        };
+        asked::moves(binding, &history, &branch, moves)?;
+    }
     match version {
-        Some(version) => follow_publish(
+        Some(version) => follow_publish_at(
             &binding.seams,
             &history,
             &FollowPublish {
@@ -109,9 +136,10 @@ fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
                 signer,
                 at: now(),
             },
+            newest,
         )
         .map(Followed::Publish),
-        None => follow(
+        None => follow_at(
             &binding.seams,
             &history,
             &FollowAsk {
@@ -120,6 +148,7 @@ fn ask(args: &FollowArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResul
                 signer,
                 at: now(),
             },
+            newest,
         )
         .map(Followed::Reports),
     }

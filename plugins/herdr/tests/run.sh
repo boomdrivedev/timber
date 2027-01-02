@@ -297,7 +297,7 @@ for line in \
   'db cannot be read · follows repository beta'; do
   grep -qxF -- "$line" "$t/out" || fail "not said: $line: $(cat "$t/out")"
 done
-grep -q '^  runs: absent — the store (bound) holds no a counted report of installation db of repository$' "$t/out" ||
+grep -q '^  runs: absent — the store (bound) holds no report yet of what installation db of repository runs$' "$t/out" ||
   fail "db's reason: $(cat "$t/out")"
 grep -q '^\(db\|desk\) \(running what it should\|behind\)' "$t/out" && fail "an unread or waiting one read otherwise"
 pass

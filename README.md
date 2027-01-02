@@ -140,7 +140,7 @@ neither of them knows timber exists.
 
 | path | what |
 |---|---|
-| `crates/` | timber's seven crates: the program, the command line, the core, the seams, the check of a drive's export, the fakes and the conformance suite |
+| `crates/` | timber's eight crates: the program, the command line, the core, the seams, the check of a drive's export, the rule of when an apply starts, the fakes and the conformance suite |
 | `plugins/` | the Claude Code plugin and the herdr pane |
 | `nix/` | the flake's `services.timber` modules for nix-darwin and NixOS, and their checks, evaluated against no store |
 | `openspec/specs/` | what each built part must do, changed only through an OpenSpec change |
@@ -159,15 +159,16 @@ timber's publish names each version of timber from the Conventional
 Commits that main landed, under `cliff.toml`, and tags the commit main
 landed. timber's tree names no version, and its binary names the
 files it was built from, by git's id of their tree, and no commit, so two
-commits of the same files give the same binary. Main's gate builds the three archives, the
+commits of the same files give the same binary. Main's gate builds the four archives, the
 Linux ones `timber-x86_64-linux.tar.gz` and `timber-aarch64-linux.tar.gz`
 and the macOS one `timber-aarch64-darwin.tar.gz`, each on its own system
-on timber's pool of GitHub runners, and the site's archive. These builds are off in main's gate since 28 December
+on timber's pool of GitHub runners, timber's rule of when an apply starts as WebAssembly,
+`timber-starts-wasm.tar.gz`, and the site's archive. These builds are off in main's gate since 28 December
 2026, until a Sluice that gives the new address of moon's plugins runs in
 GitHub's jobs. The one job of `.github/workflows/timber.yml` publishes each
 landing of `main` from those builds and follows the version, which moves
 `beta`, and deploys the site to its Worker. timber's GitHub release
-follows `beta`, so each beta version has its GitHub release, with the three
+follows `beta`, so each beta version has its GitHub release, with the four
 archives as its assets (`.config/timber.toml`). An archive
 holds no version, so an install from a release writes the tag's version
 to `timber.version` beside `timber`, as the flake's `withVersion

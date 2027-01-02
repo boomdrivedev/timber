@@ -10,8 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::path::Path;
 
-use timber_seams::SeamResult;
+use timber_seams::{Branch, SeamError, SeamResult};
 
+use super::copy::{Refs, HEADS};
 use crate::profiles::run::{Ran, Tool, GIT_REPOSITORY_ENV};
 
 /// How many times the remote is listed for objects it then does not give.
@@ -93,5 +94,95 @@ impl Remote<'_> {
         let objects: BTreeSet<&str> = listed.values().map(String::as_str).collect();
         args.extend(objects);
         self.git(&args).map(|_| ())
+    }
+}
+
+/// The branch that a repository of no word of its own has as its default one,
+/// as each command's `--branch` has it.
+const MAIN: &str = "main";
+
+/// The default branch of the repository at `repository`, read with `git`, as
+/// [`timber_seams::Landing::default_branch`] says it: by the remote at
+/// `address` where one is bound, and where that does not answer, by what it
+/// said last, in timber's copy or else in git's.
+pub(super) fn default_branch(
+    git: &Tool,
+    repository: &Path,
+    address: Option<&str>,
+) -> SeamResult<Branch> {
+    let run = |args: &[&str], allowed: &[i32]| {
+        let mut all = vec![OsStr::new("-C"), repository.as_os_str()];
+        all.extend(args.iter().map(OsStr::new));
+        git.output(None, &all, GIT_REPOSITORY_ENV, &[], allowed)
+    };
+    // The branch that the symbolic ref `name` names under `before`.
+    let named = |name: &str, before: &str| -> SeamResult<Option<Branch>> {
+        // 128 is git's answer to a remote given by its address, which has no
+        // such ref.
+        let ran = run(&["symbolic-ref", "--quiet", name], &[0, 1, 128])?;
+        let said = String::from_utf8_lossy(&ran.stdout);
+        let branch = said.trim().strip_prefix(before).map(Branch::new);
+        Ok(branch.filter(|_| ran.code == Some(0)))
+    };
+    let Some(address) = address else {
+        let main = format!("{HEADS}{MAIN}");
+        let held = run(&["rev-parse", "--verify", "--quiet", &main], &[0, 1])?;
+        if held.code == Some(0) {
+            return Ok(Branch::new(MAIN));
+        }
+        return the_only_one(git, &run);
+    };
+    let kept = Refs { git, repository };
+    match run(&["ls-remote", "--symref", address, "HEAD"], &[0]) {
+        Ok(ran) => {
+            let said = String::from_utf8_lossy(&ran.stdout);
+            let head = said.lines().find_map(|line| {
+                let (branch, name) = line.strip_prefix("ref: ")?.split_once('\t')?;
+                (name == "HEAD").then(|| branch.strip_prefix(HEADS))?
+            });
+            let branch = Branch::new(head.unwrap_or(MAIN));
+            // The answer is the remote's, whether or not it could be kept for
+            // when the remote is away.
+            let _ = kept.keep_default(&branch);
+            Ok(branch)
+        }
+        Err(not @ SeamError::Unreadable(_)) => {
+            if let Some(branch) = kept.default()? {
+                return Ok(branch);
+            }
+            let copy = format!("refs/remotes/{address}/");
+            named(&format!("{copy}HEAD"), &copy)?.ok_or(not)
+        }
+        Err(not) => Err(not),
+    }
+}
+
+/// The one branch of a repository with no remote and no [`MAIN`], [`MAIN`]
+/// where it holds none. Unreadable where it holds several: the branch checked
+/// out can be a bolt, so nothing there says which is the default one.
+fn the_only_one(
+    git: &Tool,
+    run: &impl Fn(&[&str], &[i32]) -> SeamResult<Ran>,
+) -> SeamResult<Branch> {
+    let listed = run(
+        &["for-each-ref", "--format=%(objectname) %(refname)", HEADS],
+        &[0],
+    )?;
+    let said = String::from_utf8_lossy(&listed.stdout);
+    let branches: Vec<&str> = said
+        .lines()
+        .filter_map(|line| line.split_once(' ')?.1.strip_prefix(HEADS))
+        .collect();
+    match branches.as_slice() {
+        [] => Ok(Branch::new(MAIN)),
+        [one] => Ok(Branch::new(*one)),
+        several => Err(SeamError::unreadable(
+            git.source(),
+            "the default branch",
+            Some(format!(
+                "the repository has no remote and no {MAIN}, and holds {}: name its remote",
+                several.join(", ")
+            )),
+        )),
     }
 }

@@ -585,6 +585,37 @@ mod on_checks {
         assert_eq!(moved_to(&stable_followed(&world)).1, held[1].index);
     }
 
+    /// A person moved `beta` on to a bolt's version of a higher number:
+    /// `stable` moves to `main`'s newest version that meets both checks, then
+    /// waits on `main`'s newest. Once both pass there, which is where the
+    /// bolt's version was made too, it moves to that one, and never to the
+    /// bolt's.
+    #[test]
+    fn stable_never_moves_on_checks_alone_to_a_bolts_version() {
+        let (world, held, _) = four_on_beta();
+        let mut bolts = held[3].clone();
+        bolts.version = "9.0.0-bolt.x.1".into();
+        moved_on(&world, "beta", &bolts, AT + 5 * HOUR);
+        passes(&world, &held[2]);
+        let answer = stable_followed(&world);
+        assert_eq!(moved_to(&answer).1, held[2].index);
+        match stable_followed(&world) {
+            Ok(After::Waits { waits, .. }) => assert_eq!(waits.version.as_str(), held[3].version),
+            other => panic!("stable did not wait on main's newest version: {other:?}"),
+        }
+
+        passes(&world, &held[3]);
+        let (version, index) = moved_to(&stable_followed(&world));
+        assert_eq!(version.as_str(), held[3].version);
+        assert_eq!(index, held[3].index);
+        let moves = chain_of(&world, &of("stable")).len();
+        match stable_followed(&world) {
+            Ok(After::Promoted(Promoted::There { .. })) => {}
+            other => panic!("the policy went on to a bolt's version: {other:?}"),
+        }
+        assert_eq!(chain_of(&world, &of("stable")).len(), moves);
+    }
+
     /// Where no version meets both, `stable` waits on the newest, naming
     /// each check it lacks; once they pass, the next run moves it.
     #[test]

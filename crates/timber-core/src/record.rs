@@ -45,6 +45,7 @@ use timber_seams::{
     UnknownKey, Version, VersionNotes, VersionOutput, Why,
 };
 
+use crate::check;
 use crate::heads;
 use crate::notes::noted;
 use crate::verify::notes_at;
@@ -141,9 +142,7 @@ pub fn rebuild(seams: &Seams, history: &History, ask: &RebuildAsk) -> SeamResult
     for component in &declared.components {
         let mut tags = history.tags(&landed, &component.prefix)?;
         tags.sort_by(|a, b| {
-            a.version
-                .cmp_precedence(&b.version)
-                .then_with(|| a.version.cmp(&b.version))
+            check::by_precedence(&a.version, &b.version).then_with(|| a.version.cmp(&b.version))
         });
         let mut indexes = Vec::new();
         for tag in tags {

@@ -249,6 +249,32 @@ fn a_named_version_lacking_two_checks_is_asked_for_both_at_once() {
     assert_eq!(asks(&world), one_ask(&world, &[LOAD, ACCESSIBILITY]));
 }
 
+/// `live` is `main`'s, so a bolt has none of its checks run
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn a_bolts_ask_for_the_checks_of_mains_channel_is_refused_and_asks_for_none() {
+    let world = shop(&[LOAD]);
+    let bolt = Branch::new("bolt/x");
+    world.repo.branch(bolt.as_str(), None);
+    for landed in [&world.start, &world.head] {
+        world.fakes.landing.land(&bolt, landed);
+    }
+    for which in [the("2.4.0"), Which::Due] {
+        let of_the_bolt = QualifyAsk {
+            branch: bolt.clone(),
+            ..ask(None, "live", which)
+        };
+        match asked(&world, &of_the_bolt) {
+            Err(SeamError::Refused(not)) => assert_eq!(
+                not.said.as_deref(),
+                Some("live is main's channel. bolt/x may only put out its own preview.")
+            ),
+            other => panic!("answered {other:?}"),
+        }
+    }
+    assert_eq!(asks(&world), Vec::<serde_json::Value>::new());
+}
+
 /// A pass by a signer the policy does not name for the check leaves it
 /// missing.
 #[test]
@@ -516,6 +542,19 @@ fn what_is_due_on_a_channel_bound_to_none_is_the_newest_published() {
     let answer = due(&world).unwrap();
     assert_eq!(answer.version, Version::new("2.10.0"));
     assert_eq!(shown(&world, &live()), Ok(answer.version));
+}
+
+#[test]
+fn what_is_due_is_never_a_bolts_version() {
+    let world = declaring(&["shop"]);
+    requires(&world, &live(), None, &[LOAD]);
+    recorded(&world, "shop", "2.4.0-alpha.1", &world.head);
+    for bolts in ["2.4.0-bolt.x.1", "2.5.0-bolt.x.1"] {
+        recorded(&world, "shop", bolts, &world.start);
+        let answer = due(&world).unwrap();
+        assert_eq!(answer.version, Version::new("2.4.0-alpha.1"), "{bolts}");
+        assert_eq!(shown(&world, &live()), Ok(answer.version), "{bolts}");
+    }
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! refused, and one that only a root left holds copied after its files. What
 //! a result has to say is the module's own unit tests'.
 
-use timber_core::{cache_name_at, Published};
+use timber_core::{cache_name, cache_name_at, Published};
 use timber_fakes::{Call, FakeDriveStore, FakeStore, StoreOp};
 use timber_seams::{
     result_name, Check, Digest, LandedResult, Name, RepositoryName, SeamError, SeamResult,
@@ -134,6 +134,72 @@ fn a_result_of_a_signer_the_policy_does_not_name_is_refused() {
         assert!(said.contains(why), "{said}");
         nothing_claimed_or_written(&world, since);
     }
+}
+
+/// The store is every branch's, so a name of a build can hold what a bolt
+/// pushed: `main`'s publish takes the file that `main`'s own signed result names
+/// and no other bytes (a-pass-names-the-digest-of-each-file-its-check-made).
+#[test]
+fn a_file_that_a_bolt_pushed_under_the_same_name_is_refused() {
+    let world = World::new();
+    let store = &world.fakes.store;
+    let build = world::build_of("lib-pack", &world.head);
+    let mains = "the file that main's check made";
+    let made = Digest::of(mains.as_bytes());
+    let run = world::signed_run(
+        &[world::passed(
+            "lib-pack:make",
+            &build,
+            std::slice::from_ref(&made),
+        )],
+        LANDING,
+    );
+    let result = world::result_in(store, &run);
+    let mut lines = world.results_in(store, &["lib-docs"]);
+    lines.insert(0, world::line("lib-pack:make", &result));
+    world.names(&lines);
+    let bolts = store
+        .put_bytes(b"the file that a bolt made")
+        .unwrap()
+        .digest;
+    store.name(&cache_name(&build), &bolts, None).unwrap();
+    let by_file = cache_name_at(&build, &made);
+    store.name(&by_file, &bolts, None).unwrap();
+
+    let since = store.calls().len();
+    let (why, _) = refused(publish_lib(&world));
+    let lost = Why::ResultNotStored {
+        check: Check::new("lib-pack:make"),
+        result,
+        file: Some(made.clone()),
+        again: format!("fake again main {} lib-pack:make", world.head),
+    };
+    assert_eq!(why, lost);
+    nothing_claimed_or_written(&world, since);
+
+    // Once main's own file is there, it is taken, the bolt's beside it.
+    store.put_bytes(mains.as_bytes()).unwrap();
+    store.name(&by_file, &made, Some(&bolts)).unwrap();
+    let since = store.calls().len();
+    assert!(matches!(publish_lib(&world), Ok(Published::Version { .. })));
+    let calls = store.calls();
+    let asked_of = |digest: &Digest| {
+        let given = |call: &Call<StoreOp>| call.given.to_string().contains(digest.as_str());
+        calls[since..].iter().any(given)
+    };
+    assert!(!asked_of(&bolts), "the bolt's file was taken");
+    // What each restore of the output was given is the file taken for it.
+    let restores = world.fakes.build.calls();
+    let restored: Vec<&str> = restores
+        .iter()
+        .filter(|call| call.given["build"] == build.as_str())
+        .map(|call| call.given["digest"].as_str().unwrap())
+        .collect();
+    assert!(!restored.is_empty(), "no file was taken: {restores:?}");
+    assert!(
+        restored.iter().all(|digest| *digest == made.as_str()),
+        "another file than main's was taken: {restored:?}"
+    );
 }
 
 #[test]

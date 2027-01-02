@@ -1,6 +1,6 @@
 //! `timber prune`: a repository's cache entries, each build's and each
-//! signed result, removed once the keeping time its policy gives at a landed
-//! revision has passed since their push, but each that a branch's newest
+//! signed result, removed once the keeping time that the default branch's
+//! policy gives has passed since their push, but each that a branch's newest
 //! landing or a landing within the keeping time names
 //! (prune-removes-each-cache-entry-once-its-keeping-time-has-passed,
 //! each-cache-entry-a-branchs-newest-landing-names-stays-in-timbers-store).
@@ -12,7 +12,9 @@
 //!    (publish-refuses-a-revision-that-has-not-landed). Where it does not say
 //!    yes, a clone that is not whole is the refusal, since what the clone
 //!    lacks can be why.
-//! 2. The policy at that revision, for the keeping time.
+//! 2. The policy, for the keeping time: at that revision where its branch is
+//!    the default one, and else at the default branch's newest landing, since
+//!    the store holds the entries of every branch.
 //! 3. The landing, for each branch's newest landing, and then for the
 //!    landings that are dated within the keeping time and name signed
 //!    results; it refuses the second in a clone that is not whole. What they
@@ -60,12 +62,13 @@ use timber_seams::{
     Seams, UnknownKey, Why,
 };
 
+use crate::release::{newest_elsewhere, PRUNE};
 use crate::{answer_json, named_in, AskedPolicy, History, Landed, LineUnread, LostResult};
 
-/// What a prune is asked: the landed revision whose policy gives the
-/// keeping time, the branch that landed it, and the moment it runs, in
-/// seconds since the Unix epoch, which the command reads from the host's
-/// clock.
+/// What a prune is asked: the landed revision, whose policy gives the
+/// keeping time where the default branch landed it, the branch that landed it,
+/// and the moment it runs, in seconds since the Unix epoch, which the command
+/// reads from the host's clock.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct PruneAsk {
     pub branch: Branch,
@@ -126,8 +129,8 @@ pub enum Fate {
     },
 }
 
-/// What a prune answers: the branch, the landed revision and the
-/// keeping time read there, each branch's newest landing it kept by, read
+/// What a prune answers: the branch, the landed revision and the default
+/// branch's keeping time, each branch's newest landing it kept by, read
 /// from the landing's source, and each entry the store listed, in its order,
 /// with its own answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -204,8 +207,16 @@ pub fn prune(seams: &Seams, history: &History, ask: &PruneAsk) -> SeamResult<Pru
     let landing = seams.landing.as_ref();
     let landed = Landed::check(landing, &ask.branch, &ask.revision)
         .map_err(|not| for_what_the_clone_lacks(landing, ask, not))?;
-    let asked = AskedPolicy::of(seams, history, &landed);
-    let keeping = asked.policy().cache_kept(landed.revision())?;
+    // The store holds the entries of every branch, so none shortens the time
+    // of another's: the default branch's policy says it.
+    let default = landing.default_branch()?;
+    let elsewhere = match default == ask.branch {
+        true => None,
+        false => Some(newest_elsewhere(landing, &default, &PRUNE, false)?),
+    };
+    let governing = elsewhere.as_ref().unwrap_or(&landed);
+    let asked = AskedPolicy::of(seams, history, governing);
+    let keeping = asked.policy().cache_kept(governing.revision())?;
     let unknown_keys = asked.unknown_keys()?;
     let kept_for = keeping.seconds;
     let since = ask.now.saturating_sub(kept_for);

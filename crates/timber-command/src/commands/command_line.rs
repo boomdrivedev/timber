@@ -77,17 +77,13 @@ impl Host {
         .unwrap();
         let repo = root.path().join("repo");
         // Made in the test's own process: a clone of the empty shared
-        // history on `main`, following it, with the policy and one
-        // feature committed by the fixed author.
+        // history on `main`, with the policy and one feature committed by
+        // the fixed author. git names no remote for `main`, as in a bare
+        // clone: the landing's is the one that counts.
         let cloned = git2::build::RepoBuilder::new()
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
-        let mut config = cloned.config().unwrap();
-        config.set_str("branch.main.remote", "origin").unwrap();
-        config
-            .set_str("branch.main.merge", "refs/heads/main")
-            .unwrap();
         fs::create_dir_all(repo.join(".config")).unwrap();
         fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
         fs::create_dir_all(repo.join("site")).unwrap();
@@ -127,13 +123,15 @@ impl Host {
             crate::profiles::signer::person_key::PersonKey::new(Box::new(self.fakes.keys.clone())),
         ));
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
             store: store(),
             signer: Some(SignerId::new("host")),
             trust: Vec::new(),
             upstreams: Default::default(),
-            landing_reads_no_remote: false,
+            landing_remote: Some("origin".into()),
+            landing_profile: None,
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
@@ -158,10 +156,32 @@ impl Host {
         self.run_bound(binding, args)
     }
 
+    /// git's own setting names `origin` as the remote of `main`, as a clone
+    /// with a working tree has it.
+    pub(super) fn follows_origin(&self) {
+        let repo = git2::Repository::open(&self.repo).unwrap();
+        let mut config = repo.config().unwrap();
+        config.set_str("branch.main.remote", "origin").unwrap();
+    }
+
+    /// The checkout's `main` at its first commit, as a clone's is once
+    /// another clone's merge landed.
+    pub(super) fn falls_behind(&self) {
+        let repo = git2::Repository::open(&self.repo).unwrap();
+        let first = git2::Oid::from_str(self.head.as_str()).unwrap();
+        repo.reference("refs/heads/main", first, true, "behind")
+            .unwrap();
+    }
+
     /// [`Host::run`] with a landing bound to no remote.
     pub(super) fn run_reading_no_remote(&self, args: &[&str]) -> (i32, String) {
+        self.run_reading(None, args)
+    }
+
+    /// [`Host::run`] with a landing bound to `remote`.
+    pub(super) fn run_reading(&self, remote: Option<&str>, args: &[&str]) -> (i32, String) {
         let mut binding = self.binding();
-        binding.landing_reads_no_remote = true;
+        binding.landing_remote = remote.map(Into::into);
         self.run_bound(binding, args)
     }
 
@@ -468,7 +488,19 @@ fn sync_with_one_entry_gone_prints_one_rendered_and_one_absent_and_exits_0() {
         name: OutputName::new("site"),
         files: vec![],
     };
-    write(&host.fakes.seams(), &site, &BuildId::new("c3d4")).unwrap();
+    let c3d4 = BuildId::new("c3d4");
+    let written = write(&host.fakes.seams(), &site, &c3d4).unwrap();
+    // The pass names the file, and the policy lists its signer.
+    host.fakes.landing.pushed(&c3d4, &written.entry.digest);
+    host.fakes.policy.signers(&[NamedSigner {
+        id: SignerId::new("landing"),
+        verified_by: "landing's key".into(),
+        kinds: vec![ClaimKind::Verdict],
+        checks: vec![Check::new("test")],
+        root: None,
+        installations: None,
+        machines: None,
+    }]);
 
     let (code, printed) = host.run(&["sync", "--json"]);
     assert_eq!(code, 0, "{printed}");
@@ -1050,13 +1082,13 @@ fn rebuild_after_the_drives_store_is_deleted_records_its_publish_and_status_answ
 #[test]
 fn a_refusal_is_one_json_document_naming_what_its_clause_says() {
     let host = Host::new();
-    let (code, printed) = host.run(&["publish", "HEAD", "--branch", "release", "--json"]);
+    let (code, printed) = host.run(&["publish", "HEAD", "--branch", "bolt/x", "--json"]);
     assert_eq!(code, 1);
     let json: Value = serde_json::from_str(&printed).expect("one JSON document");
     assert_eq!(json["error"]["kind"], "refused");
     let refused = &json["error"];
     assert_eq!(refused["source"]["seam"], "landing");
-    assert_eq!(refused["why"]["not_landed"]["branch"], "release");
+    assert_eq!(refused["why"]["not_landed"]["branch"], "bolt/x");
     assert_eq!(refused["why"]["not_landed"]["revision"], host.head.as_str());
 }
 
@@ -1073,7 +1105,7 @@ fn asked_as_json(host: &Host, args: &[&str]) -> (i32, Value) {
 #[test]
 fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
     let host = Host::new();
-    let args = ["publish", "HEAD", "--branch", "release"];
+    let args = ["publish", "HEAD", "--branch", "bolt/x"];
     let (code, json) = asked_as_json(&host, &args);
     assert_eq!(code, 1, "{json}");
     assert!(json.get("answer").is_none() && json.get("refused").is_none());
@@ -1083,7 +1115,7 @@ fn error_form_of_a_publish_not_landed_is_its_text_and_tells_its_reason() {
     assert_eq!(error["source"]["seam"], "landing", "{json}");
     assert_eq!(
         error["why"],
-        json!({ "not_landed": { "branch": "release", "revision": host.head } })
+        json!({ "not_landed": { "branch": "bolt/x", "revision": host.head } })
     );
     let (code, text) = host.run(&args);
     assert_eq!(code, 1, "{text}");
@@ -1151,7 +1183,7 @@ fn error_form_of_a_store_that_cannot_be_read_ends_with_its_words() {
 #[test]
 fn three_answers_exit_three_ways_and_the_sources_words_are_printed() {
     let host = Host::new();
-    let (refused, _) = host.run(&["publish", "HEAD", "--branch", "release"]);
+    let (refused, _) = host.run(&["publish", "HEAD", "--branch", "bolt/x"]);
     let (absent, _) = host.run(&["verify", "9.9.9"]);
     assert_eq!(host.run(&["publish", "HEAD"]).0, 0);
     host.fakes.store.fault(
@@ -1516,6 +1548,10 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
             },
         );
     }
+    let (component, channel) = (stable().component_name(), stable().name);
+    let names: Vec<InstallationName> = declared.iter().map(|n| InstallationName::new(*n)).collect();
+    let follows: Vec<_> = names.iter().map(|n| (&component, n, &channel)).collect();
+    host.fakes.drive_store.declares(&follows);
     let after: Vec<InstallationName> = after.iter().map(|e| InstallationName::new(*e)).collect();
     host.fakes.policy.after(
         &second(),
@@ -1650,6 +1686,151 @@ fn published_head(host: &Host) -> Digest {
             .expect("the index"),
     )
     .unwrap()
+}
+
+// Requirement: A move is judged by the newest landing that is known
+
+/// Another clone's merge makes `beta` manual, which this checkout's `main` does
+/// not hold: the move on a publish and the move on the reports read it there,
+/// with the remote's answer and, as of when, without it.
+#[test]
+fn follow_behind_another_clones_merge_reads_the_policy_there() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    published_head(&host);
+    let newest = grown(&host);
+    host.fakes.landing.land(&Branch::new("main"), &newest);
+    host.falls_behind();
+    let (code, printed) = host.run(&["follow", "0.1.0", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(printed["value"]["policy_at"], newest.as_str(), "{printed}");
+    assert_eq!(printed.get("warnings"), None, "{printed}");
+
+    host.fakes.landing.unreachable(UNREACHABLE);
+    let lines = as_last_read(&newest);
+    for args in [&["follow", "0.1.0"][..], &["follow"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        for line in &lines {
+            let line = format!("warning: {line}\n");
+            assert_eq!(printed.matches(&line).count(), 1, "{args:?}: {printed}");
+        }
+        let (code, printed) = host.run(&[args, &["--json"]].concat());
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], json!(lines), "{args:?}: {printed}");
+    }
+}
+
+/// The remote's default branch is `develop`, and the team publishes `main`: the
+/// publish is refused with nothing made, and names the channel that nothing moves
+/// and which branch decides, as text and as JSON.
+#[test]
+fn a_publish_of_a_branch_that_is_neither_the_default_one_nor_a_bolt_is_refused() {
+    let host = Host::new();
+    following(&host, "beta", vec![host_signer()]);
+    in_mains_job(&host);
+    let develop = Branch::new("develop");
+    host.fakes.landing.land(&develop, &host.head);
+    host.fakes.landing.defaults_to(&develop);
+    let builds = host.fakes.build.calls().len();
+    let held = host.fakes.store.contents();
+    for args in [&["publish"][..], &["publish", "HEAD"]] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 1, "{printed}");
+        let neither = "Timber makes versions of develop and of bolts. main is neither.";
+        assert!(printed.contains(neither), "{printed}");
+    }
+    assert_eq!(host.fakes.build.calls().len(), builds);
+    assert_eq!(host.fakes.store.contents(), held);
+    let (code, printed) = host.run(&["publish", "HEAD"]);
+    assert_eq!(code, 1, "{printed}");
+    let advice = "develop is the remote's default branch, so its policy decides. To release \
+                  from main, make main the remote's default branch.";
+    let mut warnings = printed.lines().filter(|l| l.starts_with("warning: "));
+    let warning = warnings.next().expect(&printed);
+    assert!(warning.contains("beta"), "{printed}");
+    assert!(warning.ends_with(advice), "{printed}");
+    assert_eq!(warnings.next(), None, "{printed}");
+
+    let (code, printed) = host.run(&["publish", "HEAD", "--json"]);
+    assert_eq!(code, 1, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let words = warning.strip_prefix("warning: ").unwrap();
+    assert_eq!(printed["warnings"], json!([words]), "{printed}");
+}
+
+/// After a pull with the remote away, git's copy alone holds the head: status
+/// says when that commit merged, and never that it was fetched then.
+#[test]
+fn status_after_a_pull_with_the_remote_away_says_when_the_head_merged() {
+    let host = Host::new();
+    declared(&host.fakes, "beta");
+    let landing = &host.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    let pulled = host.commit_all("chore: a landing that was pulled");
+    let main = Branch::new("main");
+    landing.land(&main, &pulled);
+    landing.read_by_git(&main, &pulled, timber_fakes::NOW - 60);
+    landing.unreachable(UNREACHABLE);
+
+    let at = crate::render::utc(timber_fakes::NOW - 60);
+    let (code, printed) = host.run(&["status"]);
+    assert_eq!(code, 0, "{printed}");
+    let line = format!("  landing: merged {at}\n{UNREACHABLE}");
+    assert!(printed.contains(&line), "{printed}");
+    assert!(!printed.contains("last fetched"), "{printed}");
+    let (code, printed) = host.run(&["status", "--json"]);
+    assert_eq!(code, 0, "{printed}");
+    let printed: Value = serde_json::from_str(&printed).unwrap();
+    let read = json!({ "merged": { "merged_at": at, "said": UNREACHABLE } });
+    assert_eq!(printed["value"]["channels"]["value"]["landing"], read);
+}
+
+/// With the remote away, the policy of a move and of an ask is the one that git
+/// pulled, and never the one of a commit that this checkout's `main` alone holds.
+#[test]
+fn follow_and_promote_with_the_remote_away_read_the_pulled_policy_and_no_unlanded_one() {
+    let host = Host::new();
+    let second = grown(&host);
+    promotable(&host, &host.fakes, &second);
+    let main = Branch::new("main");
+    let pulled = host.commit_all("chore: a policy that landed");
+    let own = host.commit_all("chore: a policy that never landed");
+    assert_eq!(host.history().head(&main), Ok(own));
+    let landing = &host.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    landing.land(&main, &pulled);
+    landing.read_by_git(&main, &pulled, timber_fakes::NOW - 60);
+    landing.unreachable(UNREACHABLE);
+
+    let at = crate::render::utc(timber_fakes::NOW - 60);
+    let line = format!(
+        "The policy and its roots are from {pulled}, merged {at}. A newer one may have merged."
+    );
+    for args in [
+        &["follow", "0.2.0", "--json"][..],
+        &["promote", "0.2.0", "--to", "stable", "--json"],
+    ] {
+        let (code, printed) = host.run(args);
+        assert_eq!(code, 0, "{args:?}: {printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"][1], line.as_str(), "{printed}");
+    }
+}
+
+/// The two lines of an act that goes on by the policy at `revision` while the
+/// remote answers [`UNREACHABLE`].
+pub(super) fn as_last_read(revision: &Revision) -> [String; 2] {
+    let at = crate::render::utc(timber_fakes::NOW);
+    [
+        UNREACHABLE.trim_end().replace('\n', " "),
+        format!(
+            "The policy and its roots are from {revision}, read {at}. A newer one may have merged."
+        ),
+    ]
 }
 
 #[test]
@@ -1877,6 +2058,7 @@ fn run_as_studio(host: &Host, domain: &Digest, args: &[&str]) -> (i32, String) {
     host.fakes.signer.hold(&studio);
     host.fakes.policy.pins("acme", domain.clone());
     let binding = Binding {
+        state: None,
         signer: Some(studio),
         ..host.binding()
     };
@@ -3122,7 +3304,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
 
 /// What the fake landing's remote says once it is cut off: git's words
 /// over two lines, as a remote that cannot be reached answers.
-const UNREACHABLE: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
+pub(super) const UNREACHABLE: &str = "fatal: unable to access 'https://forge.example/o/r.git/': \
                            Could not resolve host: forge.example\n\
                            fatal: Could not read from remote repository.\n";
 
@@ -3600,6 +3782,45 @@ pub(super) fn grown(host: &Host) -> Revision {
     host.commit_all("feat: the site grows")
 }
 
+/// The site built at `revision`, over `fakes`.
+pub(super) fn built(fakes: &Fakes, revision: &Revision) {
+    fakes.build.made(
+        revision,
+        &OutputName::new("site"),
+        Report {
+            build: BuildId::new("site-build-2"),
+            outcome: Outcome::Pass,
+            files: vec!["dist/site.tar".into()],
+        },
+    );
+}
+
+/// The version that a landing of `branch` makes at `revision`, published over
+/// `fakes` by the host.
+pub(super) fn published_on(host: &Host, fakes: &Fakes, branch: &Branch, revision: &Revision) {
+    let history = host.history();
+    let published = publish(
+        &fakes.seams(),
+        &history,
+        &Ask {
+            branch: branch.clone(),
+            revision: revision.clone(),
+            component: None,
+            signer: SignerId::new("host"),
+            store: store(),
+            tree: history.workdir().unwrap().display().to_string(),
+            at: crate::commands::now(),
+            drive: None,
+            fresh_mark: timber_seams::Mark::of([7; 16]),
+            visibility: Ok(timber_core::Visibility::Private),
+        },
+    )
+    .unwrap();
+    let Ok(timber_core::Published::Version { .. }) = &published.components[0].1 else {
+        panic!("nothing was published: {published:?}")
+    };
+}
+
 /// Over `fakes`, the host's head published as 0.1.0 and `second`, landed
 /// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
 /// each artifact carrying the provenance its publish signs; and the policy
@@ -3610,37 +3831,9 @@ pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes
         .signer
         .in_run(&SignerId::new("host"), Some(&Branch::new("main")));
-    fakes.build.made(
-        second,
-        &OutputName::new("site"),
-        Report {
-            build: BuildId::new("site-build-2"),
-            outcome: Outcome::Pass,
-            files: vec!["dist/site.tar".into()],
-        },
-    );
-    let history = host.history();
+    built(fakes, second);
     for revision in [&host.head, second] {
-        let published = publish(
-            &fakes.seams(),
-            &history,
-            &Ask {
-                branch: Branch::new("main"),
-                revision: revision.clone(),
-                component: None,
-                signer: SignerId::new("host"),
-                store: store(),
-                tree: history.workdir().unwrap().display().to_string(),
-                at: crate::commands::now(),
-                drive: None,
-                fresh_mark: timber_seams::Mark::of([7; 16]),
-                visibility: Ok(timber_core::Visibility::Private),
-            },
-        )
-        .unwrap();
-        let Ok(timber_core::Published::Version { .. }) = &published.components[0].1 else {
-            panic!("nothing was published: {published:?}")
-        };
+        published_on(host, fakes, &Branch::new("main"), revision);
     }
     let host_signer = NamedSigner {
         id: SignerId::new("host"),

@@ -7,8 +7,9 @@
 use crate::common::{author, landed, Fixture, Repo};
 use proptest::prelude::*;
 use semver::Version;
-use timber_core::{derive, Derived, Kind, Versioned};
-use timber_seams::{Component, ComponentName, Revision, VersionRule};
+use timber_core::{derive, Derived, Kind, Versioned, VersionsOf};
+use timber_fakes::FakeLanding;
+use timber_seams::{Branch, Component, ComponentName, Revision, VersionRule};
 
 fn component(name: &str, paths: &[&str], prefix: &str) -> Component {
     Component {
@@ -24,9 +25,17 @@ fn lib() -> Component {
 }
 
 fn at_head(repo: &Repo, component: &Component) -> Derived {
+    at_head_of(repo, "main", component)
+}
+
+/// What the rule derives at `repo`'s head as a landing of `branch`, `main`
+/// being the default one.
+fn at_head_of(repo: &Repo, branch: &str, component: &Component) -> Derived {
+    let of = VersionsOf::branch(&FakeLanding::new(), &Branch::new(branch)).unwrap();
     derive(
         &repo.history(),
         &landed(&repo.head()),
+        &of,
         &VersionRule::default(),
         component,
     )
@@ -247,6 +256,246 @@ fn a_tag_another_publisher_claimed_is_the_last_release() {
     let v = versioned(at_head(&second, &lib()));
     assert_eq!(v.version.as_str(), "1.2.4");
     assert_eq!(v.last.unwrap().revision, rev);
+}
+
+/// `lib`'s version at `repo`'s head as a landing of `branch`, tagged there as
+/// its publish claims it; its name.
+fn claimed_on(repo: &Repo, branch: &str) -> String {
+    let v = versioned(at_head_of(repo, branch, &lib()));
+    assert!(!v.claimed, "{} was claimed before", v.name);
+    repo.tag(&v.name, &repo.head());
+    v.name
+}
+
+/// A bolt's version is a prerelease of the one that `main` would give, by the
+/// bolt's name and a count that starts again where that number changes
+/// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count).
+#[test]
+fn a_bolts_version_is_the_coming_one_its_name_and_a_count() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.touch("chore: lib's build", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.2.4-bolt.x.1");
+    repo.touch("fix: a bug", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.2.4-bolt.x.2");
+    repo.touch("feat: a call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+    let v = versioned(at_head_of(&repo, "bolt/x", &lib()));
+    assert_eq!((v.kind, v.claimed), (Kind::Prerelease, true));
+    assert_eq!(v.last.unwrap().name, "lib-v1.2.3");
+    assert_eq!(v.since.len(), 3);
+
+    // Another bolt cut from here counts its own.
+    repo.touch("feat: another call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/y"), "lib-v1.3.0-bolt.y.1");
+}
+
+/// A landing of a bolt that leaves the component's paths as the bolt's newest
+/// version holds them makes none, though a prerelease of `main`'s at the same
+/// number sorts after it.
+#[test]
+fn a_bolts_landing_that_leaves_the_paths_takes_no_version() {
+    let fixture = Fixture::new();
+    let (repo, _) = prereleased(&fixture);
+    repo.touch("chore: lib's other build", &["crates/lib"]);
+    let own = claimed_on(&repo, "bolt/x");
+    assert_eq!(own, "lib-v1.2.4-bolt.x.1");
+    let at = repo.head();
+    repo.touch("docs: the site", &["site"]);
+    let derived = at_head_of(&repo, "bolt/x", &lib());
+    assert_eq!(unchanged(derived), (Some((own, at)), true));
+}
+
+/// At the commit of `main` that a bolt is cut from, `main`'s version is not the
+/// bolt's to claim.
+#[test]
+fn a_bolt_at_mains_version_has_none_of_its_own() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    let at = repo.head();
+    let derived = at_head_of(&repo, "bolt/x", &lib());
+    let mains = Some(("lib-v1.2.3".to_string(), at));
+    assert_eq!(unchanged(derived), (mains, false));
+}
+
+/// `main`'s newest release merged into a bolt gives the bolt's next version its
+/// number.
+#[test]
+fn a_release_merged_into_a_bolt_moves_the_number_that_it_comes_before() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    repo.touch("feat: a call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+    repo.checkout("main");
+    let release = repo.commit("feat: main's call", &[("crates/lib/mains", "a call")]);
+    assert_eq!(claimed_on(&repo, "main"), "lib-v1.3.0");
+    repo.checkout("bolt/x");
+    let tree = repo.tree_merging(&release, &[]);
+    repo.commit_tree("chore: take main", &tree, Some(&release));
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.4.0-bolt.x.1");
+}
+
+/// Each bolt's version comes before every version of `main` of its number,
+/// whatever word the version rule gives `main`'s prereleases, and after the
+/// number below.
+#[test]
+fn a_bolts_version_sorts_before_each_of_mains_of_the_same_number() {
+    let sorted = [
+        "1.3.9",
+        "1.4.0-bolt.x.2",
+        "1.4.0-bolt.x.10",
+        "1.4.0-0.1",
+        "1.4.0-alpha.1",
+        "1.4.0-pre.1",
+        "1.4.0",
+        "1.4.1-bolt.a.1",
+    ];
+    let parsed = sorted.map(|text| Version::parse(text).unwrap());
+    for pair in parsed.windows(2) {
+        let order = timber_core::check::by_precedence(&pair[0], &pair[1]);
+        assert_eq!(order, std::cmp::Ordering::Less, "{pair:?}");
+    }
+}
+
+/// Whatever a bolt published, `main` takes the next number: where the bolt's
+/// merge holds the same files, and where the merge is the bolt's own commit.
+#[test]
+fn mains_next_version_is_free_whatever_a_bolt_published() {
+    for own_commit in [false, true] {
+        let fixture = Fixture::new();
+        let repo = released(&fixture);
+        repo.branch("bolt/x", None);
+        let feat = repo.touch("feat: a call", &["crates/lib"]);
+        assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+        if !own_commit {
+            repo.checkout("main");
+            let tree = repo.tree_merging(&feat, &[]);
+            repo.commit_tree("chore: land bolt/x", &tree, Some(&feat));
+        }
+        let v = versioned(at_head(&repo, &lib()));
+        assert_eq!((v.name.as_str(), v.kind), ("lib-v1.3.0", Kind::Release));
+        assert!(!v.claimed);
+        assert!(since(&v).contains(&feat));
+        repo.tag(&v.name, &repo.head());
+
+        // The bolt's version is the bolt's still, by the same commits.
+        if own_commit {
+            let bolts = versioned(at_head_of(&repo, "bolt/x", &lib()));
+            assert_eq!(bolts.name, "lib-v1.3.0-bolt.x.1");
+            assert_eq!(since(&bolts), [feat]);
+        }
+    }
+}
+
+/// A squash holds none of the bolt's commits, so the tag that the bolt's
+/// version took is not in `main`'s history: `main` takes the number all the
+/// same, by its own commit.
+#[test]
+fn mains_next_version_is_free_after_a_squash_of_a_bolt() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let feat = repo.touch("feat: a call", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.0-bolt.x.1");
+    repo.checkout("main");
+    let tree = repo.tree_merging(&feat, &[]);
+    let squash = repo.commit_tree("feat: a call, squashed", &tree, None);
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!((v.name.as_str(), v.kind), ("lib-v1.3.0", Kind::Release));
+    assert_eq!(since(&v), [squash]);
+
+    // The bolt cut again from the squash's release comes after it.
+    repo.tag(&v.name, &repo.head());
+    repo.checkout("main");
+    repo.branch("again", None);
+    repo.touch("fix: a bug", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/x"), "lib-v1.3.1-bolt.x.1");
+}
+
+/// Two bolts whose names a version spells alike count on one count, since every
+/// tag counts, so no version is ever both of theirs.
+#[test]
+fn two_bolts_of_one_spelling_never_share_a_version() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/a_b", None);
+    repo.touch("fix: of the first", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.1");
+    repo.checkout("main");
+    repo.branch("bolt/a-b", None);
+    repo.touch("fix: of the second", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a-b"), "lib-v1.2.4-bolt.a-b.2");
+    repo.checkout("bolt/a_b");
+    repo.touch("fix: of the first again", &["crates/lib"]);
+    assert_eq!(claimed_on(&repo, "bolt/a_b"), "lib-v1.2.4-bolt.a-b.3");
+}
+
+/// A release's plain number that a bolt's tag holds outside `main`'s history is
+/// refused at every landing, until a merge takes that history in without its
+/// files: the next version then comes after it.
+#[test]
+fn a_plain_number_that_a_bolt_took_is_passed_once_main_holds_its_tag() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.branch("bolt/x", None);
+    let bolts = repo.touch("feat: of the bolt", &["crates/lib"]);
+    repo.tag("lib-v1.3.0", &bolts);
+    repo.checkout("main");
+    let feat = repo.touch("feat: of main", &["crates/lib"]);
+    let v = versioned(at_head(&repo, &lib()));
+    let refused = timber_core::claim(&repo.history(), &landed(&feat), &v);
+    let Err(timber_seams::SeamError::Refused(not)) = refused else {
+        panic!("answered {refused:?}")
+    };
+    let held = timber_seams::Why::NameHeld {
+        name: "lib-v1.3.0".into(),
+        revision: feat,
+        other: bolts.clone(),
+    };
+    assert_eq!(not.why, held);
+
+    // As `git merge -s ours lib-v1.3.0`.
+    let tree = repo.tree_with(&[]);
+    repo.commit_tree("chore: take the tag's history in", &tree, Some(&bolts));
+    assert_eq!(repo.tag_at("lib-v1.3.0").as_deref(), Some(bolts.as_str()));
+    let v = versioned(at_head(&repo, &lib()));
+    assert_eq!(v.name, "lib-v1.4.0");
+    timber_core::claim(&repo.history(), &landed(&repo.head()), &v).unwrap();
+}
+
+/// A bolt dropped and cut again by the same name takes no name that its tags
+/// hold, though its history reaches none of them.
+#[test]
+fn a_bolt_cut_again_counts_on_from_the_tags_that_stay() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    for (branch, name) in [
+        ("one", "lib-v1.2.4-bolt.x.1"),
+        ("two", "lib-v1.2.4-bolt.x.2"),
+    ] {
+        repo.checkout("main");
+        repo.branch(branch, None);
+        repo.touch(&format!("fix: {branch}"), &["crates/lib"]);
+        assert_eq!(claimed_on(&repo, "bolt/x"), name);
+    }
+}
+
+/// A branch's name is spelled as a version can hold it.
+#[test]
+fn a_branchs_name_is_spelled_as_a_version_holds_it() {
+    let fixture = Fixture::new();
+    let repo = released(&fixture);
+    repo.touch("fix: a bug", &["crates/lib"]);
+    for (branch, spelled) in [
+        ("bolt/reads-its-store", "reads-its-store"),
+        ("bolt/a_b/c", "a-b-c"),
+        ("bolt/v1.02", "v1.2"),
+        ("bolt/007", "7"),
+    ] {
+        let v = versioned(at_head_of(&repo, branch, &lib()));
+        assert_eq!(v.name, format!("lib-v1.2.4-bolt.{spelled}.1"), "{branch}");
+    }
 }
 
 /// A commit's subject, by what the rule reads of it.
@@ -512,8 +761,8 @@ proptest! {
 
         for head in 0..=steps.len() {
             let at = landed(&revisions[head]);
-            let derived = derive(&history, &at, &rule, &lib()).unwrap();
-            prop_assert_eq!(&derive(&history, &at, &rule, &lib()).unwrap(), &derived);
+            let derived = derive(&history, &at, &VersionsOf::Default, &rule, &lib()).unwrap();
+            prop_assert_eq!(&derive(&history, &at, &VersionsOf::Default, &rule, &lib()).unwrap(), &derived);
 
             let reached: Vec<_> = tags.iter().filter(|t| t.2 <= head).cloned().collect();
             let rule_gives = expected(&steps[..head], &revisions[..=head], &reached, &rule);
@@ -566,7 +815,13 @@ proptest! {
         let (repo, revisions, _) = made(&fixture, &steps);
         let history = repo.history();
         for at in &revisions {
-            let derived = derive(&history, &landed(at), &VersionRule::default(), &lib()).unwrap();
+            let derived = derive(
+                &history,
+                &landed(at),
+                &VersionsOf::Default,
+                &VersionRule::default(),
+                &lib(),
+            ).unwrap();
             let Derived::Versioned(v) = derived else { continue };
             let breaks = v.since.iter().any(|commit| {
                 let of = revisions.iter().position(|r| *r == commit.revision).unwrap();

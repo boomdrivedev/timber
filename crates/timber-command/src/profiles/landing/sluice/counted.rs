@@ -6,7 +6,7 @@
 //! the policy and the world are [`super::computer`]'s.
 
 use serde_json::{json, Value};
-use timber_conformance::world::{FakeWorld, HOST, WHEN};
+use timber_conformance::world::{FakeWorld, HOST, MAKER, WHEN};
 use timber_core::{
     apply, cache_name, cache_name_at, judge, publish, sync, After, Applied, ApplyAsk, Carried,
     Located, Promoted, Provenance, Published, SyncAsk,
@@ -120,8 +120,8 @@ fn a_publish_takes_the_archive_of_the_pass_that_counts() {
 
 /// `mini` is listed for [`TEST`] alone, and its pass is on the archive's key
 /// and names a file: the archive is the one that `studio`'s pass of the
-/// archive's own task names, or, where that names none, the one at the
-/// build's own name, whichever pass is recorded first.
+/// archive's own task names, and, where that names none, there is none to
+/// take, whichever pass is recorded first.
 #[test]
 fn a_publish_takes_the_files_of_the_archives_own_task_alone() {
     let its = key("the landing");
@@ -152,11 +152,25 @@ fn a_publish_takes_the_files_of_the_archives_own_task_alone() {
             studio.record(STUDIO, RESULT_NAMESPACE, head, &[archives]),
         ];
         own.rotate_left(first);
-        let seams = landed(&world, &read(&world, &own, &[]));
-        published(&world, &seams);
-        let by_name = store.resolve(&cache_name(&BuildId::new(its.as_str())));
-        let taken = if names { archive } else { by_name.unwrap() };
-        assert_eq!(rendered(&world), [json!(taken)], "{names} {first}");
+        for verdict in read(&world, &own, &[]) {
+            world.fakes.landing.verdict(&world.head, verdict);
+        }
+        // Another run's bytes lie under the build's own name.
+        let theirs = store.put_bytes(b"another run's").unwrap().digest;
+        let own_name = cache_name(&BuildId::new(its.as_str()));
+        store.name(&own_name, &theirs, None).unwrap();
+        world.outputs(&world.head, &[(ARCHIVE.0, Outcome::Pass)]);
+        let seams = seams(&world);
+        if names {
+            published(&world, &seams);
+            assert_eq!(rendered(&world), [json!(archive)], "{first}");
+            continue;
+        }
+        let ask = world.ask(&world.head);
+        let mut answered = publish(&seams, &world.history(), &ask).unwrap();
+        let said = refusal(answered.components.remove(0).1).said.unwrap();
+        let words = format!("no trusted result of {} names the file", ARCHIVE.1);
+        assert!(said.contains(&words), "{first}: {said}");
     }
 }
 
@@ -468,14 +482,14 @@ fn an_earlier_pass_moves_a_channel_only_through_a_listed_signers_replay() {
     }
 }
 
-/// The policy that judges lists no signer of results, and the landing brings
-/// `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
+/// The policy that judges lists the maker of the archive alone, whose pass
+/// names it, and the landing brings `studio` and `mini`, of whom `beta` requires `mini`'s pass of the archive's
 /// task. A replay by a signer whom the landing itself lists is signed by none
 /// that the judging policy lists, as one by a key that nobody lists is, so
 /// `mini`'s pass of another commit is not carried and `beta` stays. Its pass
 /// for the landing itself moves `beta`.
 #[test]
-fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
+fn a_landing_that_lists_more_signers_carries_no_earlier_pass_of_theirs() {
     let its = key("the landing");
     for (replayed_by, moves) in [("unlisted", false), (STUDIO, false), ("nobody", true)] {
         let (studio, mini, unlisted) = (Computer::new(), Computer::new(), Computer::new());
@@ -490,6 +504,15 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
         );
         let world = under(&publishers);
         holds(&world, &world.head, &brought);
+        world.fakes.policy.makers(&[NamedSigner {
+            id: SignerId::new(MAKER),
+            verified_by: format!("{MAKER}'s key"),
+            kinds: vec![ClaimKind::Verdict],
+            checks: vec![Check::new(ARCHIVE.1)],
+            root: None,
+            installations: None,
+            machines: None,
+        }]);
         let head = world.head.as_str();
         let signed = |by: &Computer, name: &str, at: &str, result: Value| {
             by.record(name, RESULT_NAMESPACE, at, &[result])
@@ -505,14 +528,20 @@ fn a_landing_that_lists_the_first_signers_carries_no_earlier_pass() {
         if !moves {
             earlier.push(minis(ELSEWHERE));
         }
-        let verdicts = read(&world, &own, &earlier);
+        let mut verdicts = read(&world, &own, &earlier);
         assert_eq!(verdicts.len(), 2, "replayed by {replayed_by}");
+        let build = BuildId::new(its.as_str());
+        verdicts.push(world.verdict(&world.head, ARCHIVE.1, &build, Outcome::Pass, MAKER));
         let seams = landed(&world, &verdicts);
         let version = published(&world, &seams);
 
         let (_, _, provenance) = provenance(&world, &version);
         let carried = provenance.carried.iter().map(|c| c.signer.as_str());
-        let expected: &[&str] = if moves { &[STUDIO, "mini"] } else { &[STUDIO] };
+        let expected: &[&str] = if moves {
+            &[STUDIO, "mini", MAKER]
+        } else {
+            &[STUDIO, MAKER]
+        };
         assert_eq!(
             carried.collect::<Vec<_>>(),
             expected,
@@ -856,42 +885,52 @@ fn a_move_names_no_policy_older_than_its_versions_landing() {
     }
 }
 
-/// A move names the policy at a commit that this clone's branch has not
-/// reached, or that the clone does not hold: the refusal names it, says that
-/// the clone is behind and gives the command that brings it up to date.
+/// The head's version, under a policy that lists `studio`, with each claim of
+/// it that a move names as counted.
+fn counted_by(studio: &Computer) -> (FakeWorld, Seams, Published, Vec<Digest>) {
+    let world = listing(studio);
+    let head = world.head.as_str();
+    let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
+    let verdicts = read(&world, &own, &[]);
+    let seams = landed(&world, &verdicts);
+    let version = published(&world, &seams);
+    let (_, attached) = archive_of(&world, &version);
+    let mut claims: Vec<Digest> = attached.iter().map(Envelope::digest).collect();
+    claims.push(verdicts[0].envelope.digest());
+    (world, seams, version, claims)
+}
+
+/// Another clone landed a commit and moved `beta` by its policy: an apply reads
+/// the newest landing, so a clone whose own `main` is behind it runs the move.
 #[test]
-fn a_move_whose_policy_is_ahead_of_the_clone_is_refused_as_the_clones_being_behind() {
-    for (held, landed_there) in [(true, true), (false, true), (false, false)] {
-        let studio = Computer::new();
-        let world = listing(&studio);
-        let head = world.head.as_str();
-        let own = [studio.record(STUDIO, RESULT_NAMESPACE, head, &[pass(&key("its"))])];
-        let verdicts = read(&world, &own, &[]);
-        let seams = landed(&world, &verdicts);
-        let version = published(&world, &seams);
-        let (_, attached) = archive_of(&world, &version);
-        let mut claims: Vec<Digest> = attached.iter().map(Envelope::digest).collect();
-        claims.push(verdicts[0].envelope.digest());
-        let ahead = if held {
-            let text = policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1));
-            lands(&world, &world.head, &text, "site/later.html")
-        } else {
-            Revision::new("d".repeat(40))
-        };
-        if landed_there {
-            world.fakes.landing.land(&world.main, &ahead);
-        }
-        let git = git2::Repository::open(&world.repo().path).unwrap();
-        let back = git2::Oid::from_str(head).unwrap();
-        let main = format!("refs/heads/{}", world.main);
-        git.reference(&main, back, true, "the clone is behind")
-            .unwrap();
-        moved(&world, &seams, &version, &ahead, claims);
-        let said = refusal(applied(&world, &seams)).why.to_string();
-        let command = "`git switch main && git pull --ff-only origin main`";
-        for words in [ahead.as_str(), "this clone is behind", command] {
-            assert!(said.contains(words), "{held} {landed_there}: {said}");
-        }
+fn a_move_by_a_newer_landing_is_applied_where_the_clones_main_is_behind_it() {
+    let studio = Computer::new();
+    let (world, seams, version, claims) = counted_by(&studio);
+    let text = policy(&studios(&studio.ssh(), "[\"verdict\"]", ARCHIVE.1));
+    let newer = lands(&world, &world.head, &text, "site/later.html");
+    world.fakes.policy.declares_at(&newer, site());
+    let git = git2::Repository::open(&world.repo().path).unwrap();
+    let back = git2::Oid::from_str(world.head.as_str()).unwrap();
+    let main = format!("refs/heads/{}", world.main);
+    git.reference(&main, back, true, "the clone is behind")
+        .unwrap();
+    moved(&world, &seams, &version, &newer, claims);
+    let answer = applied(&world, &seams);
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
+/// A move names the policy at a commit that the clone does not hold: the
+/// refusal names it, says that the clone is behind and gives the command that
+/// brings it up to date.
+#[test]
+fn a_move_whose_policy_the_clone_does_not_hold_is_refused_as_the_clones_being_behind() {
+    let (world, seams, version, claims) = counted_by(&Computer::new());
+    let ahead = Revision::new("d".repeat(40));
+    moved(&world, &seams, &version, &ahead, claims);
+    let said = refusal(applied(&world, &seams)).why.to_string();
+    let command = "`git switch main && git pull --ff-only origin main`";
+    for words in [ahead.as_str(), "this clone is behind", command] {
+        assert!(said.contains(words), "{said}");
     }
 }
 

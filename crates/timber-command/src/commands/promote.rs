@@ -21,18 +21,20 @@
 //! recorded that waits is recorded, and exits 0
 //! (a-release-moves-only-on-a-yes-that-counts-for-good). It reads the asker's
 //! time from the clock and hands it to the core, which reads none.
+//!
+//! The policy is the branch's newest landing's, as `timber follow` reads it.
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, Args};
 use timber_core::{
-    promote, record_signed, Asked, Followed, HeldBack, Mirrored, PromoteAsk, Promoted, RecordAsk,
-    Stands, To, Waits,
+    promote_at, record_signed_at, takes_a_bolts_version, Asked, Followed, HeldBack, Mirrored,
+    PromoteAsk, Promoted, RecordAsk, Stands, To, Waits,
 };
 use timber_seams::{
-    Branch, ChannelName, Claim, ComponentName, Envelope, Moved, Promotion, SeamError, SeamResult,
-    Version,
+    Branch, ChannelId, ChannelName, Claim, ComponentName, Envelope, Moved, Promotion, SeamError,
+    SeamResult, Version, REPOSITORY_COMPONENT,
 };
 
 use crate::commands::asked::{self, Moves};
@@ -63,7 +65,8 @@ pub struct PromoteArgs {
     /// move the ask answered and the signature of the member's key.
     #[arg(long, conflicts_with_all = ["version", "to", "back", "from", "component"])]
     pub signed: Option<PathBuf>,
-    /// The branch whose landed head holds the policy.
+    /// The branch whose newest landing holds the policy; another than the
+    /// default one moves its own channel alone.
     #[arg(long, default_value = "main")]
     pub branch: String,
     /// The drive whose store this command reads and records in; by
@@ -83,10 +86,11 @@ pub fn run(
     out: &mut dyn Write,
 ) -> i32 {
     let drive = binding.as_ref().ok().map(|b| &b.drive);
+    let mut said = Vec::new();
     if let Some(path) = &args.signed {
-        let answer =
-            signed_file::read(path).and_then(|envelope| record(args, binding, at, envelope));
-        let warnings = render::warnings_of(binding);
+        let answer = signed_file::read(path)
+            .and_then(|envelope| record(args, binding, at, envelope, &mut said));
+        let warnings = [said, render::warnings_of(binding)].concat();
         let _ = if args.json {
             render::json_warned(out, &answer, drive, &warnings)
         } else {
@@ -96,8 +100,8 @@ pub fn run(
         };
         return render::exit(&answer);
     }
-    let answer = ask(args, binding, at);
-    let warnings = render::warnings_of(binding);
+    let answer = ask(args, binding, at, &mut said);
+    let warnings = [said, render::warnings_of(binding)].concat();
     let _ = if args.json {
         render::json_warned(out, &answer, drive, &warnings)
     } else {
@@ -109,27 +113,31 @@ pub fn run(
 }
 
 /// The move a member signed, `envelope`, recorded on the branch `args`
-/// names.
+/// names, and to `said` as of when its policy is known, where the landing's
+/// remote does not answer.
 fn record(
     args: &PromoteArgs,
     binding: &SeamResult<Binding>,
     at: &Path,
     envelope: Envelope,
+    said: &mut Vec<String>,
 ) -> SeamResult<Promoted> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let branch = Branch::new(&args.branch);
+    let newest = asked::newest(binding, &history, &branch, said);
     // One that holds no move is the core's to refuse.
-    if let Some(signed) = Claim::from_envelope(&envelope).and_then(|c| Promotion::of(&c)) {
+    let signed = Claim::from_envelope(&envelope).and_then(|c| Promotion::of(&c));
+    if let (Some(signed), Ok(landed)) = (signed, &newest) {
         let moves = Moves {
             component: Some(&signed.component),
             channel: Some(&signed.channel),
             version: Some(&signed.to.version),
-            policy_at: None,
+            policy_at: Some(landed.revision()),
         };
         asked::moves(binding, &history, &branch, moves)?;
     }
-    record_signed(
+    record_signed_at(
         &binding.seams,
         &history,
         &RecordAsk {
@@ -137,10 +145,19 @@ fn record(
             envelope,
             at: now(),
         },
+        newest,
     )
 }
 
-fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResult<Asked> {
+/// The move that `args` ask, `said` as [`record`] fills it, and with one line
+/// where the move takes a bolt's version to a channel of the default branch's
+/// ([`takes_a_bolts_version`]), before a person signs it.
+fn ask(
+    args: &PromoteArgs,
+    binding: &SeamResult<Binding>,
+    at: &Path,
+    said: &mut Vec<String>,
+) -> SeamResult<Asked> {
     let binding = binding.as_ref().map_err(SeamError::clone)?;
     let history = binding.history(at)?;
     let ask = PromoteAsk {
@@ -154,17 +171,37 @@ fn ask(args: &PromoteArgs, binding: &SeamResult<Binding>, at: &Path) -> SeamResu
         from: args.from.as_ref().map(Version::new),
         at: now(),
     };
-    let moves = Moves {
-        component: ask.component.as_ref(),
-        channel: Some(&ask.channel),
-        version: match &ask.to {
-            To::Version(version) => Some(version),
-            To::Back => None,
+    let newest = asked::newest(binding, &history, &ask.branch, said);
+    if let Ok(landed) = &newest {
+        let moves = Moves {
+            component: ask.component.as_ref(),
+            channel: Some(&ask.channel),
+            version: match &ask.to {
+                To::Version(version) => Some(version),
+                To::Back => None,
+            },
+            policy_at: Some(landed.revision()),
+        };
+        asked::moves(binding, &history, &ask.branch, moves)?;
+    }
+    let at_head = newest.clone();
+    let asked = promote_at(&binding.seams, &history, &ask, newest)?;
+    if let (
+        Ok(at_head),
+        Asked::Move {
+            channel,
+            component,
+            to,
+            ..
         },
-        policy_at: None,
-    };
-    asked::moves(binding, &history, &ask.branch, moves)?;
-    promote(&binding.seams, &history, &ask)
+    ) = (&at_head, &asked)
+    {
+        let component = (component.as_str() != REPOSITORY_COMPONENT).then(|| component.clone());
+        let channel = ChannelId::new(component, channel.clone());
+        let of_a_bolt = takes_a_bolts_version(&binding.seams, at_head, &channel, &to.version);
+        said.extend(of_a_bolt);
+    }
+    Ok(asked)
 }
 
 /// A person's move asked, as a person reads it: the move a member signs,
@@ -244,9 +281,10 @@ fn moved(moved: &Moved) -> String {
 }
 
 /// How the store followed the promotion chain, or its own answer where it
-/// did not; then how the person's move at the chain's head stands, and each
+/// did not; then how the person's move at the chain's head stands, each
 /// other move the store holds back, with why
-/// (a-release-moves-only-on-a-yes-that-counts-for-good).
+/// (a-release-moves-only-on-a-yes-that-counts-for-good), and the refusal of an
+/// earlier version's own store, where that took no claim.
 fn store(
     out: &mut dyn Write,
     store: &SeamResult<Mirrored>,
@@ -292,6 +330,13 @@ fn store(
     for HeldBack { claim, why } in held_back.filter(|held| !said(held, stands)) {
         writeln!(out, "  the store holds back the move {claim}:")?;
         render::not(out, "    ", why)?;
+    }
+    if let Some(not) = store.iter().find_map(|mirrored| mirrored.refused.as_ref()) {
+        writeln!(
+            out,
+            "  the store of an earlier version took no copy of its move:"
+        )?;
+        render::not(out, "    ", not)?;
     }
     Ok(())
 }
@@ -368,7 +413,7 @@ mod tests {
     use base64::Engine;
     use clap::Parser;
     use serde_json::{json, Value};
-    use timber_core::answer_json;
+    use timber_core::{answer_json, promote};
     use timber_fakes::{Fault, StoreOp, Times};
     use timber_seams::keys::Standing;
     use timber_seams::Store;
@@ -376,8 +421,9 @@ mod tests {
 
     use super::*;
     use crate::commands::command_line::{
-        acme, chuck_moves, fakes_at, grown, kept_in, promotable, promotable_while_alice_waits,
-        signed_file, stable, stable_to, Host, MEMBER,
+        acme, as_last_read, built, chuck_moves, fakes_at, grown, kept_in, promotable,
+        promotable_while_alice_waits, published_on, signed_file, stable, stable_to, Host, MEMBER,
+        UNREACHABLE,
     };
     use crate::Cli;
 
@@ -416,6 +462,88 @@ mod tests {
             chain,
             "the ask appended to stable's chain"
         );
+    }
+
+    // Requirement: A move of a channel to a bolt's version says so before it is
+    // signed
+
+    #[test]
+    fn promote_of_a_bolts_version_to_mains_channel_says_so_in_one_line() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let ask = ["promote", "0.2.0", "--to", "stable"];
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        assert!(!printed.contains("warning:"), "{printed}");
+
+        fs::write(host.repo.join("site/index.html"), "<p>of the bolt</p>").unwrap();
+        let bolts = host.commit_all("feat: the bolt's page");
+        let bolt = Branch::new("bolt/x");
+        for landed in [&host.head, &second, &bolts] {
+            host.fakes.landing.land(&bolt, landed);
+        }
+        built(&host.fakes, &bolts);
+        published_on(&host, &host.fakes, &bolt, &bolts);
+        host.fakes.landing.land(&Branch::new("main"), &bolts);
+
+        let ask = ["promote", "0.3.0-bolt.x.1", "--to", "stable"];
+        let says = "0.3.0-bolt.x.1 is a version of the bolt x, and stable is main's channel: this \
+                    move gives each installation that follows stable what that bolt built";
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        let line = format!("warning: {says}\n");
+        assert_eq!(printed.matches(&line).count(), 1, "{printed}");
+        let (code, printed) = host.run(&[&ask[..], &["--json"]].concat());
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], json!([says]), "{printed}");
+    }
+
+    // Requirement: A move is judged by the newest landing that is known
+
+    /// The merge that this checkout's `main` lacks holds the policy that the
+    /// ask and the record are judged by, with the remote's answer and, as of
+    /// when, without it.
+    #[test]
+    fn promote_behind_another_clones_merge_reads_the_policy_there() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        host.falls_behind();
+        let under = format!("under the policy at {second}");
+        let ask = ["promote", "0.2.0", "--to", "stable"];
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        assert!(printed.contains(&under), "{printed}");
+        assert!(!printed.contains("warning:"), "{printed}");
+
+        host.fakes.landing.unreachable(UNREACHABLE);
+        let lines = as_last_read(&second);
+        let said = |printed: &str| {
+            for line in &lines {
+                let line = format!("warning: {line}\n");
+                assert_eq!(printed.matches(&line).count(), 1, "{printed}");
+            }
+        };
+        let (code, printed) = host.run(&ask);
+        assert_eq!(code, 0, "{printed}");
+        assert!(printed.contains(&under), "{printed}");
+        said(&printed);
+        let (code, printed) = host.run(&[&ask[..], &["--json"]].concat());
+        assert_eq!(code, 0, "{printed}");
+        let printed: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(printed["warnings"], json!(lines), "{printed}");
+
+        let asked = promote(
+            &host.fakes.seams(),
+            &host.history(),
+            &stable_to("0.2.0", 1_793_000_000),
+        );
+        let signed = chucks(&host, &asked.unwrap());
+        let (code, printed) = host.run(&["promote", "--signed", signed.to_str().unwrap()]);
+        assert_eq!(code, 0, "{printed}");
+        said(&printed);
     }
 
     #[test]

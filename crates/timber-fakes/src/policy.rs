@@ -54,8 +54,8 @@ use std::collections::BTreeMap;
 use serde::Serialize;
 use serde_json::{json, Value};
 use timber_seams::{
-    given_upstream, ActionCommit, AskedOf, Audience, ChannelId, ChannelPattern, ClaimKind,
-    ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
+    given_upstream, ActionCommit, Approvers, AskedOf, Audience, ChannelId, ChannelPattern,
+    ClaimKind, ComponentName, Declarations, DeclaredChannel, DeclaredInstallation, HeldChannel,
     InstallationName, Keeping, NamedSigner, PinnedDomain, Policy, PolicyChannels, PromotionPolicy,
     ReleaseBinding, Required, RequiredClaim, Revision, Seam, SeamError, SeamResult, Secrets,
     SignedOver, SoakTime, Source, ToolTold, UnknownKey, WorkflowPolicy,
@@ -121,6 +121,7 @@ pub struct PolicyState {
     followers_see: BTreeMap<(Revision, ChannelId), Vec<InstallationName>>,
     holds: BTreeMap<ChannelId, (DeclaredChannel, String)>,
     patterns: BTreeMap<(String, Option<ComponentName>), ChannelPattern>,
+    lacks_patterns: Vec<Revision>,
     installations: BTreeMap<Revision, Declared>,
     keeps: Option<u64>,
     keeps_at: BTreeMap<Revision, u64>,
@@ -135,6 +136,8 @@ pub struct PolicyState {
     /// Whoever signs the results of the tasks that make outputs, listed beside
     /// every signer of another result.
     makers: Vec<NamedSigner>,
+    /// Whether they are listed beside no other signer of a result too.
+    lists_makers: bool,
     signers_at: BTreeMap<Revision, Vec<NamedSigner>>,
     action: Option<ActionCommit>,
     secrets: Option<Secrets>,
@@ -207,6 +210,12 @@ impl FakePolicy {
     /// alone.
     pub fn makers(&self, makers: &[NamedSigner]) {
         self.state().makers = makers.to_vec();
+    }
+
+    /// The policy lists each of [`FakePolicy::makers`] at every revision,
+    /// whether or not it lists another signer of results.
+    pub fn lists_makers(&self) {
+        self.state().lists_makers = true;
     }
 
     /// The policy names `signers` at `revision`, over those it names at
@@ -368,6 +377,12 @@ impl FakePolicy {
         self.state()
             .patterns
             .insert((pattern.name.clone(), pattern.component.clone()), pattern);
+    }
+
+    /// The policy at `revision` declares no pattern, as a branch's that was cut
+    /// before the pattern landed.
+    pub fn lacks_patterns_at(&self, revision: &Revision) {
+        self.state().lacks_patterns.push(revision.clone());
     }
 
     /// The policy at `revision` declares `installation`, in the
@@ -597,6 +612,45 @@ struct Asked<'a> {
     older: bool,
 }
 
+/// The patterns that the policy at `revision` declares.
+fn patterns_at<'s>(
+    s: &'s PolicyState,
+    revision: &Revision,
+) -> impl Iterator<Item = &'s ChannelPattern> {
+    let has = !s.lacks_patterns.contains(revision);
+    s.patterns.values().filter(move |_| has)
+}
+
+/// What `audience` requires where it is a channel that a scripted pattern makes
+/// and nothing scripts: no claim of its own, promoted by each signer at
+/// `revision` but a member that may claim a promotion, and by a member's yes, as
+/// the policy file answers it (each-bolt-moves-an-alpha-channel-of-its-own).
+fn made_by_a_pattern(
+    s: &PolicyState,
+    revision: &Revision,
+    audience: &Audience,
+) -> Option<Required> {
+    let Audience::Channel(channel) = audience else {
+        return None;
+    };
+    patterns_at(s, revision).find(|pattern| pattern.makes(channel))?;
+    let signers = match s.signers_at.get(revision) {
+        Some(signers) => signers.clone(),
+        None if !s.signers.is_empty() => s.signers.clone(),
+        None => named_at(s, revision),
+    };
+    let (members, promoted_by) = signers
+        .into_iter()
+        .filter(|signer| signer.kinds.contains(&ClaimKind::Promotion))
+        .partition(|signer| signer.root.is_some());
+    Some(Required::Channel {
+        claims: vec![],
+        promotes_from: None,
+        promoted_by,
+        approvers: Approvers::NoneNamed(members),
+    })
+}
+
 impl Asked<'_> {
     fn given(&self, mut given: Value) -> Value {
         if self.older {
@@ -742,9 +796,9 @@ impl Policy for Asked<'_> {
                     (Audience::Upstream, None) => Ok(given_upstream(
                         s.signers_at.get(revision).unwrap_or(&s.signers),
                     )),
-                    (_, scripted) => {
-                        scripted.ok_or_else(|| SeamError::absent(source, of(audience)))
-                    }
+                    (_, scripted) => scripted
+                        .or_else(|| made_by_a_pattern(s, revision, audience))
+                        .ok_or_else(|| SeamError::absent(source, of(audience))),
                 }
             },
         )
@@ -825,7 +879,7 @@ impl Policy for Asked<'_> {
                 Ok(PolicyChannels {
                     in_force,
                     held,
-                    patterns: s.patterns.values().cloned().collect(),
+                    patterns: patterns_at(s, revision).cloned().collect(),
                 })
             },
         )
@@ -907,7 +961,7 @@ impl Policy for Asked<'_> {
                     None => named_at(s, revision),
                 };
                 let results = |entry: &NamedSigner| entry.kinds.contains(&ClaimKind::Verdict);
-                if signers.iter().any(results) {
+                if s.lists_makers || signers.iter().any(results) {
                     for maker in &s.makers {
                         match signers.iter_mut().find(|entry| entry.id == maker.id) {
                             None => signers.push(maker.clone()),
@@ -1122,6 +1176,7 @@ mod tests {
             credential: Some(CredentialName::of("TRACKER").unwrap()),
             definition: Some(json!({ "program": ["tracker"] })),
             settings: Default::default(),
+            pass_env: Vec::new(),
             installations: vec![InstallationId {
                 component: None,
                 name: InstallationName::new("live"),

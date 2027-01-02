@@ -628,7 +628,8 @@ impl DeclaredPolicy {
     }
 
     /// Whether the policy declares no installation and no channel, names
-    /// nothing that starts a publish, and no change waits, which a drive store holding no policy takes as the one it holds.
+    /// nothing that starts a publish, and no change waits, which a drive store
+    /// takes as the one it holds of a branch that has none.
     pub fn declares_nothing(&self) -> bool {
         self.installations.is_empty()
             && self.channels.is_empty()
@@ -748,6 +749,15 @@ pub enum Placed {
     NoneYet { store: String, drive: String },
 }
 
+/// What a drive store that is not taught to answer `what` answers.
+fn untaught(what: String) -> crate::SeamError {
+    crate::SeamError::unreadable(
+        &Source::new(crate::Seam::DriveStore, "untaught"),
+        what,
+        Some("this drive store does not answer it".into()),
+    )
+}
+
 /// The drive store: it never removes or reorders a claim, and answers
 /// the same chain to every reader for as long as it holds it. A chain is
 /// a channel's with its component, so two components' channels of one
@@ -787,15 +797,43 @@ pub trait DriveStore {
     /// kept once: a publish by its component and version, whatever link a
     /// later record of it carries, a report and a signed policy by its
     /// envelope's digest. A publish is held
-    /// with its link whole. A policy is written only where the repository's newest
-    /// policy, read from the source, declares other installations or
-    /// channels, holding none counting as a policy that declares neither;
+    /// with its link whole. A policy is written only where the newest policy of
+    /// its own branch, read from the source, declares otherwise
+    /// ([`DeclaredPolicy::declares_the_same`]), a branch holding none counting
+    /// as one whose policy declares nothing, whatever another branch holds;
     /// where the drive store does not read its store from the source, it writes
     /// the policy whatever it holds. A record is held whatever the store's
     /// sync, waiting on the host's copy until it goes
     /// (a-refused-push-waits-on-its-copy-and-is-shown); where the store
     /// cannot take it, unreadable with the store's words.
     fn record(&self, record: &Record) -> SeamResult<()>;
+
+    /// `record` of an apply held as [`DriveStore::record`] holds one, and
+    /// where it stands then: in the store's one order, or waiting for the
+    /// cloud. An end is held with the report or the refusal of its run, that
+    /// one first, both or neither. One recorded again is another event: the
+    /// rule of when alone says which counts
+    /// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    /// A drive store that is not taught it is unreadable, so no apply runs by
+    /// it.
+    fn record_apply(&self, record: &crate::ApplyRecord) -> SeamResult<crate::Stood> {
+        Err(untaught(record.what()))
+    }
+
+    /// Each event that timber's rule of when reads of the repository, under
+    /// each root that it was handed ([`DriveStore::across`]), in the store's one order: of
+    /// the installation `of` alone, or of each where none is given, and how
+    /// they were read, as [`DriveStore::chain`] says it. An event whose name
+    /// the drive store does not know is among them, wherever it is of, since
+    /// a reader stops at it
+    /// (each-event-is-critical-unless-its-schema-marks-it-skippable). None is
+    /// answered as no events.
+    fn apply_events(&self, of: Option<&crate::AppliedTo>) -> SeamResult<crate::ApplyEvents> {
+        Err(untaught(match of {
+            Some(of) => format!("the events of {of}"),
+            None => "the events of each installation".into(),
+        }))
+    }
 
     /// The publishes the drive store holds of `component`, or of every
     /// component where none is given, in the order they were recorded,
@@ -828,11 +866,9 @@ pub trait DriveStore {
     /// repository of its drive, from that one's records alone. A drive store
     /// that is not taught it is unreadable, so nothing counts by it.
     fn taken(&self, repository: &RepositoryName) -> SeamResult<crate::Taken> {
-        Err(crate::SeamError::unreadable(
-            &Source::new(crate::Seam::DriveStore, "untaught"),
-            format!("the addresses that its claims of {repository} name"),
-            Some("this drive store does not answer it".into()),
-        ))
+        Err(untaught(format!(
+            "the addresses that its claims of {repository} name"
+        )))
     }
 
     /// Every policy the drive store holds of the repository, under the root it

@@ -12,11 +12,11 @@ use timber_core::{promote, Asked, Landed, PromoteAsk, Promoted, Promotion, To};
 use timber_fakes::FakeSigner;
 use timber_seams::keys::Standing;
 use timber_seams::{
-    Act, AgentRules, Approvers, AskedOf, Asker, Audience, ChannelId, ChannelName, ClaimKind,
-    ComponentName, DeclaredChannel, DeclaredInstallation, Digest, Envelope, InstallationId,
-    InstallationName, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record, Required,
-    RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams, SignedOver,
-    SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
+    Act, AgentRules, Approvers, AskedOf, Asker, Audience, Branch, ChannelId, ChannelName,
+    ClaimKind, ComponentName, DeclaredChannel, DeclaredInstallation, Digest, Envelope,
+    InstallationId, InstallationName, Moved, NamedSigner, PolicyChange, PromotionPolicy, Record,
+    Required, RequiredClaim, Revision, Root, RootFile, Satisfied, SeamError, SeamResult, Seams,
+    SignedOver, SignedPolicy, Signer, SignerId, Team, Version, Waiting, Why,
 };
 
 const ALICE: &str = "alice";
@@ -110,15 +110,21 @@ impl Line {
     /// signature over it is about its own digest and `authority`'s file.
     fn landing(&self, channels: &[(ChannelId, Required)], members: &[NamedSigner]) -> Revision {
         let at = self.world.next("chore: the policy");
+        self.says(&at, channels, members);
+        at
+    }
+
+    /// The policy at `at`, as [`Line::landing`] has it.
+    fn says(&self, at: &Revision, channels: &[(ChannelId, Required)], members: &[NamedSigner]) {
         for (channel, required) in channels {
             self.world.fakes.policy.require_at(
-                &at,
+                at,
                 Audience::Channel(channel.clone()),
                 required.clone(),
             );
         }
         self.world.fakes.policy.signs_over(
-            &at,
+            at,
             SignedOver {
                 policy: Digest::of(format!("the policy at {at}").as_bytes()),
                 roots: vec![RootFile {
@@ -129,7 +135,6 @@ impl Line {
                 members: members.to_vec(),
             },
         );
-        at
     }
 
     /// A revision landed naming `approvers` of `stable`, each a member.
@@ -946,6 +951,44 @@ fn a_signed_policy_by_a_signer_who_is_no_counted_approver_is_refused_and_recorde
     assert_eq!(refusal.branch, Some(line.world.main.clone()));
     assert_eq!(refusal.revision, Some(head));
     assert!(refusal.words.contains(ALICE), "{}", refusal.words);
+}
+
+/// A bolt's policy names `alice` alone as `stable`'s approver, and `alice`, and
+/// then `chuck`, `main`'s own approver, signs it for the bolt: it counts for no
+/// channel, nothing is held, and `main`'s approver stays `chuck`
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn a_bolts_signed_policy_changes_no_approver_of_mains_channel() {
+    let line = Line::new();
+    let mains = line.first(&[chuck()]);
+    let (world, bolt) = (&line.world, Branch::new("bolt/x"));
+    world.repo.branch(bolt.as_str(), None);
+    let on_the_bolt = world
+        .repo
+        .touch("chore: the bolt's policy", &["crates/lib"]);
+    for landed in [&mains, &on_the_bolt] {
+        world.fakes.landing.land(&bolt, landed);
+    }
+    let named = [(stable(), naming(&[alice()], vec![]))];
+    line.says(&on_the_bolt, &named, &[alice()]);
+
+    for signer in [ALICE, CHUCK] {
+        let ask = SignedPolicyAsk {
+            branch: bolt.clone(),
+            envelope: line.signed(&on_the_bolt, signer),
+            at: 1_793_000_000,
+        };
+        match counted::record(&line.seams, &world.history(), &ask) {
+            Err(SeamError::Refused(r)) => {
+                assert!(matches!(r.why, Why::CountsForNoChannel { .. }), "{r:?}");
+            }
+            other => panic!("{signer}'s signed policy answered {other:?}"),
+        }
+    }
+    assert_eq!(line.held(), vec![]);
+    let counted = line.counted(&mains);
+    assert_eq!(ids(counted.approvers.signers()), [CHUCK]);
+    assert_eq!(counted.waits, None);
 }
 
 /// A signed policy naming the head and a digest that is not its policy

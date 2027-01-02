@@ -252,6 +252,15 @@ impl Repo {
         self.head()
     }
 
+    /// git's own copy of the remote's branches taken away, which each push from
+    /// here moved: what stands on the remote is then as another clone put it.
+    pub fn forget_gits_copy(&self) {
+        let held = self.git(&["for-each-ref", "--format=%(refname)", "refs/remotes/"]);
+        for name in held.lines() {
+            self.git(&["update-ref", "--no-deref", "-d", name]);
+        }
+    }
+
     pub fn head(&self) -> String {
         self.git(&["rev-parse", "HEAD"])
     }

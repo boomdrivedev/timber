@@ -295,9 +295,9 @@ core.19).
 
 The registry profile SHALL reach a registry's credential at the moment of
 use through the Docker configuration and the credential helper it names,
-but for the registry that a sign-in marks hosted, whose credential is the
-job's identity token or the host's statement, and for a run's push, whose
-credential is the run's own login. It SHALL keep no credential,
+but for the cloud's own registry where a sign-in names it, whose
+credential is the job's identity token or the host's statement, and for a
+run's push, whose credential is the run's own login. It SHALL keep no credential,
 write none into any file, and name none in the bindings file (64, core.21).
 
 #### Scenario: A registry behind a credential helper
@@ -309,6 +309,25 @@ write none into any file, and name none in the bindings file (64, core.21).
 
 - **WHEN** the registry answers that a credential is required and the host has none for it
 - **THEN** the operation is refused carrying the registry's words, and names the registry
+
+### Requirement: A sign-in that is missing is said
+
+Where a registry asks for a sign-in, none is held for it, and it or its realm
+refuses, the refusal SHALL say that the registry asks for a sign-in and that
+none was given, before the registry's words. It SHALL name the login that
+would be used, `docker login <host>`, or, where the realm is the token
+service of one of timber's clouds, whose sign-in it takes: that of a computer
+attached to the drive's account, or of a job of the drive.
+
+#### Scenario: A realm that answers 404 to no login
+
+- **WHEN** a registry answers a read with a `Bearer` challenge, no login is held for its host, and the realm answers `404 Not Found`
+- **THEN** the refusal says that the registry asks for a sign-in and none was given, names `docker login` with the registry's host, and carries `404 Not Found`
+
+#### Scenario: A registry that needs no login
+
+- **WHEN** no login is held for the registry's host, and its realm gives a token to an ask with none
+- **THEN** the read is made with that token, and nothing is said of a sign-in
 
 ### Requirement: A login goes to the registry's own host alone
 
@@ -1025,8 +1044,9 @@ and against the reference distribution in the tools layer, run by hand.
 
 ### Requirement: A job signs in to the hosted registry with its identity token
 
-For the host of the registry that a job's sign-in marks hosted, the
-registry profile SHALL answer each `Bearer` challenge by posting
+For the host of the registry that a job's sign-in marks hosted, or of the
+cloud's own where it marks none, the registry profile SHALL answer each
+`Bearer` challenge by posting
 `grant_type=refresh_token` to its realm, with the job's identity token
 for the cloud's origin, asked at that moment, as the refresh token. It
 SHALL read no Docker configuration for that host. Every other host's
@@ -1254,8 +1274,9 @@ answered byte for byte. A layout on disk SHALL hold to the same.
 
 ### Requirement: A host signs in to the hosted registry with its statement
 
-For the registry that an attached host's sign-in marks hosted, the registry
-profile SHALL answer each `Bearer` challenge as a job's, with the host's
+For the registry that an attached host's sign-in marks hosted, or the
+cloud's own where it marks none, the registry profile SHALL answer each
+`Bearer` challenge as a job's, with the host's
 registry statement as the refresh token
 (`a-host-signs-in-to-the-registry-with-its-key-and-a-job-with-githubs-token`).
 It SHALL ask the serving process for a new statement at each challenge, and

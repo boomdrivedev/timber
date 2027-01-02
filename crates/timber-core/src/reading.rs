@@ -18,13 +18,15 @@
 use std::collections::BTreeMap;
 
 use timber_seams::{
-    ActionCommit, Adapters, Audience, ChannelId, CiWords, ComponentName, Declarations,
-    DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision, Seam,
-    SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable, ToolTold,
+    ActionCommit, Adapters, Audience, ChannelId, ChannelPattern, CiWords, ComponentName,
+    Declarations, DeclaredInstallation, Installation, InstallationName, Policy, Required, Revision,
+    Seam, SeamError, SeamResult, Seams, Secrets, Source, Target, TargetProfile, TargetTable,
+    ToolTold,
 };
 
 use crate::actions::given_by_its_run;
-use crate::{place, BOUND};
+use crate::place::{self, Placed};
+use crate::BOUND;
 
 /// What a policy states of each part an apply reads, each the policy
 /// seam's answer or why it gave none. No part is optional, so whoever
@@ -94,6 +96,16 @@ impl AskedFor<'_> {
                 .component
                 .is_none_or(|component| declared.channel.component_name() == *component)
     }
+}
+
+/// Whom a policy is read for.
+#[derive(Clone, Copy, Debug)]
+pub enum ReadFor<'a> {
+    /// An apply, of the one installation that it asks for.
+    Apply(AskedFor<'a>),
+    /// A check of the whole policy before a merge, with the channel patterns
+    /// that the policy declares.
+    Check(&'a [ChannelPattern]),
 }
 
 /// An installation's target as the reading finds it: made by the
@@ -184,6 +196,17 @@ pub struct ReadInstallation<'a> {
     pub handed: Option<Installation>,
 }
 
+impl<'a> ReadInstallation<'a> {
+    fn found(declared: DeclaredInstallation, found: Option<Found<'a>>) -> ReadInstallation<'a> {
+        let (target, handed) = found.map(|f| (f.target, f.installation)).unzip();
+        ReadInstallation {
+            declared,
+            target,
+            handed,
+        }
+    }
+}
+
 /// What `stated` declares, or each part of it that is refused, once each,
 /// in this order: the declarations; the channels and installations; the
 /// claims of acceptance, and then of each channel followed, one the policy
@@ -196,25 +219,33 @@ pub struct ReadInstallation<'a> {
 /// An installation that names no target is absent naming its target where
 /// it names what runs its apply, or is the one asked for, and otherwise
 /// passes, since nothing applies it. A target's settings are read by
-/// asking it the credentials they name. With `asked`, an apply's, another
+/// asking it the credentials they name. For an apply, another
 /// installation whose adapter neither the repository nor the binding gives
 /// is passed over, since the host that applies it may define the adapter;
-/// with none, it is absent naming the adapter, since what cannot be judged
+/// for a check, it is absent naming the adapter, since what cannot be judged
 /// does not pass (a-gate-check-fails-what-it-cannot-read).
 ///
 /// An installation whose target names a key, a credential that is not its
 /// job's own token, is refused where the policy holds no `[secrets]`
-/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42): with
-/// `asked`, the one asked for alone, since another's keys are none of that
-/// apply's, and with none, each, whatever runs it. It is read of the
+/// (a-repository-names-once-where-its-deploys-keys-are@3e29bffd8c42): for an
+/// apply, the one asked for alone, since another's keys are none of that
+/// apply's, and for a check, each, whatever runs it. It is read of the
 /// policy alone: the address kept where an apply runs is that apply's to
-/// ask. `ci` is what the refusal says of the CI service it is of.
+/// ask.
+///
+/// A check refuses each preview that would go out over another channel's, or over
+/// another installation ([`place::apart`]). An apply asks that of its own
+/// installation alone, so one bad preview stops no other installation. `ci` is what the refusal says of the CI service it is of.
 pub fn reading<'a>(
     stated: Stated,
     targets: Targets<'a>,
-    asked: Option<AskedFor<'_>>,
+    of: ReadFor<'_>,
     ci: &CiWords,
 ) -> Result<Reading<'a>, Vec<SeamError>> {
+    let asked = match of {
+        ReadFor::Apply(asked) => Some(asked),
+        ReadFor::Check(_) => None,
+    };
     let mut refused = Refused::default();
     let declarations = refused.or(stated.declarations);
     let installations = refused.or(stated.installations);
@@ -227,7 +258,7 @@ pub fn reading<'a>(
     let secrets = refused.or(stated.secrets);
     let tools = refused.or(stated.tools);
     let names_no_store = matches!(secrets, Some(None));
-    let installations = installations
+    let installations: Vec<ReadInstallation<'a>> = installations
         .into_iter()
         .flatten()
         .map(|declared| {
@@ -244,14 +275,15 @@ pub fn reading<'a>(
                     ci,
                 )));
             }
-            let (target, handed) = found.map(|f| (f.target, f.installation)).unzip();
-            ReadInstallation {
-                declared,
-                target,
-                handed,
-            }
+            ReadInstallation::found(declared, found)
         })
         .collect();
+    if let ReadFor::Check(patterns) = of {
+        let placed: Vec<Placed<'_>> = installations.iter().filter_map(Placed::of).collect();
+        for preview in &placed {
+            refused.or(place::apart(preview, None, &placed, patterns));
+        }
+    }
     match declarations {
         Some(declarations) if refused.0.is_empty() => Ok(Reading {
             declarations,
@@ -261,6 +293,21 @@ pub fn reading<'a>(
         }),
         _ => Err(refused.0),
     }
+}
+
+/// Each of `declared` whose adapter this host has, with its target, for an apply
+/// of another installation.
+pub(crate) fn others<'a, 'd>(
+    declared: impl Iterator<Item = &'d DeclaredInstallation>,
+    targets: Targets<'a>,
+) -> SeamResult<Vec<ReadInstallation<'a>>> {
+    declared
+        .filter(|declared| declared.target.is_some())
+        .map(|declared| {
+            let found = target(declared, targets, false, true)?;
+            Ok(ReadInstallation::found(declared.clone(), found))
+        })
+        .collect()
 }
 
 /// The answers refused, in order, each once.

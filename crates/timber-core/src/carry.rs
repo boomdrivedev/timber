@@ -15,8 +15,8 @@
 use serde::Serialize;
 use timber_seams::{
     channel_name, moved_name, version_name, ChannelId, Declarations, Digest, DriveStore, Envelope,
-    Held, MovedTo, Name, Policy, RepositoryName, Seam, SeamError, SeamResult, Seams, Source, Store,
-    Why,
+    Held, MovedTo, Name, Policy, Read, RepositoryName, Seam, SeamError, SeamResult, Seams, Source,
+    Store, Why,
 };
 
 use crate::repair::{from_source, head_of};
@@ -137,6 +137,25 @@ pub fn root(
 /// predecessor.
 pub fn hand_roots(seams: &Seams, history: &History, landed: &Landed) -> SeamResult<()> {
     let roots = history.roots(landed)?;
+    if !roots.is_empty() {
+        seams.drive_store.across(&roots);
+    }
+    Ok(())
+}
+
+/// [`hand_roots`] for an act that goes on where the landing's remote does not
+/// answer, as `landed` was then read: the roots are those that this repository
+/// last read. The record only grows, and one with no root that the repository
+/// went to since leaves the chain that the act reads short, never another's.
+pub(crate) fn hand_known_roots(
+    seams: &Seams,
+    history: &History,
+    landed: &Landed,
+) -> SeamResult<()> {
+    if *landed.read() == Read::Source {
+        return hand_roots(seams, history, landed);
+    }
+    let roots = history.roots_as_last_read()?;
     if !roots.is_empty() {
         seams.drive_store.across(&roots);
     }

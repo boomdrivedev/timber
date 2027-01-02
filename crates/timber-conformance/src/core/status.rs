@@ -1367,13 +1367,19 @@ fn an_installation_after_another(world: &FakeWorld) {
 fn an_installation_no_counted_report_names(world: &FakeWorld) {
     three_versions(world);
     declares(world, SRV, STABLE, false, &[]);
+
+    let what = absent_what(&of(&asked(world), SRV).runs);
+    assert!(
+        what.contains("nothing is live yet, its channel stable is empty"),
+        "srv's channel never held a version: {what}"
+    );
     world.promote_fake(STABLE, "0.1.0");
 
     let answer = asked(world);
     let srv = of(&answer, SRV);
     let what = absent_what(&srv.runs);
     assert!(
-        what.contains("a counted report of installation srv of repository"),
+        what.contains("report yet of what installation srv of repository runs"),
         "srv's absence names another thing: {what}"
     );
     assert_eq!(
@@ -1637,7 +1643,9 @@ fn s12_the_installations_answered_again_from_the_drive_stores_reports(world: &Fa
     for name in [SRV, EU] {
         match &of(&rebuilt, name).runs {
             Err(SeamError::Absent(a)) => {
-                assert!(a.what.contains("is empty"), "{name}: {}", a.what)
+                assert!(a.what.contains("is empty"), "{name}: {}", a.what);
+                // Its report says that a version of it runs.
+                assert!(!a.what.contains("live yet"), "{name}: {}", a.what);
             }
             other => panic!("{name} answered {other:?} while stable is empty"),
         }

@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use timber_core::{ApplyShown, PolicyShown, RunsBefore};
 use timber_seams::{printable, Version};
 
+use super::in_job;
 use crate::commands::now;
 use crate::profiles::run::in_terminal;
 use crate::render;
@@ -17,10 +18,10 @@ use crate::render;
 pub(super) type Typed<'t> = dyn FnMut() -> Option<String> + 't;
 
 /// Whether a person is there to be shown and asked: timber's stdin and its
-/// stdout are a terminal, and it runs in no job.
+/// stdout are a terminal, and it runs in no job. An apply asks this here alone,
+/// and hands on what it answers.
 pub(super) fn person_there() -> bool {
-    let job = std::env::var_os("GITHUB_ACTIONS").is_some_and(|set| set == "true");
-    in_terminal() && io::stdout().is_terminal() && !job
+    in_terminal() && io::stdout().is_terminal() && !in_job()
 }
 
 /// A line that the person types at timber's own terminal.
@@ -66,8 +67,9 @@ pub(super) fn name(version: &Version) -> String {
 }
 
 /// `shown` as it is printed at the moment `now`, its own times those of
-/// `zone`: what is put live over what, who built it, and what of the policy
-/// changed since.
+/// `zone`: what is put live over what, who built it, what of the policy
+/// changed since, and, where the landing's remote does not answer, its words
+/// and as of when the policy is known.
 pub(super) fn lines(shown: &ApplyShown, zone: &TimeZone, now: u64) -> String {
     let installation = printable(&format!("{}.{}", shown.component, shown.installation));
     let version = name(&shown.version);
@@ -131,6 +133,9 @@ pub(super) fn lines(shown: &ApplyShown, zone: &TimeZone, now: u64) -> String {
             lines.extend(why.lines().map(str::to_string));
         }
     }
+    if let Some(as_of) = &shown.as_of {
+        lines.extend(as_of.lines(|at| moment(at, zone, now)));
+    }
     lines.iter().map(|line| format!("{line}\n")).collect()
 }
 
@@ -159,8 +164,11 @@ fn moment(at: u64, zone: &TimeZone, now: u64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use timber_core::release::AsOf;
     use timber_core::{BuiltBy, ChangedLine};
-    use timber_seams::{ComponentName, InstallationName, Seam, SeamError, SignerId, Source};
+    use timber_seams::{
+        ComponentName, InstallationName, ProvenAt, Revision, Seam, SeamError, SignerId, Source,
+    };
 
     use super::*;
 
@@ -184,6 +192,7 @@ mod tests {
                 at: Some(BUILT),
             }],
             policy,
+            as_of: None,
         }
     }
 
@@ -216,6 +225,41 @@ mod tests {
           + [signers.studio]
           - policy = "manual"
         "#);
+    }
+
+    /// The remote's words are one line, whatever they hold.
+    #[test]
+    fn a_policy_as_last_read_is_said_so_beneath_the_remotes_words() {
+        let mut shown = shown(over("0.4.0"), PolicyShown::Changed(vec![]));
+        shown.as_of = Some(AsOf {
+            revision: Revision::new("4e1f0a2c"),
+            when: ProvenAt::Read(BUILT),
+            said: "ssh: no route to host\nfatal: \u{1b}[2Kno repository\n".into(),
+            newer: None,
+        });
+        insta::assert_snapshot!(seen(&shown), @r"
+        web.live   v0.4.0 -> v0.5.0
+        built by   studio, not sealed, 27 December 10:41 PM
+        timber.toml unchanged since v0.4.0
+        ssh: no route to host fatal: \u{1b}[2Kno repository
+        The policy and its roots are from 4e1f0a2c, read 27 December 10:41 PM. A newer one may have merged.
+        ");
+    }
+
+    /// git keeps no moment of its read, so the line says the commit's.
+    #[test]
+    fn a_policy_that_git_alone_read_is_said_with_the_time_it_merged() {
+        let mut shown = shown(over("0.4.0"), PolicyShown::Changed(vec![]));
+        shown.as_of = Some(AsOf {
+            revision: Revision::new("4e1f0a2c"),
+            when: ProvenAt::Merged(BUILT),
+            said: "no route to host".into(),
+            newer: None,
+        });
+        let seen = seen(&shown);
+        let line = "The policy and its roots are from 4e1f0a2c, merged 27 December 10:41 PM. A \
+                    newer one may have merged.\n";
+        assert!(seen.ends_with(line), "{seen}");
     }
 
     #[test]

@@ -34,9 +34,10 @@ writes it last, under the hash of its bytes, once the store has given
 back every other file, so a result in the store never stands without the
 files that it names. The push stops at the first file that is not held,
 and the command exits 0 only once the store gives every file back; a
-second push writes what is missing. A publish or a sync of a run that
-pushed its files this way takes only the bytes whose digest the run's
-signed pass names.
+second push writes what is missing. A publish or a sync takes only the
+bytes whose digest a signed pass names, by a signer that the policy lists
+for the check. Where no such pass names a file, the publish is refused and
+the sync builds again.
 
 Two other forms are run by hand, in the checkout that ran the checks.
 `timber push <revision>` writes the archive of each task that both the
@@ -61,6 +62,26 @@ place of what the landing checked, so the push comes first. A branch no
 landing gate runs carries no verdicts, and its publish builds on the
 host it runs on, where the policy lists no signer of results. Where it
 lists one, the publish builds nothing and refuses each such output.
+
+A publish makes the version of the newest merge that changed a component
+and has its files, at that merge's commit. A page of documents that merges
+after a feature so makes the feature's version, where the feature's own
+publish did not run. Where no such merge has its files, the publish makes no
+version and names the merges that wait, as `timber status` does until the
+next version:
+
+```text
+lib: no version from this merge, it changed nothing there. 3 earlier merges wait for the next version: d580a763ce, 88d9b82631, 3437a7d303.
+```
+
+It exits 0 there, since the fault is not of the merge that started it. The
+publish of a merge that changed the component and should have its files exits
+not 0.
+
+A component that has no version yet takes its first at the newest merge whose
+policy declares it and that has its files, whatever that merge changed. So a
+component that you declare after its files merged gets a version without a
+change to them.
 
 What takes a version is a component: the outputs the repository's
 authors declare to version together, the paths whose changes version
@@ -103,7 +124,7 @@ has landed, it first records in the drive's store the policy the landing
 declares, each installation with the channel it follows and what runs its
 apply, each channel's binding and `after`, and what starts a publish, where
 it differs from the
-repository's newest, before it publishes any component; a policy that
+newest of the same branch, before it publishes any component; a policy that
 cannot be read or recorded stops no version, and the publish's answer
 and its exit say so. It then puts each output's artifact in the store with one
 provenance signed in the publisher's own identity, carrying the landing's

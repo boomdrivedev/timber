@@ -63,21 +63,24 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use timber_seams::{
-    qualify_command, AppliedBy, Audience, Branch, ChannelId, ChannelName, CheckStanding, ClaimKind,
-    Component, ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore,
+    qualify_command, AppliedBy, AppliedTo, Audience, Branch, ChannelId, ChannelName, CheckStanding,
+    ClaimKind, Component, ComponentName, DeclaredChannel, DeclaredInstallation, Digest, DriveStore,
     InstallationName, NamedSigner, Publish, Read, RequiredClaim, Revision, Satisfied, Seam,
     SeamError, SeamResult, Seams, SetupName, SignerId, Source, Standing, StoreSync, Team,
     UnknownKey, Version,
 };
 
-use crate::check::{self, by_version, Chained, Found, Placing};
+use crate::check::{self, by_precedence, by_version, Chained, Found, Placing};
 use crate::checks::{self, Requiring};
 use crate::counted::move_counts;
 use crate::moves::Counting;
 use crate::promotion::{channel_and_head, HeadMove};
+use crate::runs::{StartShown, Starts};
+use crate::waiting::{self, Unversioned};
 use crate::{
     also, answer_json, channels_at, declared, kept_reports, names, newest_of, notes, policy_at,
-    reporters, Channel, History, Landed, Noted, RepositoryName, SignerEntries, Tag, BOUND, LOCAL,
+    reporters, Channel, Governed, History, Landed, Noted, RepositoryName, SignerEntries, Tag,
+    VersionsOf, BOUND, LOCAL,
 };
 
 /// What status is asked: every version this host published, or those of
@@ -266,6 +269,11 @@ pub struct Overview {
     pub installations: SeamResult<Installations>,
     #[serde(serialize_with = "one_answer")]
     pub published: SeamResult<Status>,
+    /// The merges that changed each component the policy at the head declares
+    /// since its newest version, each component with one or more; empty too
+    /// where the channels are not answered, whose answer says why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<Unversioned>,
     /// Each key that timber does not know and that an older policy was read
     /// without: at a version's own revision, for its notes, or at the one a
     /// channel's move names, for the check results that move counted
@@ -366,6 +374,8 @@ fn record_ask(ask: &OverviewAsk) -> StatusAsk {
 pub(crate) struct Heads {
     head: Revision,
     landed: Landed,
+    /// What the branch may reach.
+    governed: Governed,
     listed: Vec<Listed>,
 }
 
@@ -383,6 +393,15 @@ impl Heads {
     /// channel.
     pub(crate) fn of(&self, channel: &ChannelId) -> Option<&Listed> {
         self.listed.iter().find(|l| l.declared.channel == *channel)
+    }
+
+    /// Whose versions the channels read here take: the default branch's, or
+    /// the bolt's whose own they are.
+    fn versions(&self) -> VersionsOf {
+        match self.governed.is_the_default() {
+            true => VersionsOf::Default,
+            false => VersionsOf::bolt(self.landed.branch()),
+        }
     }
 }
 
@@ -404,7 +423,8 @@ fn heads(seams: &Seams, history: &History, ask: &OverviewAsk) -> SeamResult<Head
 }
 
 /// The channels that the policy at the branch's head, `landed`, declares,
-/// of `component` where it names one, each with its chain ([`heads`]).
+/// of `component` where it names one, each with its chain ([`heads`]); of
+/// another branch than the default one, its own channel alone ([`Governed`]).
 pub(crate) fn listing(
     seams: &Seams,
     history: &History,
@@ -415,8 +435,10 @@ pub(crate) fn listing(
     // versions names; a record that cannot be read leaves it reading the
     // bound root alone, and status answers what it reads.
     let _ = crate::carry::hand_roots(seams, history, &landed);
+    let governed = Governed::of(seams, landed.branch())?;
     let listed = channels_at(seams.policy.as_ref(), &landed)?
         .into_iter()
+        .filter(|c| governed.governs(&c.channel))
         .filter(|c| component.is_none_or(|named| c.channel.component_name() == *named))
         .map(|declared| {
             let read = channel_and_head(seams.drive_store.as_ref(), &declared.channel);
@@ -430,6 +452,7 @@ pub(crate) fn listing(
     Ok(Heads {
         head: landed.revision().clone(),
         landed,
+        governed,
         listed,
     })
 }
@@ -675,8 +698,10 @@ fn counted_at_head<'l>(
 
 /// The publish of the newest version, by semantic version, that `declared`
 /// can take: of those the chain of the channel it is bound to moved to, or
-/// for a channel bound to none, of those its component's record holds.
-/// Absent naming the channel followed where its chain is empty, the
+/// for a channel bound to none, of those its component's record holds. A
+/// channel of the default branch reads its versions alone, and a bolt's own
+/// that bolt's, so no version of a bolt stands for one of main's
+/// (a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count). Absent naming the channel followed where its chain is empty, the
 /// component where its record holds no version, and the version where the
 /// record holds no publish of it, which names its revision
 /// (absent-refused-and-unreadable-are-three-answers).
@@ -686,6 +711,7 @@ pub(crate) fn newest_for(
     declared: &DeclaredChannel,
 ) -> SeamResult<Publish> {
     let component = declared.channel.component_name();
+    let of = heads.versions();
     let absent = |what: String| SeamError::absent(&Source::new(Seam::DriveStore, BOUND), what);
     let newest = match declared.bound_channel() {
         None => None,
@@ -698,6 +724,7 @@ pub(crate) fn newest_for(
             let newest = chain
                 .iter()
                 .map(|(_, promotion)| &promotion.to)
+                .filter(|to| of.names(&to.version))
                 .max_by(|a, b| by_version(&a.version, &b.version))
                 .ok_or_else(|| absent(format!("version {} of {component} holds", bound.name)))?;
             Some(newest)
@@ -716,6 +743,7 @@ pub(crate) fn newest_for(
             }),
         None => published
             .into_iter()
+            .filter(|p| of.names(&p.version))
             .max_by(|a, b| by_version(&a.version, &b.version))
             .ok_or_else(|| absent(format!("version published of {component}"))),
     }
@@ -897,13 +925,14 @@ pub(crate) fn never_absent(what: &str, not: SeamError) -> SeamError {
 /// landed head or the policy's channels cannot be read, both parts are that
 /// answer.
 pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview {
-    let (channels, installations, unknown_keys) = match heads(seams, history, ask) {
-        Err(not) => (Err(not.clone()), Err(not), Vec::new()),
+    let (channels, installations, waiting, unknown_keys) = match heads(seams, history, ask) {
+        Err(not) => (Err(not.clone()), Err(not), Vec::new(), Vec::new()),
         Ok(heads) => {
             let mut changelog = Changelog::new(seams, history, &heads.landed);
             let channels = channels_part(seams, history, &heads, &mut changelog);
             let installations = installations(seams, ask, &heads, &mut changelog);
-            (Ok(channels), installations, changelog.unknown_keys)
+            let waiting = unversioned(seams, history, ask, &heads.landed);
+            (Ok(channels), installations, waiting, changelog.unknown_keys)
         }
     };
     let published = published_beside(seams.drive_store.as_ref(), history, ask, &installations);
@@ -914,8 +943,48 @@ pub fn overview(seams: &Seams, history: &History, ask: &OverviewAsk) -> Overview
         sync: seams.drive_store.sync(),
         installations,
         published,
+        waiting,
         unknown_keys,
     }
+}
+
+/// The merges that wait for the next version of each component, of the one
+/// `ask` names or of every one, that the policy at `landed`, the branch's head,
+/// declares; a component that none waits for is left out, and one whose merges
+/// cannot be read is there with why
+/// (a-stopped-publish-is-finished-by-its-own-run-or-passed-by-the-next-version).
+/// Declarations that cannot be read name no component: that answer is the one
+/// for the component asked about, or for the repository.
+fn unversioned(
+    seams: &Seams,
+    history: &History,
+    ask: &OverviewAsk,
+    landed: &Landed,
+) -> Vec<Unversioned> {
+    let declared = match crate::declared(seams.policy.as_ref(), landed) {
+        Ok(declared) => declared,
+        Err(not) => {
+            let named = ask.component.clone();
+            return vec![Unversioned {
+                component: named.unwrap_or_else(|| ComponentName::new(crate::REPOSITORY)),
+                merges: Err(not),
+            }];
+        }
+    };
+    let asked = |c: &&Component| ask.component.as_ref().is_none_or(|name| c.name == *name);
+    let components = declared.components.iter().filter(asked);
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch());
+    let waits = |component| {
+        let of = of.as_ref().map_err(SeamError::clone)?;
+        Ok(waiting::line(history, landed, of, component)?.merges())
+    };
+    components
+        .map(|component| Unversioned {
+            component: component.name.clone(),
+            merges: waits(component),
+        })
+        .filter(|waits| waits.merges != Ok(Vec::new()))
+        .collect()
 }
 
 /// The versions part of [`overview`] alone: the versions the drive store
@@ -1009,6 +1078,7 @@ pub fn overview_kept(
         sync: drive_store.sync(),
         installations,
         published,
+        waiting: Vec::new(),
         unknown_keys: Vec::new(),
     }
 }
@@ -1023,6 +1093,7 @@ pub fn overview_unbound(not: SeamError, ask: &OverviewAsk) -> Overview {
         sync: Err(not.clone()),
         installations: Err(not.clone()),
         published: Err(not),
+        waiting: Vec::new(),
         unknown_keys: Vec::new(),
     }
 }
@@ -1087,6 +1158,11 @@ pub struct InstallationStatus {
         serialize_with = "some_answer"
     )]
     pub between: Option<SeamResult<Between>>,
+    /// Its newest start that counts, and how it stands; none where no deploy
+    /// of it was started
+    /// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
+    #[serde(serialize_with = "some_start")]
+    pub start: SeamResult<Option<StartShown>>,
 }
 
 /// What an installation's channel moves on, where it does not move on
@@ -1193,6 +1269,19 @@ fn some_answer<T: Serialize, S: Serializer>(
     }
 }
 
+/// The newest start, null where there is none, and the answer in its place
+/// where the starts cannot be read.
+fn some_start<S: Serializer>(
+    start: &SeamResult<Option<StartShown>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match start {
+        Ok(None) => serializer.serialize_none(),
+        Ok(Some(start)) => start.serialize(serializer),
+        Err(not) => answer_json::<StartShown>(&Err(not.clone())).serialize(serializer),
+    }
+}
+
 /// Where `channel`'s head puts it.
 fn head_at(channel: &Channel) -> HeadAt {
     match channel {
@@ -1224,9 +1313,9 @@ fn installations(
     heads: &Heads,
     changelog: &mut Changelog<'_>,
 ) -> SeamResult<Installations> {
-    let declared: Vec<DeclaredInstallation> = seams
-        .policy
-        .installations(heads.landed.revision())?
+    let declared: Vec<DeclaredInstallation> = heads
+        .governed
+        .installations(seams.policy.as_ref(), &heads.landed)?
         .into_iter()
         .filter(|e| {
             ask.component
@@ -1239,9 +1328,23 @@ fn installations(
     } else {
         reporters(seams, &heads.landed)
     };
+    let starts = (!declared.is_empty()).then(|| Starts::read(seams));
+    let start_of = |declared: &DeclaredInstallation| match &starts {
+        None => Ok(None),
+        Some(starts) => {
+            let of = AppliedTo {
+                component: declared.channel.component_name(),
+                installation: declared.name.clone(),
+            };
+            starts.newest(seams, ask.branch.as_str(), &of, &declared.channel.name)
+        }
+    };
     let installations: Vec<InstallationStatus> = declared
         .iter()
-        .map(|declared| installation(seams, heads, &reporters, changelog, declared))
+        .map(|declared| InstallationStatus {
+            start: start_of(declared),
+            ..installation(seams, heads, &reporters, changelog, declared)
+        })
         .collect();
     let mut counts = InstallationCounts::default();
     for installation in &installations {
@@ -1283,8 +1386,15 @@ fn installation(
     let runs = match listed.map(|listed| &listed.at) {
         None => Err(unlisted(heads, channel)),
         Some(Err(not)) => Err(not.clone()),
-        Some(Ok(Channel::Empty { .. })) => Err(empty(declared)),
-        Some(Ok(Channel::At { .. })) => runs(seams, reporters, declared),
+        Some(Ok(Channel::Empty { .. })) => {
+            // One that followed another channel before may run a version still.
+            let runs = runs(seams, &heads.governed, reporters, declared, &should);
+            Err(match runs {
+                Err(not) if unanswered(&not) == NOTHING_LIVE => not,
+                _ => empty(declared),
+            })
+        }
+        Some(Ok(Channel::At { .. })) => runs(seams, &heads.governed, reporters, declared, &should),
     };
     let moves_on = moves_on(heads, declared, listed.map(|listed| &listed.declared));
     let state = state(declared, &should, &runs, moves_on.as_ref());
@@ -1310,6 +1420,7 @@ fn installation(
         runs,
         state,
         between,
+        start: Ok(None),
     }
 }
 
@@ -1342,7 +1453,7 @@ fn between(
         })
     };
     let (higher, lower, direction) = match (parse(should)?, parse(runs)?) {
-        (should, runs) if should.cmp_precedence(&runs) == Ordering::Less => {
+        (should, runs) if by_precedence(&should, &runs) == Ordering::Less => {
             (runs, should, Direction::Back)
         }
         (should, runs) => (should, runs, Direction::Ahead),
@@ -1356,14 +1467,14 @@ fn between(
     let mut tags: Vec<&Tag> = tags
         .iter()
         .filter(|t| {
-            t.version.cmp_precedence(&lower) == Ordering::Greater
-                && t.version.cmp_precedence(&higher) != Ordering::Greater
+            by_precedence(&t.version, &lower) == Ordering::Greater
+                && by_precedence(&t.version, &higher) != Ordering::Greater
                 && (t.version.pre.is_empty()
-                    || t.version.cmp_precedence(&higher) == Ordering::Equal)
+                    || by_precedence(&t.version, &higher) == Ordering::Equal)
         })
         .collect();
-    tags.sort_by(|a, b| a.version.cmp_precedence(&b.version));
-    tags.dedup_by(|a, b| a.version.cmp_precedence(&b.version) == Ordering::Equal);
+    tags.sort_by(|a, b| by_precedence(&a.version, &b.version));
+    tags.dedup_by(|a, b| by_precedence(&a.version, &b.version) == Ordering::Equal);
     let versions = tags
         .into_iter()
         .map(|tag| {
@@ -1396,8 +1507,8 @@ fn unlisted(heads: &Heads, channel: &ChannelId) -> SeamError {
     )
 }
 
-/// What an installation whose channel is empty runs: no counted report
-/// names it, and its channel is empty, so nothing ever came to it
+/// What an installation whose channel is empty runs, where a report of it is
+/// held or cannot be read: no version of that channel
 /// (status-reads-what-an-environment-runs-from-its-reports).
 fn empty(declared: &DeclaredInstallation) -> SeamError {
     SeamError::absent(
@@ -1411,21 +1522,64 @@ fn empty(declared: &DeclaredInstallation) -> SeamError {
     )
 }
 
+/// How the answer in place of what an installation runs says that nothing is
+/// live there.
+const NOTHING_LIVE: &str = "nothing is live yet";
+
+/// How it begins where no report says what is.
+const NO_REPORT: &str = "report yet of what ";
+
+/// What `declared` runs where the drive store, read from its source, holds no
+/// report of it. Nothing is live where its channel never held a version. Where
+/// it holds one, a deploy with no report may have put it live, so only the
+/// report is said to be missing
+/// (absent-refused-and-unreadable-are-three-answers).
+fn unreported(declared: &DeclaredInstallation, should: &SeamResult<HeadAt>) -> SeamError {
+    let component = declared.channel.component_name();
+    let installation = format!("installation {} of {component}", declared.name);
+    let what = match should {
+        Ok(HeadAt::Empty) => format!(
+            "version of {installation}: {NOTHING_LIVE}, its channel {} is empty",
+            declared.channel.name
+        ),
+        _ => format!("{NO_REPORT}{installation} runs"),
+    };
+    SeamError::absent(&store(), what)
+}
+
+/// The words of an installation's state where `not` stands in its place:
+/// `unreadable`, but for one that has reported nothing yet, which is no fault.
+pub fn unanswered(not: &SeamError) -> &'static str {
+    match not {
+        SeamError::Absent(a) if a.what.contains(NOTHING_LIVE) => NOTHING_LIVE,
+        SeamError::Absent(a) if a.what.starts_with(NO_REPORT) => "no report yet",
+        _ => "unreadable",
+    }
+}
+
 /// What `declared` runs, its newest report of the reports the drive store
 /// holds of it, as last read included, counted through `reporters`
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// status-reads-what-an-environment-runs-from-its-reports).
 fn runs(
     seams: &Seams,
+    governed: &Governed,
     reporters: &SeamResult<Vec<NamedSigner>>,
     declared: &DeclaredInstallation,
+    should: &SeamResult<HeadAt>,
 ) -> SeamResult<Runs> {
     let reporters = reporters.as_ref().map_err(SeamError::clone)?;
-    let (reports, read) = kept_reports(
+    let (mut reports, read) = kept_reports(
         &Chained(seams.drive_store.as_ref()),
         &declared.name,
         &declared.channel.component_name(),
     )?;
+    governed.of_its_place(&mut reports, &declared.channel.name);
+    let component = declared.channel.component_name();
+    let may_report = |s: &NamedSigner| s.may_report(&component, &declared.name);
+    if reports.attached.is_empty() && read == Read::Source && reporters.iter().any(may_report) {
+        return Err(unreported(declared, should));
+    }
     // No target answers a roster, so the installation is no machine's
     // instance (126).
     let counted = newest_of(seams, reporters, &reports, None)?;

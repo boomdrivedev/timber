@@ -1,0 +1,6 @@
+# A key whose table does not say what it must be allowed.
+[adapters.fly]
+apply = [["flyctl", "deploy"]]
+
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"

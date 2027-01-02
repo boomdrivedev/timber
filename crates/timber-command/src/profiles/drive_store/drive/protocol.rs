@@ -13,8 +13,8 @@ use timber_core::given::GivenHead;
 use timber_seams::domain::KeyLine;
 use timber_seams::keys::Place;
 use timber_seams::{
-    ChannelId, ComponentName, Digest, Envelope, InstallationName, Record, RepositoryName, Seam,
-    SeamError, SeamResult, Source,
+    AppliedTo, ApplyRecord, ChannelId, ComponentName, Digest, Envelope, InstallationName, Record,
+    RepositoryName, Seam, SeamError, SeamResult, Source,
 };
 
 use super::live::LiveDriveStore;
@@ -76,6 +76,11 @@ pub const SOCKET: &str = "drive-store.sock";
 /// Version 18 takes what starts a repository's publish in the record of a
 /// policy, which a serving process of version 17 or before would take and drop
 /// (a-publish-names-what-runs-it-as-an-apply-does).
+/// Version 19 takes the record of an apply's start, its run's begin and end,
+/// a lapse and an ask (`record_apply`), and the ask `apply_events`, which a
+/// serving process of version 18 or before cannot read, so no command hands
+/// one a start
+/// (each-run-of-an-apply-records-its-begin-and-its-end-under-its-start).
 ///
 /// A command speaks its own version alone. A question's form stays in each
 /// later version, so another tool asks it of any serving process whose
@@ -84,7 +89,7 @@ pub const SOCKET: &str = "drive-store.sock";
 /// a version, and loses and changes none, so an asker passes over a field
 /// that it does not know, and one that the process does not give yet says
 /// nothing.
-pub const PROTOCOL: u32 = 18;
+pub const PROTOCOL: u32 = 19;
 
 /// The first version of the protocol that takes [`TakeOver`].
 pub const TAKES_OVER: u32 = 9;
@@ -107,6 +112,20 @@ pub struct Hello {
     pub tree: String,
     #[serde(default)]
     pub built_by: String,
+    /// Who holds the core's address in the process's place, left out where
+    /// the process has it, as one that is older than this member always has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address_taken: Option<Holder>,
+}
+
+/// Who holds the core's address in a serving process's place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Holder {
+    /// The timber of another user, or of another home of this one.
+    Timber,
+    /// A program that is no timber.
+    Program,
 }
 
 /// The name that a `hello` of timber gives.
@@ -125,6 +144,7 @@ impl Hello {
             managed,
             tree: ours.tree,
             built_by: ours.built_by,
+            address_taken: None,
         }
     }
 }
@@ -184,6 +204,12 @@ pub enum Ask {
     },
     Record {
         record: Record,
+    },
+    RecordApply {
+        record: ApplyRecord,
+    },
+    ApplyEvents {
+        of: Option<AppliedTo>,
     },
     Published {
         component: Option<ComponentName>,
@@ -426,6 +452,8 @@ pub async fn answer(drive_store: &LiveDriveStore<'_>, ask: Ask) -> SeamResult<Va
         ),
         Ask::Chain { channel } => value(drive_store.chain(&channel)?),
         Ask::Record { record } => value(drive_store.record(&record).await?),
+        Ask::RecordApply { record } => value(drive_store.record_apply(&record).await?),
+        Ask::ApplyEvents { of } => value(drive_store.apply_events(of.as_ref())?),
         Ask::Published { component } => value(drive_store.published(component.as_ref())?),
         Ask::Reports {
             installation,
@@ -458,15 +486,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hello_names_protocol_18_its_version_who_started_it_and_its_build() {
+    fn the_hello_names_protocol_19_its_version_who_started_it_and_its_build() {
         let line = |hello| serde_json::to_string(&hello).unwrap();
         assert_eq!(
             line(Hello::of("0.51.0", true)),
-            r#"{"hello":"timber","protocol":18,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":19,"version":"0.51.0","managed":true,"tree":"unknown","built_by":"unknown"}"#
         );
         assert_eq!(
             line(Hello::of("", false)),
-            r#"{"hello":"timber","protocol":18,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
+            r#"{"hello":"timber","protocol":19,"version":"","managed":false,"tree":"unknown","built_by":"unknown"}"#
         );
     }
 
@@ -504,11 +532,10 @@ mod tests {
         }
     }
 
-    /// The record of a policy carries what starts the publish from version
-    /// 18 on, and a serving process reads it as it was written.
+    /// The record of a policy carries what starts the publish, and a serving
+    /// process reads it as it was written.
     #[test]
-    fn protocol_18_carries_what_starts_a_publish_in_the_record_of_a_policy() {
-        assert_eq!(PROTOCOL, 18);
+    fn a_policys_record_carries_what_starts_a_publish() {
         let ask = Ask::Record {
             record: Record::Policy(DeclaredPolicy {
                 branch: Branch::new("main"),
@@ -529,7 +556,7 @@ mod tests {
 
     #[test]
     fn a_hello_that_gives_less_reads_with_the_rest_empty() {
-        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] {
+        for protocol in [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
             let line = format!(r#"{{"hello":"timber","protocol":{protocol}}}"#);
             let hello: Hello = serde_json::from_str(&line).unwrap();
             assert_eq!(
@@ -541,7 +568,23 @@ mod tests {
                     managed: false,
                     tree: String::new(),
                     built_by: String::new(),
+                    address_taken: None,
                 }
+            );
+        }
+    }
+
+    #[test]
+    fn a_hello_names_who_holds_the_address_only_where_another_does() {
+        let mut hello = Hello::of("0.51.0", true);
+        let line = |hello: &Hello| serde_json::to_value(hello).unwrap();
+        assert_eq!(line(&hello).get("address_taken"), None);
+        for (holder, word) in [(Holder::Timber, "timber"), (Holder::Program, "program")] {
+            hello.address_taken = Some(holder);
+            assert_eq!(line(&hello)["address_taken"], word);
+            assert_eq!(
+                serde_json::from_value::<Hello>(line(&hello)).unwrap(),
+                hello
             );
         }
     }

@@ -1,5 +1,6 @@
-//! The sign-in of a job or of an attached host to the cloud's own registry:
-//! where the cloud marks the drive's registry hosted, the client of that
+//! The sign-in of a job or of an attached host to the cloud's own registry,
+//! the one it marks hosted for the drive, or the one that timber knows as the
+//! cloud's where the account names another now: the client of that
 //! registry's host answers each `Bearer` challenge with a token asked at
 //! that moment, as the refresh token of the challenge's realm: a job's
 //! identity token for the cloud's origin, or the registry statement for it
@@ -15,12 +16,13 @@
 //! and written nowhere (timber-keeps-no-credential).
 
 use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use timber_seams::{SeamError, SeamResult, Source, Why};
 use weir_attach::Origin;
 
 use crate::profiles::drive_store::drive::client::{Client, HostStatement};
-use crate::profiles::drive_store::drive::job::JobSync;
+use crate::profiles::drive_store::drive::job::{JobRegistry, JobSync};
 use crate::profiles::drive_store::drive::protocol::statement_for;
 use crate::profiles::store::End;
 
@@ -72,16 +74,19 @@ impl Hosted {
         }
     }
 
+    /// The own registry of `cloud`, whatever registry an account names now,
+    /// signed in to with the token that `asks` gives for it; none where the
+    /// cloud is none of timber's. Nothing is reached.
+    pub fn own(cloud: Origin, asks: Asks) -> Option<Hosted> {
+        own_host(&cloud).map(|host| Hosted::new(&host, cloud, asks))
+    }
+
     /// The own registry of `job`'s cloud, signed in to as the job, for a
     /// caller that no trade told the drive's registry; none where the cloud
     /// is none of timber's, and refused naming `TIMBER_CLOUD` where its
     /// address is no origin. Nothing is reached.
     pub fn of_job(job: &JobSync) -> SeamResult<Option<Hosted>> {
-        let cloud = job.cloud()?;
-        Ok(REGISTRIES
-            .iter()
-            .find(|(origin, _)| *origin == cloud.as_str())
-            .map(|(_, host)| Hosted::new(host, cloud.clone(), Asks::Job(job.clone()))))
+        Ok(Hosted::own(job.cloud()?.clone(), Asks::Job(job.clone())))
     }
 
     /// The hosted registry's host.
@@ -158,6 +163,149 @@ impl Hosted {
     }
 }
 
+/// The host that the own registry of `cloud` answers at, where the cloud is
+/// one of timber's.
+fn own_host(cloud: &Origin) -> Option<String> {
+    #[cfg(test)]
+    if let Some(host) = stand_ins::own_host(cloud) {
+        return Some(host);
+    }
+    REGISTRIES
+        .iter()
+        .find(|(origin, _)| *origin == cloud.as_str())
+        .map(|(_, host)| host.to_string())
+}
+
+/// Whether `realm`, a challenge's, is at the origin of one of timber's
+/// clouds.
+fn at_timbers_cloud(realm: &str) -> bool {
+    Origin::of_address(realm).is_ok_and(|realm| {
+        REGISTRIES
+            .iter()
+            .any(|(origin, _)| *origin == realm.as_str())
+    })
+}
+
+/// The sign-in of a reader on an attached host, which binds no registry of
+/// the cloud's: the drive it reads for, the cloud's origin or the words that
+/// refuse `TIMBER_CLOUD`, and the client that asks the serving process which
+/// registry the cloud names for the drive. That is asked one time for all
+/// its clones, and only once a registry names a realm at the cloud's origin,
+/// so a registry that needs no such sign-in is read with the cloud away.
+#[derive(Clone)]
+pub struct Attached {
+    drive: String,
+    cloud: Result<Origin, String>,
+    client: Client,
+    named: Arc<Mutex<Option<SeamResult<JobRegistry>>>>,
+}
+
+impl fmt::Debug for Attached {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Attached")
+            .field("drive", &self.drive)
+            .field("cloud", &self.cloud)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Attached {
+    /// The sign-in for `drive`, whose store `client` asks for, at `cloud`.
+    /// Nothing is reached.
+    pub fn new(drive: &str, cloud: Result<Origin, String>, client: Client) -> Attached {
+        Attached {
+            drive: drive.to_string(),
+            cloud,
+            client,
+            named: Arc::default(),
+        }
+    }
+
+    /// The host's sign-in at the registry `host`, whose challenge names
+    /// `realm`: none where the realm is not at the cloud's origin, the cloud
+    /// not asked, or where `host` is neither the one the cloud marks hosted
+    /// for the drive nor the cloud's own registry's, which keeps what was
+    /// published there before the account named another
+    /// (a-published-version-stays-where-it-was-published). Unreadable saying
+    /// so where the cloud cannot be asked by `end`, which an ask with no end
+    /// alone keeps for the next.
+    pub(super) fn at(
+        &self,
+        host: &str,
+        realm: &str,
+        end: End,
+        source: &Source,
+    ) -> SeamResult<Option<Hosted>> {
+        let Ok(cloud) = &self.cloud else {
+            return Ok(None);
+        };
+        if Origin::of_address(realm).ok().as_ref() != Some(cloud) {
+            return Ok(None);
+        }
+        let unread = |said: String| {
+            let said = format!(
+                "the registry asks for a sign-in at {}, and the cloud could not be asked whether \
+                 it is the registry of the drive {}, where this computer signs in as itself, so \
+                 no sign-in was sent: {said}",
+                cloud.as_str(),
+                self.drive
+            );
+            SeamError::unreadable(source, format!("the sign-in to {host}"), Some(said))
+        };
+        let left = end.left().map_err(|over| unread(over.to_string()))?;
+        let mut named = self.named.lock().unwrap_or_else(PoisonError::into_inner);
+        let answered = match &*named {
+            Some(answered) => answered.clone(),
+            None => {
+                let answered = self.client.attached_registry(left);
+                if answered.is_ok() || left.is_none() {
+                    *named = Some(answered.clone());
+                }
+                answered
+            }
+        };
+        let asks = Asks::Host(self.client.clone());
+        let hosted = match answered.map_err(|not| unread(not.to_string()))? {
+            JobRegistry::Named(registry) if registry.hosted => {
+                Some(Hosted::new(registry.host(), cloud.clone(), asks))
+            }
+            _ => Hosted::own(cloud.clone(), asks),
+        };
+        Ok(hosted.filter(|hosted| hosted.is_at(host)))
+    }
+}
+
+/// What a refusal says before the registry's words where the registry at
+/// `host` asks for a sign-in, with `realm` where its challenge names one,
+/// and no login is held for it: the login that would be used, or, where the
+/// realm is a cloud's, whose sign-in it takes. `attached` is the reader's
+/// sign-in on an attached host.
+pub(super) fn none_given(host: &str, realm: Option<&str>, attached: Option<&Attached>) -> String {
+    let login = format!(
+        "the Docker configuration holds no login for it, which `docker login {host}` gives"
+    );
+    let cloud = attached.map(|attached| &attached.cloud);
+    let why = match (realm, cloud) {
+        (Some(_), Some(Err(words))) => {
+            format!("{login}, and this computer signs in as itself to no cloud, since {words}")
+        }
+        (Some(realm), Some(Ok(cloud)))
+            if Origin::of_address(realm).ok().as_ref() == Some(cloud) =>
+        {
+            "this computer signs in as itself only at the cloud's own registry, which is not this \
+             one, and the Docker configuration holds no login for it"
+                .into()
+        }
+        (Some(realm), _) if at_timbers_cloud(realm) => {
+            "it takes the sign-in of a computer that is attached to the drive's account, or of a \
+             job of the drive, and this command runs as neither"
+                .into()
+        }
+        _ => login,
+    };
+    format!("the registry {host} asks for a sign-in, and none was given: {why}")
+}
+
 #[cfg(test)]
 pub(crate) mod stand_ins {
     //! Stand-ins of the cloud's own registry's sign-in for the library's
@@ -165,6 +313,7 @@ pub(crate) mod stand_ins {
     //! configuration holding a password for a stub's host, and a job's
     //! sign-in at a stub's host whose cloud is a served realm.
 
+    use std::cell::RefCell;
     use std::sync::{Arc, Mutex};
 
     use base64::Engine as _;
@@ -207,10 +356,40 @@ pub(crate) mod stand_ins {
     /// Every request a realm was asked, in order.
     pub(crate) type Realm = Arc<Mutex<Vec<Realmed>>>;
 
+    thread_local! {
+        /// The stand-in of timber's cloud in this thread's test: its origin,
+        /// and the host of its own registry.
+        static OWN: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+    }
+
+    /// The cloud served at the port `cloud` taken on this thread as one of
+    /// timber's, whose own registry is `stub`.
+    pub(crate) fn owns(cloud: u16, stub: &Stub) {
+        let origin = format!("http://127.0.0.1:{cloud}");
+        OWN.set(Some((origin, format!("127.0.0.1:{}", stub.port))));
+    }
+
+    /// The host of the own registry of `cloud`, where [`owns`] gave it one.
+    pub(super) fn own_host(cloud: &Origin) -> Option<String> {
+        OWN.with_borrow(|own| {
+            own.as_ref()
+                .filter(|(origin, _)| origin == cloud.as_str())
+                .map(|(_, host)| host.clone())
+        })
+    }
+
     /// A realm served in the test's process, answering each ask with a
     /// token that is the scope it was asked for; its port and every
     /// request it was asked.
     pub(crate) fn realm() -> (u16, Realm) {
+        realm_giving(|ask| Ok(ask.field("scope").unwrap_or_default()))
+    }
+
+    /// [`realm`] answering each ask with the token that `gives` makes of it,
+    /// or 403 in its words.
+    pub(crate) fn realm_giving(
+        gives: impl Fn(&Realmed) -> Result<String, String> + Send + Sync + 'static,
+    ) -> (u16, Realm) {
         let asked: Realm = Arc::default();
         let kept = asked.clone();
         let port = crate::profiles::store::registry::served::serve(move |request| {
@@ -224,12 +403,16 @@ pub(crate) mod stand_ins {
                     .map(|(_, v)| v),
                 body: String::from_utf8_lossy(&request.body).into_owned(),
             };
-            let token = realmed.field("scope").unwrap_or_default();
+            let given = gives(&realmed);
             kept.lock().unwrap().push(realmed);
-            let body = serde_json::json!({ "token": token }).to_string();
+            let (status, body) = match given {
+                Ok(token) => ("200 OK", serde_json::json!({ "token": token })),
+                Err(words) => ("403 Forbidden", serde_json::json!({ "words": words })),
+            };
+            let body = body.to_string();
             Some(
                 format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 )
@@ -392,6 +575,46 @@ mod tests {
         client
             .send(CACHE, Method::PUT, &url, &[], Some(b"an entry"))
             .map(|answered| answered.status.as_u16())
+    }
+
+    // Requirement: A sign-in that is missing is said
+
+    #[test]
+    fn a_realm_that_refuses_an_ask_with_no_login_is_told_as_a_missing_sign_in() {
+        let realm = served::serve(|_| {
+            let head = "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n";
+            Some(format!("{head}connection: close\r\n\r\n").into_bytes())
+        });
+        let (host, _) = registry(&format!("http://127.0.0.1:{realm}/token"), |_| true);
+        let client = RegistryClient::new(&host, &Source::new(Seam::Store, "test"));
+        let none = TempDir::new().unwrap();
+        let Err(SeamError::Refused(refused)) =
+            under_docker_config(none.path(), || put(&client, &host))
+        else {
+            panic!("a realm that answers 404 gave a token")
+        };
+        assert_eq!(
+            refused.said.unwrap(),
+            format!("{}: 404 Not Found", none_given(&host, None, None))
+        );
+    }
+
+    #[test]
+    fn a_realm_that_needs_no_login_is_told_as_no_missing_sign_in() {
+        let (realm, _) = stand_ins::realm();
+        let (host, _) = registry(&format!("http://127.0.0.1:{realm}/token"), |n| n == 1);
+        let client = RegistryClient::new(&host, &Source::new(Seam::Store, "test"));
+        let none = TempDir::new().unwrap();
+        let written = under_docker_config(none.path(), || put(&client, &host));
+        assert_eq!(written, Ok(201));
+    }
+
+    #[test]
+    fn a_missing_sign_in_at_timbers_cloud_names_the_computer_that_has_one() {
+        let at = |realm| none_given("registry.timber.dev", Some(realm), None);
+        let itself = "a computer that is attached to the drive's account";
+        assert!(at("https://app.timber.dev/registry/token").contains(itself));
+        assert!(!at("https://auth.example/token").contains(itself));
     }
 
     #[test]

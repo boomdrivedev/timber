@@ -1,0 +1,3 @@
+# A repository's definition that makes a place, which only timber's own does.
+[adapters.onepassword.place]
+provider = "1Password"

@@ -1461,7 +1461,7 @@ removed.
 The drive store's group SHALL hold a drive store to its records: a publish, a
 report, a refusal and a policy each answered held and read back as
 given, a record given twice held once, a policy held once only where
-the newest declares the same, the publishes of one component answered
+its branch's newest declares the same, the publishes of one component answered
 apart from another's, and an installation's reports answered with their
 indexes and envelopes as signed.
 
@@ -1489,6 +1489,16 @@ indexes and envelopes as signed.
 
 - **WHEN** a drive store holding no policy records one declaring no installation and no channel
 - **THEN** the record answers held, and the policies are absent
+
+#### Scenario: A bolt's policy landed on main
+
+- **WHEN** a policy A is recorded on `main`, a policy B on `bolt/next`, then B on `main` for two revisions
+- **THEN** the policies answer A, the bolt's B and `main`'s B once, in that order
+
+#### Scenario: A branch's first policy that declares nothing
+
+- **WHEN** a policy is recorded on `main`, then on `bolt/next` one that declares nothing and one that declares what `main`'s does
+- **THEN** the policies answer `main`'s and the bolt's second, in that order
 
 #### Scenario: What starts a publish recorded and read back
 
@@ -2830,3 +2840,31 @@ none. It SHALL run over the fake policy and over the policy file.
 
 - **WHEN** the rig declares the CI service `codebuild` with a project and a region at one landed revision, and nothing at the one before
 - **THEN** the policy answers the three at the first, and none at the other
+
+### Requirement: The drive store's group holds the events of a run
+
+The drive store's group SHALL hold a drive store to recording a start, a begin, an
+end, a lapse and an ask and answering them in order for their installation alone,
+and to holding a report and its run's end both or neither.
+
+#### Scenario: One run read back
+
+- **WHEN** a start, a begin and a report with its end are recorded for `live`, and a start for `edge`
+- **THEN** the events of `live` are the four in that order, and none of `edge`
+
+### Requirement: The apply group holds each run to its start
+
+The apply group SHALL hold an apply, over the fakes, to its begin before each call
+of the credentials and the target, to one end on each way out, and to changing
+nothing under a start or a begin that does not count
+(`each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`).
+
+#### Scenario: An apply that can't read its key
+
+- **WHEN** the fake credentials answer unreadable, and the apply runs under a start that counts
+- **THEN** the fake drive store holds the start, a begin and an end `unreadable`, and no report
+
+#### Scenario: A start that does not count
+
+- **WHEN** the start named was replaced
+- **THEN** no credential is read, the fake target records no call, and no event is written

@@ -8,6 +8,7 @@ fileGroups:
     - '/**/*'
     - '!/target/**'
     - '!/crates/timber/dist/**'
+    - '!/crates/timber-starts/dist/**'
     - '!/**/.devenv/**'
     - '!/**/.devenv.flake.nix'
     - '!/**/devenv.local.nix'
@@ -117,11 +118,11 @@ tasks:
   # Reads the tasks by `moon query tasks`, so moon's own files are inputs too.
   release:
     command: 'sh check-release.sh'
-    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/crates/timber-starts/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   release-cases:
     command: 'sh check-release-cases.sh'
-    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
+    inputs: ['/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/crates/timber/moon.yml', '/crates/timber-starts/moon.yml', '/site/moon.yml', '/.moon/*.yml', '/check-release.sh', '/check-release-cases.sh', '/devenv.nix', '/devenv.lock']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

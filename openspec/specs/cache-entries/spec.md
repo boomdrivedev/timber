@@ -57,9 +57,9 @@ already, and the artifact that holds them SHALL be unchanged (100).
 ### Requirement: Sync renders the entries the landing's verdicts name
 
 Sync SHALL read, for a revision its branch has landed, the build
-identity of every verdict that passed, resolve each one's cache name in
-the store, and render the entries it finds through every bound
-projection that packs cache entries, at the checkout it runs in; a
+identity of every verdict that passed, resolve the entry of each whose
+file a trusted pass names, and render the entries it finds through every
+bound projection that packs cache entries, at the checkout it runs in; a
 projection that packs none SHALL be passed over (52, C.3).
 
 #### Scenario: A task that passed on one host replays on another
@@ -91,18 +91,22 @@ SHALL leave the exit 0.
 
 ### Requirement: A pushed file is read only at the digest its pass names
 
-Where a trusted pass of a build names the files that its run pushed, a
-sync or a publish SHALL take the build's entry only at a digest that such
-a pass names
+A sync or a publish SHALL take a build's entry only at a digest that a
+trusted pass of the build names
 (`a-pass-names-the-digest-of-each-file-its-check-made@57ec1c98b5a8`). An
 entry at other bytes SHALL read as no entry. Where no trusted pass of the
-build names one, the entry SHALL be the one that the build identity's own
-name is at.
+build names one, the entry SHALL be absent, and the store SHALL be asked
+nothing for it.
 
 #### Scenario: Another run's bytes under the build's name
 
 - **WHEN** a pass names the file its run pushed, and the store holds other bytes under the build identity's own name alone
 - **THEN** sync answers the entry absent, and once the store holds the run's file under the identity and digest, sync renders that file
+
+#### Scenario: No pass names a file
+
+- **WHEN** the passes of a build name no file, and the store holds bytes under the build identity's own name
+- **THEN** sync answers the entry absent and asks the store nothing for it, and a publish is refused
 
 ### Requirement: A digest counts only from a trusted pass
 
@@ -119,7 +123,7 @@ digest that any other pass names SHALL NOT count.
 #### Scenario: A stranger's pass alone
 
 - **WHEN** the one pass of a build that names a digest is of a signer that the policy does not list
-- **THEN** a sync and a publish take the entry that the build identity's own name is at
+- **THEN** a sync answers the entry absent, a publish is refused naming the signer, and neither takes what lies under the build identity's own name
 
 ### Requirement: Sync defaults to the newest landed revision the checkout descends from
 
@@ -161,7 +165,7 @@ name.
 
 #### Scenario: Sync writes nothing to the store
 - **WHEN** a revision whose passes name no file is synced in a checkout whose bound projections pin nothing
-- **THEN** the store was asked only to resolve names and read digests, and the policy was not asked
+- **THEN** neither the store nor the policy was asked anything
 
 #### Scenario: A publish after a cache entry
 - **WHEN** a revision whose outputs have cache entries is published

@@ -31,7 +31,7 @@ prod cannot be read · follows app stable
     error: two claims name one predecessor
      see the drive store's [31mlog[0m
 web cannot be read · follows app beta
-  runs: absent — the store (bound) holds no a counted report of installation web of app
+  runs: absent — the store (bound) holds no report yet of what installation web of app runs
   should run 1.2.0 sha256:aaaaaaaaaaaa
 
 published on this host:

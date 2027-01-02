@@ -8,6 +8,7 @@ outputs = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
   "timber-aarch64-darwin.tar.gz",
+  "timber-starts-wasm.tar.gz",
 ]
 paths = [
   "crates/**",
@@ -25,7 +26,7 @@ paths = [
   "nix/**",
 ]
 prefix = "v"
-projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file", "timber-aarch64-darwin.tar.gz" = "file" }
+projections = { "timber-x86_64-linux.tar.gz" = "file", "timber-aarch64-linux.tar.gz" = "file", "timber-aarch64-darwin.tar.gz" = "file", "timber-starts-wasm.tar.gz" = "file" }
 
 # The paths are site:release's inputs.
 [[component]]
@@ -50,6 +51,11 @@ task = "cli:dist-aarch64-linux"
 [build.outputs."timber-aarch64-darwin.tar.gz"]
 task = "cli:dist-aarch64-darwin"
 
+# timber's rule of when as WebAssembly, which the cloud and the page take by its
+# hash.
+[build.outputs."timber-starts-wasm.tar.gz"]
+task = "starts:dist-wasm"
+
 [build.outputs."timber-site.tar.gz"]
 task = "site:release"
 
@@ -61,6 +67,7 @@ checks = [
   "cli:dist-x86_64-linux",
   "cli:dist-aarch64-linux",
   "cli:dist-aarch64-darwin",
+  "starts:dist-wasm",
   "site:release",
 ]
 
@@ -82,6 +89,9 @@ require = [
   { kind = "verdict", check = "cli:dist-aarch64-darwin", signers = [
     "forge",
   ] },
+  { kind = "verdict", check = "starts:dist-wasm", signers = [
+    "forge",
+  ] },
   { kind = "verdict", check = "site:release", signers = [
     "forge",
   ] },
@@ -91,7 +101,7 @@ require = [
 # version to have its GitHub release: "Why don't we just fucking publish a
 # release for each beta? I don't get why it has to go to stable"
 # (2026-12-18). Each version that beta takes is released by the tag of the
-# landed commit, with the three archives that main's gate built as its
+# landed commit, with the four archives that main's gate built as its
 # assets, applied by a GitHub Actions job. This departs from
 # `timbers-own-github-release-follows-its-stable@839a27c286cc`, as the
 # person ruled the channel this file's choice and no rule
@@ -108,6 +118,7 @@ target.github_release = { credential = "TIMBER_RELEASES", files = [
   "timber-x86_64-linux.tar.gz",
   "timber-aarch64-linux.tar.gz",
   "timber-aarch64-darwin.tar.gz",
+  "timber-starts-wasm.tar.gz",
 ] }
 
 # The site's Worker, timber-site, in production's Cloudflare account,

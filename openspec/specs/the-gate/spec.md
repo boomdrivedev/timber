@@ -62,9 +62,9 @@ own, by a task that runs that module alone
 Each Rust project SHALL inherit its one unit and seam test task, `test`,
 tagged `check-fast`, from `.moon/tasks/rust.yml`. Its key SHALL change
 with the crate's sources and its tests outside `tests/end_to_end`, the
-sources of each project it depends on, the workspace's `Cargo.toml` and
-`Cargo.lock` and `rust-toolchain.toml`, and with no other file. No
-project's moon file SHALL list the paths of another project for it
+sources of each project it depends on, the workspace's `Cargo.toml`,
+`Cargo.lock` and `rust-toolchain.toml`, and the root certificates' path
+alone. No project's moon file SHALL list another project's paths for it
 (a-test-tasks-key-changes-only-with-what-its-tests-read).
 
 #### Scenario: A change to a binary test
@@ -79,13 +79,25 @@ project's moon file SHALL list the paths of another project for it
 
 #### Scenario: A change to the shell alone
 
-- **WHEN** `devenv.nix` changes, and nothing else
+- **WHEN** `devenv.nix` changes, and neither the root certificates nor anything else does
 - **THEN** each Rust project's `test` replays from moon's cache
 
 #### Scenario: The bindings files
 
 - **WHEN** a file under `nix/tests/files` changes, and nothing else
 - **THEN** `command:test` runs again, and each other Rust project's `test` replays
+
+### Requirement: The tests take their root certificates from the shell
+
+`test`, `test-files` and `command:tools` SHALL give their tests the root
+certificates that the shell names, in `SSL_CERT_FILE`, so that none needs
+the computer's key store. The shell SHALL leave that variable as the
+person has it.
+
+#### Scenario: A key store that is shut
+
+- **WHEN** `moon run command:test` runs where the computer's key store cannot be read
+- **THEN** the tests that make the AWS SDK's client find the shell's root certificates, and pass
 
 ### Requirement: Each task that runs end_to_end extends one task that names what it builds
 
@@ -229,7 +241,7 @@ lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
 
 #### Scenario: The static checks
 

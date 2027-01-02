@@ -22,7 +22,7 @@ fn said(text: &str) -> Vec<String> {
 /// Each table that the file is held to: the lines before a key of it, `%`
 /// standing where the key is written, the table as an answer names it, and
 /// its keys.
-const TABLES: [(&str, Option<&str>, &Keys); 40] = [
+const TABLES: [(&str, Option<&str>, &Keys); 41] = [
     ("%", None, &TOP),
     ("[signers.main]\n%", Some("[signers.main]"), &SIGNER),
     ("[roots.acme]\n%", Some("[roots.acme]"), &ROOT),
@@ -155,6 +155,11 @@ const TABLES: [(&str, Option<&str>, &Keys); 40] = [
         Some("[adapters.fly.read]"),
         &DEFINITION_READ,
     ),
+    (
+        "[adapters.fly.keys.FLY_API_TOKEN]\n%",
+        Some("[adapters.fly.keys.FLY_API_TOKEN]"),
+        &DEFINITION_KEY,
+    ),
 ];
 
 /// Every known key of every table, each of its letters left out in turn,
@@ -218,7 +223,8 @@ fn unknown_key_is_never_a_name_the_writer_chooses() {
         "[projections]\necosytem = \"npm\"\n",
         "[[component]]\nname = \"chanels\"\noutputs = [\"tsk\"]\nprojections = { tsk = \"npm\" }\n",
         "[adapters.setings]\napply = [[\"a\"]]\nenv = { SETINGS = \"a\" }\n\
-         [adapters.setings.settings]\ntyp = {}\n[adapters.setings.runs]\nred = [[\"a\"]]\n",
+         [adapters.setings.settings]\ntyp = {}\n[adapters.setings.runs]\nred = [[\"a\"]]\n\
+         [adapters.setings.keys.PROVDER]\nprovider = \"a\"\n",
         "channels = 3\ncache = \"a\"\nsigners = []\ncomponent = 1\n[acceptance]\nrequire = \"a\"\n",
     ] {
         let (found, left) = walked(text);
@@ -514,6 +520,12 @@ fn a_former_name_is_refused_with_the_line_to_write() {
             "[cache]\nkeep_days = -1\n",
             "[cache] names keep_days, which is expire_after now: \
              write expire_after in its place, a whole number and one unit such as \"30d\"",
+        ),
+        (
+            "[adapters.fly]\ndrop = [\"FLY_*\"]\n",
+            "[adapters.fly] names drop, which is pass_env now: write pass_env in its place, \
+             a list of the variables of the host's that its runs need beside the few that each \
+             run sees, such as [\"NIX_CONFIG\"]",
         ),
     ] {
         assert_eq!(said(text), [words], "{text}");

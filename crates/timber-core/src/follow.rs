@@ -38,14 +38,15 @@ use crate::after::promotions;
 use crate::check::{self, Subject};
 use crate::moves::Counting;
 use crate::promotion::{moved, Asking, Move, Moving};
+use crate::release::{judged_at, newest_known, MOVE};
 use crate::{
-    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, recorded, After, History,
-    Landed, Refusing,
+    answer_json, channels_at, chosen, declared, is_prerelease, policy_at, policy_channels_at,
+    recorded, After, Governed, History, Landed, Refusing, VersionsOf,
 };
 
 /// What the policy's move on a publish is asked: the version, of the one
-/// component named or the only one declared, on the branch whose landed
-/// head holds the policy; the identity of the host running it, which
+/// component named or the only one declared, on the branch whose newest
+/// landing holds the policy; the identity of the host running it, which
 /// signs each move as one of its channel's promoters and is recorded as who asked; and the
 /// moment of the act, in seconds since the Unix epoch, so the core reads
 /// no clock.
@@ -103,22 +104,38 @@ fn each_channel<S: Serializer>(
 /// among them, and in the answer's order otherwise; a cycle, which the
 /// profile refuses and a fake may script, is taken in the answer's order.
 /// The answer's own where it cannot be read, so nothing is moved
-/// (a-channel-is-its-component-and-its-name).
+/// (a-channel-is-its-component-and-its-name). Of another branch than the
+/// default one, its own channel alone ([`Governed`]), which takes each version
+/// of that branch, all of them prereleases. A version of one branch moves no
+/// channel of another (each-bolt-moves-an-alpha-channel-of-its-own).
 pub fn following(
     seams: &Seams,
     landed: &Landed,
     component: &ComponentName,
     version: &Version,
 ) -> SeamResult<Vec<DeclaredChannel>> {
-    let prerelease = is_prerelease(version);
-    let mut left: Vec<DeclaredChannel> = channels_at(seams.policy.as_ref(), landed)?
+    // First, so that a branch whose name gives it no channel is refused
+    // whatever the version is.
+    let governed = Governed::of(seams, landed.branch())?;
+    let of = VersionsOf::branch(seams.landing.as_ref(), landed.branch())?;
+    let parsed = semver::Version::parse(version.as_str());
+    if parsed.is_ok_and(|version| VersionsOf::version(&version) != of) {
+        return Ok(Vec::new());
+    }
+    let takes_it = !is_prerelease(version) || !governed.is_the_default();
+    let channels = policy_channels_at(seams.policy.as_ref(), landed)?;
+    let mut left: Vec<DeclaredChannel> = governed
+        .moved_by_the_policy(channels)
         .into_iter()
         .filter(|c| {
             c.moves_on_publish()
                 && c.channel.component_name() == *component
-                && (c.promotes_from.is_some() || c.prereleases || !prerelease)
+                && (c.promotes_from.is_some() || c.prereleases || takes_it)
         })
         .collect();
+    for moved in &left {
+        governed.gate(seams.policy.as_ref(), &moved.channel)?;
+    }
     let mut ordered = Vec::with_capacity(left.len());
     while !left.is_empty() {
         let waits = |c: &DeclaredChannel| {
@@ -129,6 +146,35 @@ pub fn following(
         ordered.push(left.remove(next));
     }
     Ok(ordered)
+}
+
+/// What a person is told beside a publish of `branch`, or a move on one: the
+/// channels that its policy moves on a publish, though the branch has no version,
+/// and which branch decides. For a bolt, the channel of its own that its policy
+/// lacks. None for the default branch and for a
+/// branch with a channel of its own that its policy has, and none where a read
+/// of it does not answer, since the act's own answer says that.
+pub fn left_out(seams: &Seams, history: &History, branch: &Branch) -> Option<String> {
+    if seams.landing.default_branch().ok()? == *branch {
+        return None;
+    }
+    let governed = Governed::of(seams, branch).ok()?;
+    let landed = newest_known(seams, history, branch, &MOVE).ok()?.landed;
+    let channels = channels_at(seams.policy.as_ref(), &landed).ok()?;
+    if let Some(lacks) = governed.lacks(&channels) {
+        return Some(lacks);
+    }
+    let advice = governed.advice()?;
+    let moves = channels.iter().filter(|c| c.moves_on_publish());
+    let mut names: Vec<&str> = moves.map(|c| c.channel.name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    (!names.is_empty()).then(|| {
+        format!(
+            "{branch} has no versions, so none moves these channels of its policy: {}. {advice}",
+            names.join(", ")
+        )
+    })
 }
 
 /// The version `ask` names, its name resolved to its index first and its
@@ -160,7 +206,20 @@ pub fn follow_publish(
     history: &History,
     ask: &FollowPublish,
 ) -> SeamResult<PublishFollowed> {
-    follow_as(seams, history, ask, Start::Asked, history.head(&ask.branch))
+    let newest = newest_known(seams, history, &ask.branch, &MOVE);
+    follow_publish_at(seams, history, ask, newest.map(|known| known.landed))
+}
+
+/// [`follow_publish`] by the policy at `newest`, which the caller read as the
+/// newest landing of the branch that is known, to say as of when it is
+/// ([`crate::release::newest_known`]).
+pub fn follow_publish_at(
+    seams: &Seams,
+    history: &History,
+    ask: &FollowPublish,
+    newest: SeamResult<Landed>,
+) -> SeamResult<PublishFollowed> {
+    follow_as(seams, history, ask, Start::Asked, newest)
 }
 
 /// [`follow_publish`] for a publish that a clock may start again at one
@@ -173,7 +232,7 @@ pub(crate) fn follow_once(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
-    newest: &Revision,
+    newest: &Landed,
 ) -> SeamResult<PublishFollowed> {
     follow_as(seams, history, ask, Start::Again, Ok(newest.clone()))
 }
@@ -191,11 +250,11 @@ fn follow_as(
     history: &History,
     ask: &FollowPublish,
     start: Start,
-    head: SeamResult<Revision>,
+    head: SeamResult<Landed>,
 ) -> SeamResult<PublishFollowed> {
     let mut refusing = Refusing {
         branch: Some(ask.branch.clone()),
-        revision: head.clone().ok(),
+        revision: judged_at(&head, history, &ask.branch),
         component: ask.component.clone(),
         version: Some(ask.version.clone()),
         ..Refusing::of(Act::Promote, ask.at)
@@ -220,20 +279,20 @@ struct Found {
     revision: Revision,
 }
 
-/// The policy's move `ask` names, under the policy at `head`, its refusals of
+/// The policy's move `ask` names, under the policy at `at_head`, its refusals of
 /// the whole act unrecorded, `refusing` naming the component and the index it resolved;
 /// each channel's refusal recorded on its own.
 fn publish_followed(
     seams: &Seams,
     history: &History,
     ask: &FollowPublish,
-    (start, head): (Start, Revision),
+    (start, at_head): (Start, Landed),
     refusing: &mut Refusing,
 ) -> SeamResult<PublishFollowed> {
     // The head, landed
     // (the-policy-is-read-from-a-landed-revision), and the component it
     // declares (a-version-belongs-to-a-declared-component).
-    let at_head = Landed::check(seams.landing.as_ref(), &ask.branch, &head)?;
+    let head = at_head.revision().clone();
     let declared = declared(seams.policy.as_ref(), &at_head)?;
     let component = chosen(&declared, ask.component.as_ref(), &head)?;
     refusing.component = Some(component.name.clone());

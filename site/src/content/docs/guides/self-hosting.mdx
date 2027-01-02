@@ -295,7 +295,13 @@ sign_in = ["service_account_token"]
 
 `live` of `site` reads its keys from the vault `boomdrive-site-live`, and
 from no other place: neither an entry of SecretSpec's own file nor its
-default provider stands in for it. `timber init` makes the policy's two
+default provider stands in for it. In a job of GitHub Actions timber has its
+action mask each key that it read, line by line, before a program has it, so the
+job's log shows `***` where a program repeats one. An action that is too old for that
+gets no key read: the apply says so, changes nothing and exits 4, and is not tried
+again until you update the action and ask with `timber apply live --again`. On a host
+as in a job, timber's own answer and the drive's store show `<secret>` in the place of
+a key that a program repeats. `timber init` makes the policy's two
 lines work: it asks for each key and each sign-in, and keeps the address
 where the deploy runs, as
 [each installation's place](#each-installations-place) says.
@@ -685,6 +691,19 @@ starts it detached from the asker's terminal where none answers, and it
 ends once nothing has asked it for ten minutes. A second one finds the
 first holding the lock, says where it answers, and ends.
 
+### Two users on one computer
+
+Each user has a `timber serve` of their own, and one of them has the address:
+the one that came first. The other user's goes on without it. It syncs their
+stores, and every command that needs no address, a publish or an apply
+among them, works as before. `timber status` warns that another holds the
+address. `timber status --page` and the end of a `timber sync` that serves a
+layout to npm or Cargo say so too, and exit 3.
+
+Install no package through the address meanwhile, since the other user's
+timber answers there. Once that one has ended, yours takes the address by
+itself within seconds. The same holds where another program has the port.
+
 ### Keep it running as a service
 
 A process that ends when it is idle hears nothing that comes later. To
@@ -962,9 +981,13 @@ promotes_from = "beta"      # to a version beta has held
 So every component has `beta` and `stable` with no line written,
 declared all the same (102). The fragment can also hold a given off,
 with `held = true`, its own mark, which your file never writes. It holds
-none off today: the held givens are `alpha/*` and `lts/*`, a channel for
-each branch and for each line, never a single `alpha` or `lts`, and they
-come with pattern channels.
+none off today. A channel for each branch is a pattern that your file
+writes, such as `[channels."alpha/*"]`: it makes `alpha/x` for `bolt/x`, which
+[each preview of a bolt](/guides/integrations/targets/#a-preview-of-each-bolt)
+follows, and no file names `alpha/x`. A pattern's `branches` names bolts, `bolt/*`,
+since timber makes versions of the default branch and of bolts alone:
+`timber check` refuses any other branch there, and `timber publish` on one is
+refused.
 Each given channel in force requires no claim of its own beyond the
 claims each version requires, and its promoters, who may sign the
 policy's move of it, are the signers but people `[signers]` lets claim
@@ -1488,8 +1511,9 @@ the line says so, and `--json` carries the revision as `acceptance_at`:
 acceptance, read at 4f2a9c1…, which judged 7b0e3d9…
 ```
 
-`--branch` names another governed branch, and `--json` prints the
-answer as one document. It asks the landing, the policy and the signed
+`--branch` names another branch than the default one, such as a bolt. Its
+policy governs that branch's own channel alone, `alpha/x` for `bolt/x`, so
+that channel is the one shown. `--json` prints the answer as one document. It asks the landing, the policy and the signed
 policies alone and writes nothing (60); a head the branch has not merged
 is refused naming both, before the policy is read.
 
@@ -1500,7 +1524,8 @@ There is no gate. A host that signs as one of the channel's promoters runs
 of its own after `timber publish`, and that is the policy's move: it
 moves `beta`, and every auto channel of yours, of the version's
 component and of no other, a prerelease only those
-that take prereleases, each signed by the host's signer, a host key, a key
+that take prereleases, and a bolt's version, such as
+`0.31.0-bolt.my-feature.2`, that bolt's own channel alone, each signed by the host's signer, a host key, a key
 in a key service or a workflow's identity, which the channel's policy must
 name among its promoters (125, C.7 to C.10). A publish moves no channel and tells
 nothing to move one.
@@ -1844,8 +1869,97 @@ file holds, so one of them beside it is refused. `--json` is taken beside it, an
 The file's `drive` stands for `--drive`, so it wins over `TIMBER_DRIVE` and over the
 drive that keeps the repository, and the answer names the drive taken.
 
-`start` is the id of what started the apply. timber gives it back in its answer
-and does not check it.
+The file of an apply names no branch: the apply goes by the repository's own default
+branch, whatever its name.
+
+`start` is the id of the start that the apply runs under, as `--start` takes it.
+The next part says what a start is.
+
+**What starts a deploy.** Each `timber apply` runs under a start: an event in
+timber's store that names the installation, the version and the try. One rule,
+which timber, the cloud and the status page share, says when a start is due: the
+installation's channel moved, a try that could not read something has waited its
+time, or a person asked once more.
+
+- On a computer, `timber apply <installation>` writes the start that is due and
+  runs it. It records when the run began, and how it ended: `converged`, or
+  `refused`, `unreadable` or `absent` with the words of what stopped it. So
+  everyone on the drive can read how a deploy went, also one that failed.
+- In a CI job, the cloud writes the start and hands the job its id, and the job
+  runs `timber apply <installation> --start <id>`. A job with no start applies
+  nothing, exits 4 and says what to update. A job that someone hands the start of an
+  installation that the policy gives to a computer leaves it to that computer, exits
+  0 and says so.
+
+While a start of the cloud waits for its run, `timber apply <installation>` starts
+none beside it. It says until when that start waits, and names the command that runs
+it now: `timber apply <installation> --start <id>`.
+
+A scheduler can run the command as often as you like. Where it applies nothing, it
+says why, and its exit says whether the channel's version is there:
+
+| Exit | What it says |
+|---|---|
+| 0 | the version is there, another run is at work on it, a CI job left it to the computer that the policy names, or the channel names none; the line begins with `nothing:` |
+| 1 | the last deploy was refused, or the target runs something else: mend it and do what the answer names |
+| 3 | the last deploy could not read something and its next try waits, or the target can't be read |
+| 4 | the policy in timber's store doesn't declare the installation or has it follow another channel, or a CI job was given no start |
+
+A deploy that waits, for example, exits 3 and says until when:
+
+```text
+the start 019b2f1e-7c40-7a11-9e2d-3b5f6a7c8d90 of 0.4.0, try 1, ended unreadable: the vault is locked. Its next try starts at 2027-01-04T14:15:00Z, and `timber apply live --again` asks for it sooner
+```
+
+One deploy of an installation runs at a time, whichever computer runs it. A run
+holds its start for one hour at most: timber then ends the installation's
+programs and records the end as `unreadable`. The time that a computer sleeps
+counts. Where timber itself is ended, those programs end with it.
+
+Where timber can't write how the run ended, it says what is live and tries again
+until the hour is over. Ctrl-C then leaves only the record open. The run holds the
+installation until its hour is over, and each `timber apply` says until when.
+
+A drive with the cloud takes its order from the cloud, so timber waits up to 30
+seconds for the cloud to take the start before it touches anything. A computer
+that can't reach the cloud deploys nothing and gives the reason. A drive with no
+cloud needs none: the computer's own store is the order.
+
+**Once more.** A deploy that ended `refused` or `absent` isn't tried again until
+something changes, such as a move of the channel. Once you mended the cause, ask
+for it yourself:
+
+```sh
+timber apply live --again
+```
+
+It records that you asked, and then deploys at once. It serves as well for a
+deploy that waits for its next try, and where the target lost what timber put
+there: `timber apply live` then names what runs, and with `--again` the channel's
+version is put there again. While a deploy runs, it asks for nothing and says so. A
+CI job can't ask.
+
+It asks for a deploy that timber recorded. An installation whose deploys all came
+before timber recorded them has none to ask for, so both commands exit 1 and say
+what to do:
+
+```text
+No deploy of production-eu is recorded yet. Move its channel, or wait for the next version.
+```
+
+From its next version on, `--again` works for it too. For an installation that
+follows a pattern, name the channel's next version by a move, or start its preview
+from its bolt.
+
+**Read how it went.** `timber status` shows each installation's newest start
+beneath its line: the version, the try, and whether it waits, runs or stopped,
+with the reason and when the next try is, or that `--again` starts it. An
+installation that follows a pattern, such as `alpha/*`, shows the newest start of
+all its channels, with the channel's name, and each of them has starts of its own.
+`timber status --json` gives the same as the installation's `start`, null where there is
+none. Where the target's program failed, the reason says how it ended, and what it
+printed is in the run's own output alone, since it can hold a key. A program that is
+missing printed nothing, so the reason names it.
 
 **A build in AWS.** `codebuild` needs the release project's name and its
 region, once for the repository:
@@ -1865,8 +1979,7 @@ does, each naming the project. Your computer does not do the work in the
 build's place. So name `codebuild` only once a timber that starts it is out.
 
 **The workflow follows it.** Where `[publish]` names anything but
-`github-actions`, the timber workflow runs at no push and at no deletion of a
-branch. Only the cloud's dispatch runs it, for the installations that GitHub
+`github-actions`, the timber workflow runs at no push. Only the cloud's dispatch runs it, for the installations that GitHub
 Actions applies. So after a change of `[publish]`, write it again in the same
 change:
 
@@ -1943,8 +2056,10 @@ folder = "site"
 credentials = { CLOUDFLARE_API_TOKEN = "CLOUDFLARE_SITES" }
 ```
 
-Once it has landed, run `timber init` on that computer, which asks for the key of
-Cloudflare and for what opens [its place](#each-installations-place). `store` says
+Once it has landed, run `timber init` on that computer. It makes the vault and
+what opens it once you agree ([its place](#each-installations-place)). The key of
+Cloudflare can be one that you make yourself: the ask says what it must be allowed
+and shows the page that makes one. `store` says
 where the key is, and `sign_in` names what opens that place, on this computer as in
 a job. Then lock the two kinds there. Each launch of `timber/publish` makes the versions that are
 missing and moves `beta`, and each launch of `timber/apply` puts the version of
@@ -1980,7 +2095,8 @@ follows, the policy's revision with the claims that satisfied it, and,
 with `--json`, the statement a person signs and, in `signs`, the bytes
 to sign. It signs nothing and
 appends nothing, and asked again it answers the same move but for its
-moment.
+moment. Where the version is a bolt's, such as `0.3.0-bolt.x.1`, and the
+channel is `main`'s, the answer says so in one line, before anyone signs.
 
 A version that lacks a check is refused with the command that asks for
 it, here of the component `shop`:
@@ -2077,13 +2193,35 @@ has none, an older sluice made the landing, and timber can read no result
 of it: `timber push <revision>` refuses it, and `timber sync` renders no
 cache entry of it. Update sluice, and land again.
 
+### What a publish from the cache needs
+
+A publish and a sync take a file from the store only by the digest that a
+signed result names, and never by the name of its build alone. A repository
+that publishes from the store sets three things:
+
+1. In `.config/sluice.toml`, `push = "timber push {folder}"` under `[cache]`,
+   so that each run pushes its files and its signed result.
+2. In timber's policy, a `[signers.<name>]` table for whoever signs those
+   results, with `kinds = ["verdict"]` and each output's task in `checks`. The
+   policy before a landing judges it, so the table counts from the landing
+   after the one that adds it.
+3. A sluice later than 0.150.1, whose landing commits name the results.
+
+Where one of them is missing, the publish is refused and says so in one
+line. Once it is set, the next landing that changes the component is
+published: one that leaves the component as it is asks for the earlier
+landing's files again, and is refused too. `timber sync` answers that the entry is absent, so the task builds
+again. A landing with no result at all, under a policy that lists no signer
+of results, is built where it is published and needs none of the three.
+
 ### Two pushes by hand
 
 Two other forms are for you to run by hand, in the checkout that ran the
 checks. `timber push <revision>` writes the archives of each task that
 both the landing's passing verdicts and that checkout's own run name, and
 answers every other absent, naming the checkout. `timber push --left`
-writes what the checkout's own run left, and asks no landing.
+writes what the checkout's own run left, and asks no landing. A publish and a
+sync take what these wrote only where a signed result names its digest.
 
 ### The publish
 
@@ -2127,6 +2265,28 @@ has the repository's tools.
 checks built, so the push that ends each run is the one way its files
 reach the store, and a workflow of the repository's own publishes after
 the landing.
+
+#### A version's name that a publish refuses
+
+A bolt's version holds the bolt's whole name, such as
+`0.31.0-bolt.my-feature.2`, and a registry's tag holds 128 characters. A
+publish of a bolt whose version is longer is refused before a tag, a build
+or a write. Land the work on a bolt with a shorter name.
+
+A version is also refused where a tag of its name is at another commit. A
+plain number such as `v1.3.0` on a commit of a bolt that `main` does not
+hold is one: each later landing of `main` derives that number again, and is
+refused too. No tag is moved or removed. Land one merge on `main` that takes
+the tag's history in and none of its files:
+
+```sh
+git merge -s ours v1.3.0
+```
+
+The merge has to land as a merge commit, since a squash holds no history.
+`main`'s next version then comes after `v1.3.0`. Where `main` lands with no
+merge queue, timber then reads `v1.3.0` as a version that landed on `main`, and
+nothing that it prints says that a bolt made it. Say so in the merge's message.
 
 ### The run job's push
 
@@ -2215,6 +2375,19 @@ not:
 
 It reads no bindings file, opens no key, credential or store, reaches no
 network and runs no program, so it runs in any checkout.
+
+**The default branch.** timber makes versions of the remote's default branch
+and of bolts alone. Where your clone knows another default branch than `main`,
+the check warns, and its exit stays the same:
+
+```console
+$ timber check
+.config/timber.toml reads, and nothing in it is refused
+warning: Timber makes no version of main here. develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch. That is what this clone last read of origin: git remote set-head origin --auto reads it again.
+```
+
+It reads git's own copy, `refs/remotes/origin/HEAD`. A clone without that ref,
+as many CI jobs make, says nothing.
 
 **Keys that timber does not know.** A key that timber does not know, in
 any table of the file, is refused by its table and its name, with the
@@ -2340,6 +2513,14 @@ $ timber check
 - **Cache entries are kept for at least 14 days.** An earlier pass answers
   a check for 7 days, and its files have to outlive it. Write
   `expire_after = "14d"` or more in `[cache]`, or leave it out for the given `30d`.
+- **A channel pattern names bolts alone.** Write `branches = "bolt/*"` in
+  a table such as `[channels."alpha/*"]`, or take the table out: timber
+  makes versions of the default branch and of bolts, so nothing would move
+  the channel of any other branch.
+- **Main's prereleases sort after a bolt's version.** Where a channel
+  pattern takes bolts, `prerelease` in `[version]` is a word that sorts after
+  `bolt`, such as the given `pre`, `rc` or `next`. With `alpha` or `beta`, npm
+  and Cargo take `1.4.0-bolt.my-feature.1` for newer than `1.4.0-alpha.1`.
 - **Each workflow signer is the workflow that signs its kind.**
   `timber.yml` signs provenance and promotions, and the workflow of a
   pool of `.config/sluice.toml` signs verdicts, of the same repository. A
@@ -2421,9 +2602,9 @@ names `credentials = { CACHIX_AUTH_TOKEN = "CACHIX_BOOMDRIVE" }`:
 
 export const timberWorkflow = [
   "# Written by `timber init actions` from the policy beside it:",
-  "# a push of main or of a branch that a channel pattern names, the",
-  "# deletion of such a branch, and the cloud's dispatch each run this one",
-  "# job, whose one step is timber's action",
+  "# a push of main or of a branch that a channel pattern names, and the",
+  "# cloud's dispatch each run this one job, whose one step is timber's",
+  "# action",
   "# (every-merge-and-each-deploy-runs-one-timber-workflow). The job is",
   "# handed where the keys of the dispatch's installation are, as GitHub",
   "# gives it to that installation",
@@ -2439,7 +2620,6 @@ export const timberWorkflow = [
   "on:",
   "  push:",
   "    branches: [main, 'bolt/**']",
-  "  delete:",
   "  workflow_dispatch:",
   "    inputs:",
   "      drive: {required: true}",
@@ -2448,19 +2628,17 @@ export const timberWorkflow = [
   "      channel: {}",
   "      after: {}",
   "      machine: {}",
+  "      start: {}",
   "permissions: {}",
   "jobs:",
   "  timber:",
-  "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))",
   "    runs-on: ${{ inputs.machine || 'ubuntu-latest' }}",
+  "    timeout-minutes: 60",
   "    environment:", // boom: allow environment
   "      name: ${{ inputs.environment && format('{0}-{1}', inputs.component || 'repository', inputs.environment) || '' }}", // boom: allow environment
   "      deployment: false",
   "    concurrency:",
-  // The group of every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
-  // proposed, which ends it with the component. It departs from the
-  // accepted @cd1675e7209f until the person accepts @7f26827cd36a.
-  "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
+  "      group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
   "      cancel-in-progress: false",
   "    permissions:",
   "      contents: write",
@@ -2479,23 +2657,24 @@ export const timberWorkflow = [
 <Code code={timberWorkflow} lang="yaml" title=".github/workflows/timber.yml" />
 
 **What starts it.** A push of `main`, and of each branch a channel
-pattern names, its `branches = "bolt/*"` written `'bolt/**'`; the
-deletion of such a branch, which the job's `if` takes for those branches
-alone; and the cloud's dispatch, whose inputs are `drive`, `component`,
-the installation's name, `channel`, `after` and `machine`, and no other.
-With no channel pattern, the push names `main` alone and the workflow
-runs on no deletion. timber's action publishes a push of `main` today: a
+pattern names, its `branches = "bolt/*"` written `'bolt/**'`; and the
+cloud's dispatch, whose inputs are `drive`, `component`,
+the installation's name, `channel`, `after`, `machine` and `start`, and no
+other. `start` is the start that the job's apply runs under, and the job ends
+within the hour that a run may hold it.
+With no channel pattern, the push names `main` alone. The deletion of a
+branch runs nothing. timber's action publishes a push of `main` today: a
 bolt's run waits on timber-action to publish a bolt's push, and is
 refused until then, so a repository declares a channel pattern once its
 bolts should publish.
 
 **The machine.** The job runs on the machine the dispatch names, and on
-`ubuntu-latest` on a push, a deletion or a dispatch that names none.
+`ubuntu-latest` on a push or a dispatch that names none.
 
 **The installation's secrets.** On a dispatch the job names the GitHub
 environment of the installation the dispatch applies, {/* boom: allow environment */}
 `<component>-<installation>`, so it reads that installation's secrets
-alone; a push or a deletion names none and reads none. The component is
+alone; a push names none and reads none. The component is
 `repository` where the repository declares none. The job also takes the
 variable `SECRETSPEC_PROVIDER` that `timber init` keeps there, the address
 of the installation's keys. It names it with `deployment: false`, so GitHub records no
@@ -2503,12 +2682,8 @@ deployment of the job's: timber's action records each apply itself,
 with the job's `deployments: write`. A custom deployment protection rule
 on that set of secrets fails the job.
 
-{/* As every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a,
-proposed, says. It departs from the accepted @cd1675e7209f until the
-person accepts @7f26827cd36a. */}
-**One run at a time.** The pushes and the deletion of one branch share
-a concurrency group, so a deleted branch's close runs after its last
-publish; a dispatch's apply of an installation, channel and component
+**One run at a time.** The pushes of one branch share a concurrency
+group; a dispatch's apply of an installation, channel and component
 has one, and a follow of an `after` channel, channel and component has
 one, so each component's follow of a channel runs one at a time, and a
 follow of one component never takes the place of another's. No running
@@ -2599,7 +2774,8 @@ An installation's keys are the credentials that its target names and the
 `credential` of each integration that is told of its deploys. A credential
 that is the job's own token is none of them. They are in one place at a
 provider: a vault, a project or a path. A person makes each place and
-the sign-in that reads it, once. The policy says where the places are:
+the sign-in that reads it, once, or `timber init` does,
+[in 1Password](#a-new-place-in-1password). The policy says where the places are:
 
 ```toml
 [secrets]
@@ -2629,10 +2805,15 @@ again after any change of the policy. For an installation that has a key, it
 does this in order:
 
 1. It reads through SecretSpec, by the person's own session, which keys the
-   place holds. Where it cannot read the place it does nothing more for
-   that installation.
+   place holds. Where it cannot read the place, and cannot make it as
+   [below](#a-new-place-in-1password), it does nothing more for that
+   installation.
 2. It asks for each key that is missing, which is not shown, and stores it
-   in the place.
+   in the place, whose whole address the ask names first. A `dotenv://` or
+   `file://` address keeps it in plain text, so the ask says that too, and a
+   file in a checkout that git tracks or does not ignore is refused. Where the adapter's definition says so, the ask names what
+   the key must be allowed and the page that makes one, and the key is tried
+   at its provider before it is stored.
 3. It makes the place's fingerprint key, `TIMBER_FINGERPRINT_KEY`, where
    there is none. It is timber's own, and no output shows it.
 4. It asks for each sign-in that is missing where the installation's deploy
@@ -2657,6 +2838,89 @@ absent. With no terminal, or with `--json`, it asks nothing, does the rest
 and names what is missing, so an agent can run it first and leave the
 asking to a person. No output holds a key or a sign-in.
 
+#### A new place in 1Password
+
+Where `store` is an address of 1Password's, `onepassword+token://` or
+`onepassword://`, `timber init` also makes the place. A new installation then
+needs one run at a terminal:
+
+export const timberInitMakes = [
+  "$ timber init",
+  "api/live lacks:",
+  "  the vault acme-api-live, in 1Password, account acme.1password.com",
+  "  a sign-in for this computer, which reads that vault alone",
+  "? make them? (y/N) y",
+  "FLY_API for api/live goes into onepassword+token://acme-api-live",
+  "FLY_API for api/live: the repository's definition of fly says: a key of Fly.io's, which must be allowed: Deploy, on one app; make one on fly.io: https://fly.io/dashboard/personal/tokens",
+  "? FLY_API for api/live: ********",
+  "from the policy at main's landed head, 3f2a9c1…",
+  "api/live is run by the kind timber/apply: its place holds 1 of 1 key, and its sign-in is in this host's weir store",
+  "made the vault acme-api-live for api/live, in 1Password, account acme.1password.com",
+  "made a sign-in for this computer to acme-api-live for api/live, in 1Password, account acme.1password.com",
+].join("\n");
+
+<Code code={timberInitMakes} lang="console" wrap />
+
+- It lists all that it can make, for every installation, and asks once. A no
+  makes nothing, and it asks for each key and sign-in instead.
+- **The vault** is made only where the account has none of its name. Its
+  description says `made by timber init for <owner>/<name>`. One that stands is
+  left as it is, and two of one name are refused.
+- **The sign-in** is the token of a service account that may read the items of
+  that vault and nothing else. Each computer gets one of its own, and GitHub
+  another. It is made only for a vault whose description names this
+  repository: for a vault that you made, it asks you for a sign-in.
+- With several accounts it asks which, and keeps your choice for the next run.
+- What it made and could not keep, it names with its account, for you to delete.
+- A second run makes nothing that stands, and asks nothing.
+
+It runs 1Password's own `op`, version 2, from your `PATH` and never one of the
+checkout. In 1Password's app, turn on **Settings → Developer → Integrate with
+1Password CLI**, and allow it when the app asks, which can be twice in one run.
+Your account must be one that may make vaults and service accounts: where
+1Password refuses, `timber init` says so in its words and asks you for the rest. No
+variable of the shell's that begins with `OP_` reaches the runs that make a
+thing. SecretSpec reads the vault with `op` too, so leave
+`OP_SERVICE_ACCOUNT_TOKEN` unset.
+
+With no terminal, or with `--json`, nothing is made. At any other provider you
+make the place and the sign-in yourself.
+
+#### What an ask says of a key
+
+An adapter's definition can say, for each variable that a key goes in, whose key
+it is, what it must be allowed and where one is made. timber's own
+`cloudflare_workers` does. In a definition of your repository or your host, write:
+
+```toml
+[adapters.fly.keys.FLY_API_TOKEN]
+provider = "Fly.io"
+rights = "Deploy, on one app"
+page = "https://fly.io/dashboard/personal/tokens"
+```
+
+`page` is an `https` address. `timber init` shows it whole, with its host, and
+never opens it. The ask begins with whose definition says it, where it is not
+timber's. `provider` and `rights` hold no address and no character that a person
+cannot see. `--json` gives the same for each missing key, under `needs`. A definition of yours can name nothing that makes or
+runs a thing there: `programs`, `place` and the like are refused.
+
+#### A sign-in from a program
+
+`timber init --sign-in-stdin <component>/<installation>` takes one
+installation's sign-in from standard input, one line for each name in `sign_in`
+and in their order, and puts it with the address where the deploy runs, over
+one that stands. It asks nothing and sets up nothing else:
+
+```console
+$ op read "op://Private/site live/credential" | timber init --sign-in-stdin site/live
+```
+
+A terminal, an empty line, or another number of lines is refused, and nothing is
+put.
+
+#### Where the sign-in is kept
+
 **An apply opens each place with these sign-ins**, once it has checked the
 kept address, as
 [each installation's credentials](#each-installations-credentials) says. A
@@ -2672,9 +2936,13 @@ address in the variable `SECRETSPEC_PROVIDER`; and timber's mark, the
 variable `TIMBER_INSTALLATION`. An installation with no key, or with only the
 job's own token, has one with its mark alone. The reviewers and
 the wait that a person sets there stay. A marked one that no installation
-of the policy needs is removed, and the keys at the provider are left.
+of the policy needs is in the list that the command shows, and is removed
+only after your yes. A run without a terminal, or with `--json`, removes none
+and names each that stands. The keys at the provider are left.
 Where the repository has no variable `TIMBER_DRIVE`, the command sets it to
 the command's drive: `--drive`, else the drive that keeps the repository.
+Where no installation runs there and `gh` is not signed in, the command says
+in one line that it did not look for a place to remove, and ends well.
 
 **A deploy that a host runs.** For any other `runs` but a CI service, run
 the command on the host that applies the installation. The sign-in and the

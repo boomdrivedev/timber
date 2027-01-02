@@ -10,6 +10,23 @@ but the host's copy (36, 56, 58 to 60, 134, core.31).
 
 ## Requirements
 
+### Requirement: Status names the merges that wait for a version
+
+Status SHALL show, under each component that the policy at the branch's landed
+head declares, each merge of the branch that changed it since its newest
+version, the newest first, and nothing where none did. Merges that cannot be
+read SHALL be that component's answer and stop no other part.
+
+#### Scenario: Two merges with no version
+
+- **WHEN** two merges changed `lib` since its newest version, and a page of documents merged after them
+- **THEN** status shows under `lib` that 2 merges wait for the next version, by name, and `--json` holds them under `waiting`
+
+#### Scenario: The next version is made
+
+- **WHEN** a later merge of `lib` is published
+- **THEN** status shows no merge that waits for `lib`
+
 ### Requirement: Status shows every channel the policy declares
 
 Status SHALL answer, for the branch asked (by default `main`), the
@@ -39,6 +56,18 @@ index, or that it is empty (31, 101).
 
 - **WHEN** the local branch's head is a revision the landing has not landed
 - **THEN** the channels' part is refused naming the branch and the revision, and the record's part still answers
+
+### Requirement: Status of a branch shows its own channel and preview
+
+Where status is asked of another branch than the default one, it SHALL show the
+branch's own channel and preview alone, and `timber policy` the branch's own
+channel alone
+(`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
+
+#### Scenario: A bolt's status
+
+- **WHEN** `bolt/x`'s policy names `beta` and `alpha/x`, and `timber status --branch bolt/x` runs
+- **THEN** it shows `alpha/x` and the preview of `bolt/x`, and neither `beta` nor what follows it
 
 ### Requirement: Each channel shows the chain that put it there
 
@@ -162,7 +191,13 @@ head was read: from the landing itself, or from the host's copy as last
 fetched, with when it was fetched, as a time in UTC, and the remote's words verbatim; the
 channels SHALL then be shown as for a landing read from its remote, on
 the command line, in its JSON and on the host's page alike (36, 56, 57,
-60, 77).
+60, 77). Where git's own copy alone holds the head, it SHALL say `merged` with
+the commit's time.
+
+#### Scenario: A pull, and then no remote
+
+- **WHEN** a pull brought the head, which timber's copy lacks, and the remote does not answer
+- **THEN** status says `landing: merged <time>`, the commit's, with the remote's words, and never that it was fetched then
 
 #### Scenario: The landing's remote cannot be reached
 
@@ -377,12 +412,17 @@ A channel that requires no check SHALL carry no such part.
 
 ### Requirement: The newest version is of the channel followed
 
-The version whose checks status shows SHALL be the newest, by semantic
-version, that the chain of the channel it is bound to moved to; for a
-channel bound to none, the newest that its component's record holds as
-published. Its revision SHALL be the one its record names. Where there is
-none, the checks SHALL be answered absent naming the channel followed or
-the component.
+The version whose checks status shows SHALL be the newest that the chain of
+the channel it is bound to moved to; for a channel bound to none, the newest
+that its component's record holds as published. It SHALL be one of the
+default branch's own, or of the bolt whose own the channel is. Its revision
+SHALL be the one its record names. Where there is none, the checks SHALL be
+absent naming the channel followed or the component.
+
+#### Scenario: A bolt published a higher number
+
+- **WHEN** `main` published 1.4.0-alpha.2 and `bolt/x` 1.4.0-bolt.x.1 and 1.5.0-bolt.x.1, and `stable` is bound to no channel
+- **THEN** status shows the checks of 1.4.0-alpha.2 for `stable`
 
 #### Scenario: beta moved back
 

@@ -7,13 +7,34 @@
 
 use std::ffi::OsString;
 
-use timber_seams::{Installation, KeptAddresses, Seam, SeamError, SeamResult, Source};
+use timber_seams::{
+    sign_in_variable, Installation, KeptAddresses, Seam, SeamError, SeamResult, Source,
+};
 
 use super::host::ThisHost;
 use super::{mark, Local, ADDRESS_VARIABLE};
 
 /// The variable GitHub sets to `true` in each job of its Actions.
 const IN_A_JOB: &str = "GITHUB_ACTIONS";
+
+/// The variables that a CI service sets in each job of its own, or by which a job
+/// proves who it is, whichever service's.
+const OF_A_JOB: [&str; 14] = [
+    IN_A_JOB,
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ACTIONS_RUNTIME_TOKEN",
+    "SIGSTORE_ID_TOKEN",
+    "CODEBUILD_BUILD_ID",
+    "CI_JOB_TOKEN",
+    "GITLAB_CI",
+    "BUILDKITE",
+    "CIRCLECI",
+    "JENKINS_URL",
+    "TF_BUILD",
+    "TEAMCITY_VERSION",
+    "CI",
+];
 
 /// Whether the process whose variables `variable` answers is a GitHub
 /// Actions job: where a deploy's address and its sign-ins come from its
@@ -61,6 +82,15 @@ impl KeptAddresses for Kept {
         let of = mark(&installation.channel.component_name(), &installation.name);
         (self.host)()?.address(&of)
     }
+
+    fn job(&self, sign_ins: &[String]) -> Option<String> {
+        let says_so = |name: &String| {
+            (self.variable)(name).is_some_and(|set| !set.is_empty() && set != "false" && set != "0")
+        };
+        let services = OF_A_JOB.map(str::to_string).into_iter();
+        let opens = sign_ins.iter().map(|name| sign_in_variable(name));
+        services.chain(opens).find(says_so)
+    }
 }
 
 #[cfg(test)]
@@ -104,6 +134,39 @@ mod tests {
     fn host(store: &InMemory, root: &Path) -> impl Fn() -> SeamResult<ThisHost> {
         let (store, root) = (store.clone(), root.to_path_buf());
         move || Ok(store.host(&root, "shop"))
+    }
+
+    // Requirement: A host or a job says whether it is a job
+
+    #[test]
+    fn a_job_of_any_service_is_told_by_the_variable_that_shows_it() {
+        let sign_ins = ["access_token".to_string()];
+        let shown = |set| Kept::of(variables(set), no_host).job(&sign_ins);
+        for (set, by) in [
+            (
+                &[("CI", "true"), ("GITHUB_ACTIONS", "true")][..],
+                "GITHUB_ACTIONS",
+            ),
+            (
+                &[("ACTIONS_ID_TOKEN_REQUEST_URL", "https://run")],
+                "ACTIONS_ID_TOKEN_REQUEST_URL",
+            ),
+            (&[("CODEBUILD_BUILD_ID", "site:1")], "CODEBUILD_BUILD_ID"),
+            (&[("CI", "1")], "CI"),
+            (
+                &[("TIMBER_SIGN_IN_ACCESS_TOKEN", "s1")],
+                "TIMBER_SIGN_IN_ACCESS_TOKEN",
+            ),
+        ] {
+            assert_eq!(shown(set).as_deref(), Some(by));
+        }
+        for computers in [
+            &[][..],
+            &[("CI", ""), ("GITHUB_ACTIONS", "false")],
+            &[("AWS_PROFILE", "mine"), ("GITHUB_TOKEN", "mine")],
+        ] {
+            assert_eq!(shown(computers), None);
+        }
     }
 
     #[test]

@@ -13,10 +13,14 @@ use timber_seams::{
 use timber_verify::checking::Versions;
 use timber_verify::run::Run;
 
-use crate::check::{self, Gathered, Subject};
+use crate::check::{self, Chained, Gathered, Subject};
 use crate::names;
 use crate::promotion::{head_move, held};
-use crate::{is_of_notes, newest, reporters, tell, History, Landed, Newest, Provenance, LOCAL};
+use crate::release::{newest_known, newest_landed, AsOf, NewestKnown, APPLY};
+use crate::{
+    acted_reports, is_of_notes, newest_of, reporters, tell, Governed, History, Landed, Newest,
+    Provenance, LOCAL,
+};
 
 /// One apply as a person is shown it before it is made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,6 +34,9 @@ pub struct ApplyShown {
     /// carries, in the order of its artifacts.
     pub built_by: Vec<BuiltBy>,
     pub policy: PolicyShown,
+    /// As of when that policy is known, where the landing's remote does not
+    /// answer; none where it is the newest landing's.
+    pub as_of: Option<AsOf>,
 }
 
 /// What the installation runs, by its newest report that counts.
@@ -78,6 +85,36 @@ pub struct ChangedLine {
     pub text: String,
 }
 
+/// How the yes to an apply is given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Yes {
+    /// By a person who reads what is shown and then types it.
+    Typed,
+    /// Before anything is shown, or by no one.
+    Given,
+}
+
+impl Yes {
+    /// The newest landing of `branch`, whose policy an apply takes. Where the
+    /// landing's remote does not answer, only a person who is told so and then
+    /// types their yes may go on by the newest one known here
+    /// (the-policy-is-read-from-a-landed-revision).
+    pub fn newest(
+        self,
+        seams: &Seams,
+        history: &History,
+        branch: &Branch,
+    ) -> SeamResult<NewestKnown> {
+        match self {
+            Yes::Typed => newest_known(seams, history, branch, &APPLY),
+            Yes::Given => newest_landed(seams, history, branch).map(|landed| NewestKnown {
+                landed,
+                as_of: None,
+            }),
+        }
+    }
+}
+
 /// What an apply shows, and what it was read from: a person's yes is to
 /// this and to nothing else.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,6 +123,8 @@ pub(crate) struct Agreed {
     /// The claim of the move at the channel's head.
     head: Digest,
     policy: PolicyDigests,
+    /// The default branch's, where the branch is another.
+    placed_by: Option<PolicyDigests>,
     /// The newest report that counts.
     reported: Option<Digest>,
 }
@@ -96,6 +135,11 @@ pub(crate) struct Checked<'a, 'g> {
     pub(crate) history: &'a History,
     pub(crate) branch: &'a Branch,
     pub(crate) at_head: &'a Landed,
+    /// What the branch may reach, and where that is placed.
+    pub(crate) governed: &'a Governed,
+    /// As of when the policy there is known, where the remote does not answer.
+    pub(crate) as_of: Option<&'a AsOf>,
+    pub(crate) yes: Yes,
     pub(crate) component: &'a Component,
     pub(crate) channel: &'a ChannelId,
     pub(crate) installation: &'a InstallationName,
@@ -121,7 +165,10 @@ impl Checked<'_, '_> {
             ),
             None => {
                 let policy = self.seams.policy.as_ref();
-                let tables = policy.written_for(head, self.channel, self.installation)?;
+                let (at_head, installation) = (self.at_head, self.installation);
+                let tables =
+                    self.governed
+                        .written_for(policy, at_head, self.channel, installation)?;
                 let before = match self.runs {
                     true => RunsBefore::Unreported,
                     false => RunsBefore::Nothing,
@@ -140,17 +187,29 @@ impl Checked<'_, '_> {
                 before,
                 built_by: self.built_by()?,
                 policy,
+                as_of: self.as_of.cloned(),
             },
             head: self.head.clone(),
             policy: self.seams.policy.signed_over(head)?.digests(),
+            placed_by: self.governed.placed_by(self.seams.policy.as_ref())?,
             reported: newest.map(|newest| newest.claim),
         })
     }
 
     /// Whether the branch, the channel or what the installation runs moved
-    /// since `agreed` was read, so what was shown may stand no more.
+    /// since `agreed` was read, so what was shown may stand no more. So too
+    /// where the remote stopped answering since, or named a newer landing that
+    /// could not be read, which the person was not told.
     pub(crate) fn moved(&self, agreed: &Agreed) -> SeamResult<bool> {
-        if self.history.head(self.branch)? != *self.at_head.revision() {
+        let known = self.yes.newest(self.seams, self.history, self.branch)?;
+        let told = known.as_of.as_ref().is_none_or(|now| {
+            let told = |shown: &&AsOf| now.newer.is_none() || shown.newer == now.newer;
+            self.as_of.filter(told).is_some()
+        });
+        if !told
+            || known.landed.revision() != self.at_head.revision()
+            || self.governed.moved(self.seams)?
+        {
             return Ok(true);
         }
         let chain = held(self.seams.drive_store.as_ref(), self.channel)?;
@@ -165,13 +224,13 @@ impl Checked<'_, '_> {
     /// does.
     fn newest(&self) -> SeamResult<Option<Newest>> {
         let reporters = reporters(self.seams, self.at_head)?;
-        match newest(
-            self.seams,
+        let mut reports = acted_reports(
+            &Chained(self.seams.drive_store.as_ref()),
             self.installation,
             &self.component.name,
-            &reporters,
-            None,
-        ) {
+        )?;
+        self.governed.of_its_place(&mut reports, &self.channel.name);
+        match newest_of(self.seams, &reporters, &reports, None) {
             Ok(counted) => Ok(Some(counted.newest)),
             Err(SeamError::Absent(_)) => Ok(None),
             Err(not) => Err(not),

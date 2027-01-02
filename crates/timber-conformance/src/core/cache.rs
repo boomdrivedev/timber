@@ -224,8 +224,8 @@ fn output(name: &str, revision: &Revision) -> Output {
     }
 }
 
-/// `revision` landed with passing verdicts on both outputs, and each
-/// output's cache entry written at its build identity; the entries.
+/// `revision` landed with passing verdicts on both outputs, each naming the
+/// output's cache entry, which is written at its build identity; the entries.
 fn written(world: &FakeWorld, revision: &Revision) -> Vec<CacheEntry> {
     landed(world, revision);
     OUTPUTS
@@ -237,6 +237,7 @@ fn written(world: &FakeWorld, revision: &Revision) -> Vec<CacheEntry> {
                 &format!("the write of {build}"),
             );
             assert_eq!(answer.held_at, None, "the write of {build} found it held");
+            world.names_file(&build, &answer.entry.digest);
             answer.entry
         })
         .collect()
@@ -284,6 +285,14 @@ fn renders(world: &FakeWorld, ecosystem: &str) -> Vec<Vec<(String, String)>> {
         .collect()
 }
 
+/// The landing as `world` reads it names each of `entries`, which another
+/// host's run pushed.
+fn named_in(world: &FakeWorld, entries: &[CacheEntry]) {
+    for entry in entries {
+        world.names_file(&entry.build, &entry.digest);
+    }
+}
+
 /// A second host: a world of its own, sharing only `world`'s store.
 fn second_host(world: &FakeWorld) -> FakeWorld {
     let mut second = FakeWorld::new();
@@ -295,6 +304,7 @@ fn written_on_one_host_read_on_another(world: &FakeWorld) {
     let entries = written(world, &world.start);
     let second = second_host(world);
     landed(&second, &world.start);
+    named_in(&second, &entries);
     let answer = synced(&second, &world.start);
 
     let expected: Vec<Vec<(String, String)>> = entries
@@ -647,6 +657,7 @@ fn a_landings_archives_pushed_and_synced_on_another_host(world: &FakeWorld) {
 
     let second = second_host(world);
     second.land(&world.start, &verdicts);
+    named_in(&second, &entries);
     let synced = synced(&second, &world.start);
     let expected: Vec<Vec<(String, String)>> = entries
         .iter()
@@ -871,6 +882,7 @@ fn pushed_before_the_landing_published_elsewhere(world: &FakeWorld) {
     // landed revision from the store alone.
     let second = second_host(world);
     landed(&second, &second.head);
+    named_in(&second, &entries);
     for projection in second.fakes.projections.values() {
         for build in &builds {
             projection.no_archive(build);
@@ -997,9 +1009,10 @@ fn listed(world: &FakeWorld) -> Vec<BuildId> {
 }
 
 /// A revision `main` landed after the head, with no verdict, so the
-/// head's is a landing before `main`'s newest.
+/// head's is a landing before `main`'s newest: a commit of the history, since a
+/// follow reads the policy at the newest landing.
 fn landed_after_the_head(world: &FakeWorld) -> Revision {
-    let later = Revision::new(format!("{:040x}", 0x1a7e5));
+    let later = world.grow();
     world.land(&later, &[]);
     later
 }
@@ -1576,13 +1589,16 @@ fn an_entry_held_already_the_store_left_unread(world: &FakeWorld) {
 /// and its build identity.
 fn an_entry_neither_store_holds(world: &FakeWorld) {
     let (left, site, server) = moved_from_first(world);
+    let file = ok(left.resolve(&cache_name(&server)), "first's entry");
     left.forget(&cache_name(&server));
     let publish = ok(world.publish(&world.ask(&world.head)), "the publish");
     let moved = publish.moved.expect("the publish read no move");
+    let lacked = timber_core::cache_name_at(&server, &file);
     assert!(
         moved
             .entries
-            .contains(&(server.clone(), MovedEntry::NotHeld)),
+            .iter()
+            .any(|(entry, e)| cache_name(entry) == lacked && *e == MovedEntry::NotHeld),
         "the entry in neither store was not answered not held: {moved:?}"
     );
     assert!(

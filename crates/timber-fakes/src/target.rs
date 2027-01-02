@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use timber_seams::{
     Adapters, AppliedBy, CredentialName, Digest, Given, Head, Installation, InstallationName,
     OutputName, OutputSetting, Running, Seam, SeamError, SeamResult, Secret, Source, Target,
-    TargetProfile, Verified,
+    TargetPlace, TargetProfile, Verified, CHANNEL_SLUG,
 };
 
 use crate::Fake;
@@ -56,9 +56,12 @@ pub struct TargetState {
     notes: BTreeMap<InstallationName, String>,
     taken: BTreeMap<InstallationName, Digest>,
     keeps_moves: bool,
+    place: Option<TargetPlace>,
+    place_in: Option<String>,
     given_by: Vec<AppliedBy>,
     now: String,
     handed: BTreeMap<CredentialName, Secret>,
+    withheld: Option<BTreeSet<CredentialName>>,
 }
 
 /// A target in memory.
@@ -88,9 +91,12 @@ impl FakeTarget {
                 notes: BTreeMap::new(),
                 taken: BTreeMap::new(),
                 keeps_moves: false,
+                place: None,
+                place_in: None,
                 given_by: Vec::new(),
                 now: "2026-01-01T00:00:00Z".into(),
                 handed: BTreeMap::new(),
+                withheld: None,
             },
         )
     }
@@ -164,6 +170,25 @@ impl FakeTarget {
         self.state().keeps_moves = true;
     }
 
+    /// From now the target puts every channel's version at `place`, and
+    /// `setting` would give each channel a place of its own, where one is.
+    pub fn puts_every_channel_at(&self, place: impl Into<String>, setting: Option<&str>) {
+        self.state().place = Some(TargetPlace {
+            place: place.into(),
+            also: None,
+            setting: setting.map(str::to_string),
+            holds_the_channel: setting.is_some(),
+            not_taken: None,
+        });
+    }
+
+    /// From now the target puts an installation at the place that its setting
+    /// `key` fills to, `{{channel}}` and `{{channel_slug}}` its channel, as an
+    /// adapter fills them.
+    pub fn puts_each_at_its(&self, key: impl Into<String>) {
+        self.state().place_in = Some(key.into());
+    }
+
     /// An apply from now converges at `when`, an RFC 3339 time.
     pub fn at(&self, when: impl Into<String>) {
         self.state().now = when.into();
@@ -174,6 +199,12 @@ impl FakeTarget {
     /// (timber-keeps-no-credential).
     pub fn handed(&self) -> BTreeMap<CredentialName, Secret> {
         self.state().handed.clone()
+    }
+
+    /// What the last operation that was handed credentials was told to withhold
+    /// from its programs ([`Given::withheld`]).
+    pub fn withheld(&self) -> Option<BTreeSet<CredentialName>> {
+        self.state().withheld.clone()
     }
 
     /// `installation`'s settings name the credentials `names`,
@@ -208,6 +239,7 @@ fn runs(installation: &Installation) -> String {
 impl TargetState {
     /// Each credential of `given` kept, as the target's tool is handed it.
     fn hand(&mut self, given: &Given) {
+        self.withheld = given.withheld().cloned();
         for name in given.names() {
             if let Some(secret) = given.secret(name) {
                 self.handed.insert(name.clone(), secret.clone());
@@ -451,6 +483,26 @@ impl Target for FakeTarget {
             s.settings(installation, source)?;
             s.outputs(installation, source)
         })
+    }
+
+    /// The place that a test said it puts every channel at, or that the setting
+    /// which a test named fills to.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let state = self.state();
+        let Some(key) = &state.place_in else {
+            return Ok(state.place.clone());
+        };
+        let channel = &installation.channel.name;
+        let written = installation.settings.get(key).and_then(Value::as_str);
+        Ok(written.map(|written| TargetPlace {
+            place: written
+                .replace("{{channel}}", channel.as_str())
+                .replace(&format!("{{{{{CHANNEL_SLUG}}}}}"), &channel.slug()),
+            also: None,
+            setting: Some(key.clone()),
+            holds_the_channel: true,
+            not_taken: None,
+        }))
     }
 }
 

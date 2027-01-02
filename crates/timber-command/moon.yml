@@ -3,7 +3,7 @@ $schema: 'https://moonrepo.dev/schemas/project.json'
 language: 'rust'
 # The last three are for the tests alone: the bindings files that the flake's
 # module renders, the herdr plugin's documents, and the Boomdrive plugin's kinds.
-dependsOn: [seams, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}, {id: 'plugin-boomdrive', scope: 'development'}]
+dependsOn: [seams, starts, verify, core, fakes, conformance, {id: 'nix', scope: 'development'}, {id: 'plugin-herdr', scope: 'development'}, {id: 'plugin-boomdrive', scope: 'development'}]
 
 # Each task run by hand that builds a program builds it in a target folder of
 # its own, so it writes no program that a test of another run starts.
@@ -62,7 +62,7 @@ tasks:
     extends: 'end-to-end'
     script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
     inputs: ['project://plugin-herdr?group=documents', 'project://plugin-boomdrive?group=kinds', '/.prototools', '/devenv.nix', '/devenv.lock']
-    env: {CARGO_TARGET_DIR: 'target/tools'}
+    env: {CARGO_TARGET_DIR: 'target/tools', SSL_CERT_FILE: '${TIMBER_TEST_CERTIFICATES}'}
     tags: [check-tools]
   # Each task from here to `cachix` runs against a live service that the host
   # names in devenv.local.nix, and refuses to run on a host that names none.
@@ -138,6 +138,28 @@ tasks:
     env: {CARGO_TARGET_DIR: 'target/setup-github'}
     options: {cache: false}
     tags: [check-setup-github]
+  # What timber's own onepassword definition makes, in the 1Password account
+  # that the host names by its id: a vault, its mark and a service account,
+  # read back, and the vault deleted. It names the service account, which `op`
+  # cannot delete, for the person to delete.
+  setup-onepassword:
+    extends: 'end-to-end'
+    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::setup_onepassword:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_SETUP_ONEPASSWORD', '/devenv.nix', '/devenv.lock']
+    env: {CARGO_TARGET_DIR: 'target/setup-onepassword'}
+    options: {cache: false}
+    tags: [check-setup-onepassword]
+  # What timber's own cloudflare_workers definition makes, in the Cloudflare
+  # account that the host names by its id: a session, and a key made, tried and
+  # deleted in it. The permission's name is held to the definition's `rights`
+  # before a key is made.
+  setup-cloudflare:
+    extends: 'end-to-end'
+    script: 'cargo build -p timber-command --features tools --example timber && cargo test -p timber-command --features tools --test end_to_end live::setup_cloudflare:: -- --nocapture'
+    inputs: ['$TIMBER_TOOLS_SETUP_CLOUDFLARE', '/devenv.nix', '/devenv.lock']
+    env: {CARGO_TARGET_DIR: 'target/setup-cloudflare'}
+    options: {cache: false}
+    tags: [check-setup-cloudflare]
   # The workflow `timber init actions` writes, run on GitHub on a push and a
   # dispatch, in a repository that no channel depends on,
   # `boomdrivedev/<name>#<token file>`. It prints what GitHub did with each

@@ -53,10 +53,12 @@ use std::collections::BTreeMap;
 use serde_json::{json, Value};
 use timber_seams::{
     utc, AppliedBy, CredentialName, Digest, Given, Head, Installation, IssueKey, OutputSetting,
-    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, Verified, Why,
+    RepositoryName, Running, Seam, SeamError, SeamResult, Source, Target, TargetPlace, Verified,
+    Why,
 };
 
 use super::adapter::runs::now;
+use super::nothing_live;
 use crate::credentials::file::secret;
 use crate::profiles::jira::{Client, Credential};
 use marks::{Applied, Applying, Line, Whose};
@@ -163,8 +165,9 @@ impl JiraVersion {
         ))
     }
 
-    /// What `installation` runs, as the marker says; unread naming why where
-    /// it does not say.
+    /// What `installation` runs, as the marker says; absent where the project,
+    /// which the account sees, holds none; unread naming why where the marker
+    /// does not say.
     fn running(
         &self,
         installation: &Installation,
@@ -178,11 +181,10 @@ impl JiraVersion {
                 SeamError::unreadable(&self.source, what, Some(said))
             };
             let Some(marker) = project.marker(&whose)? else {
-                return Err(unread(format!(
-                    "{} has no property {}, so timber applied nothing there",
-                    project.named(),
-                    whose.key()
-                )));
+                // Jira's 404 is also its answer to an account that may not see
+                // the project, so the project is read before nothing is said.
+                project.id()?;
+                return Err(nothing_live(&self.source, installation));
             };
             if let Some(applying) = &marker.applying {
                 return Err(unread(format!(
@@ -289,6 +291,19 @@ impl Target for JiraVersion {
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Table::read(installation, &self.source)?;
         Ok(vec![])
+    }
+
+    /// The project, whose marker names one version for the installation, and in
+    /// which each apply unreleases the versions newer than its own.
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        let table = Table::read(installation, &self.source)?;
+        Ok(Some(TargetPlace {
+            place: format!("the project {} of https://{}", table.project, table.site),
+            also: None,
+            setting: Some("project".into()),
+            holds_the_channel: false,
+            not_taken: None,
+        }))
     }
 
     /// The index that the marker names as applied in full.

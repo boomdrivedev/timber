@@ -6,6 +6,8 @@
 //! [`Makes::Unread`] with why, and never a check that makes no file
 //! (absent-refused-and-unreadable-are-three-answers).
 
+use std::collections::BTreeSet;
+
 use timber_core::{History, Landed};
 use timber_seams::{SeamError, SeamResult};
 use yaml_rust2::{Yaml, YamlLoader};
@@ -89,8 +91,55 @@ pub fn makes(tree: &dyn Tree, runner: Option<&str>, check: &str) -> Makes {
     })
 }
 
+/// Each tag that moon's files give the task of `check`, or why they are not
+/// read. A file that projects inherit counts whether or not this project
+/// inherits it, which is moon's to say: a tag too many is a check that a gate
+/// may run, and never one that it does not.
+pub fn tags(
+    tree: &dyn Tree,
+    runner: Option<&str>,
+    check: &str,
+) -> Result<BTreeSet<String>, String> {
+    let mut found = BTreeSet::new();
+    each_entry(tree, runner, check, |_, task| {
+        found.extend(tags_of(task)?);
+        Ok(None::<()>)
+    })?;
+    Ok(found)
+}
+
 /// Whether the task of `check` declares outputs, or why that is not read.
 fn declares_outputs(tree: &dyn Tree, runner: Option<&str>, check: &str) -> Result<bool, String> {
+    let declares = each_entry(tree, runner, check, |inherited, task| {
+        if !gives_outputs(task)? {
+            return Ok(None);
+        }
+        match inherited {
+            // The project's own word decides, whatever it inherits.
+            None => Ok(Some(true)),
+            // Which projects inherit a file is moon's to say.
+            Some((path, name, project)) => Err(format!(
+                "{path} gives outputs to a task {name}, and timber does not read whether \
+                 {project} inherits it"
+            )),
+        }
+    })?;
+    Ok(declares.unwrap_or(false))
+}
+
+/// The file that projects inherit where an entry of a task is written, the
+/// task's name there and the project asked about.
+type Inherited<'a> = (&'a str, &'a str, &'a str);
+
+/// `see` asked of each entry that moon's files write of the task of `check`
+/// and of each task that it extends, the project's own first, until it
+/// answers; or why they are not read.
+fn each_entry<T>(
+    tree: &dyn Tree,
+    runner: Option<&str>,
+    check: &str,
+    mut see: impl FnMut(Option<Inherited<'_>>, &Yaml) -> Result<Option<T>, String>,
+) -> Result<Option<T>, String> {
     if check.starts_with('#') {
         return Err(format!(
             "{check} is a tag, and a signed result names a task, never a tag"
@@ -126,9 +175,8 @@ fn declares_outputs(tree: &dyn Tree, runner: Option<&str>, check: &str) -> Resul
         let mut found = false;
         if let Some(task) = own.get(&name) {
             found = true;
-            // The project's own word decides, whatever it inherits.
-            if gives_outputs(task)? {
-                return Ok(true);
+            if let Some(answer) = see(None, task)? {
+                return Ok(Some(answer));
             }
             extend(&mut names, task)?;
         }
@@ -137,12 +185,8 @@ fn declares_outputs(tree: &dyn Tree, runner: Option<&str>, check: &str) -> Resul
                 continue;
             };
             found = true;
-            // Which projects inherit a file is moon's to say.
-            if gives_outputs(task)? {
-                return Err(format!(
-                    "{path} gives outputs to a task {name}, and timber does not read whether \
-                     {project} inherits it"
-                ));
+            if let Some(answer) = see(Some((path, &name, project)), task)? {
+                return Ok(Some(answer));
             }
             extend(&mut names, task)?;
         }
@@ -150,7 +194,7 @@ fn declares_outputs(tree: &dyn Tree, runner: Option<&str>, check: &str) -> Resul
             return Err(format!("moon's files write no task {name} of {project}"));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 /// The tasks that one file of moon's writes, by their names.
@@ -240,6 +284,24 @@ fn gives_outputs(task: &Yaml) -> Result<bool, String> {
     }
 }
 
+/// The tags that `task` gives itself.
+fn tags_of(task: &Yaml) -> Result<Vec<String>, String> {
+    // A task may be its command alone.
+    let Some(keys) = task.as_hash() else {
+        return Ok(Vec::new());
+    };
+    if keys.contains_key(&Yaml::String("<<".into())) {
+        return Err("its task is merged from another by YAML, which timber does not read".into());
+    }
+    let tags = match &task["tags"] {
+        Yaml::BadValue | Yaml::Null => return Ok(Vec::new()),
+        Yaml::Array(tags) => tags.iter().map(|tag| tag.as_str().map(str::to_string)),
+        _ => return Err("its task's tags are no list".into()),
+    };
+    let tags: Option<Vec<String>> = tags.collect();
+    tags.ok_or_else(|| "its task has a tag that is no name".into())
+}
+
 /// `names` with each task that `task` extends, each once.
 fn extend(names: &mut Vec<String>, task: &Yaml) -> Result<(), String> {
     let extends = match &task["extends"] {
@@ -321,6 +383,24 @@ mod tests {
             ("moon.yml", "tasks:\n  specs: {command: openspec}\n"),
         ];
         Files(given.into_iter().chain(more.iter().copied()).collect())
+    }
+
+    // Requirement: The landing says when a merge runs a check
+
+    #[test]
+    fn a_tasks_tags_are_its_own_and_those_of_what_it_extends() {
+        let tree = files(&[(
+            "site/moon.yml",
+            "tasks:\n  dist: {command: tar, tags: [slow], extends: base}\n  \
+             base: {command: x, tags: [shared]}\n  bare: 'x'\n  odd: {tags: one}\n",
+        )]);
+        let of = |check: &str| tags(&tree, Some(MOON), check);
+        let named = |tags: &[&str]| Ok(tags.iter().map(|tag| tag.to_string()).collect());
+        assert_eq!(of("web:dist"), named(&["shared", "slow"]));
+        assert_eq!(of("web:bare"), named(&[]));
+        assert!(of("web:odd").is_err());
+        assert!(of("web:unwritten").is_err());
+        assert!(tags(&tree, None, "web:dist").is_err());
     }
 
     fn unread(tree: &Files, runner: Option<&str>, check: &str, named: &str) {

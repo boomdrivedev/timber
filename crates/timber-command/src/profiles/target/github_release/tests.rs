@@ -396,21 +396,30 @@ mod reads {
     }
 
     #[test]
-    fn no_release_marked_latest_is_unread_naming_the_repository() {
+    fn nothing_is_live_only_where_github_lists_no_published_release() {
         let world = World::new();
         world.version("0.31.0");
-        for (what, said) in [
-            unreadable(world.target.current(&github(), &given())),
-            unreadable(world.target.report(&github(), &given())),
-        ] {
-            assert_eq!(what, "what installation github of flume runs");
-            assert_eq!(
-                said,
-                "github.com/boomdrivedev/flume marks no release latest, so no version is \
-                 released there"
-            );
-        }
-        assert_eq!(world.github.ran(), ["latest", "latest"]);
+        let what = "version live on installation github of flume";
+        let absent = |answer: Result<(), SeamError>| match answer {
+            Err(SeamError::Absent(a)) => assert_eq!(a.what, what),
+            other => panic!("answered {other:?}, not absent"),
+        };
+        absent(world.target.current(&github(), &given()).map(drop));
+        absent(world.target.report(&github(), &given()).map(drop));
+        assert_eq!(
+            world.github.ran(),
+            ["latest", "releases", "latest", "releases"]
+        );
+    }
+
+    /// GitHub answers 404 for the latest release of a repository that the key
+    /// may not see too, and then lists no releases.
+    #[test]
+    fn a_repository_whose_releases_cannot_be_listed_is_unread() {
+        let world = World::new();
+        world.github.fails("releases", "gh: Not Found (HTTP 404)");
+        let (_, said) = unreadable(world.target.current(&github(), &given()));
+        assert_eq!(said, "gh: Not Found (HTTP 404)");
     }
 
     #[test]
@@ -612,17 +621,14 @@ mod draft_reads {
     }
 
     #[test]
-    fn draft_current_with_no_major_tag_is_unread_naming_the_repository() {
+    fn draft_current_with_no_major_tag_says_that_nothing_is_live() {
         let world = World::new();
         world.version_at("1.4.0");
         // Neither a leading zero nor a suffix makes a major version tag.
         world.github.holds_tag("v01", &commit("1.4.0"));
         world.github.holds_tag("v1-rc", &commit("1.4.0"));
-        let said = unread_current(&world);
-        assert!(
-            said.starts_with("github.com/boomdrivedev/flume holds no major version tag"),
-            "{said}"
-        );
+        let current = world.target.current(&action(), &given());
+        assert!(matches!(current, Err(SeamError::Absent(_))), "{current:?}");
     }
 
     #[test]
@@ -2360,6 +2366,7 @@ proptest! {
                     "GH_TOKEN".to_string(),
                     CredentialName::of(credential).unwrap(),
                 )]),
+                pass_env: Vec::new(),
             })
         );
     }

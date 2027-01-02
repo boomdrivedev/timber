@@ -12,7 +12,7 @@
 
 use serde_json::{json, Value};
 use timber_command::profiles::policy::file::PolicyFile;
-use timber_seams::{InstallationName, Policy, Revision};
+use timber_seams::{DriveStore as _, InstallationName, Policy, Revision, SeamError};
 
 use crate::credentials::{World, FILES, NAME, VALUE};
 use crate::scratch::{Scratch, MAIN, POLICY_FILE};
@@ -173,6 +173,21 @@ fn tells_a_tool_that_a_deploy_started_and_succeeded() {
     );
 }
 
+/// The checkout stands at a later landing, whose script says another thing and
+/// is handed no key: the one of the version's commit tells the tool.
+#[test]
+fn tells_a_tool_by_the_script_of_the_versions_own_commit() {
+    let world = tracked(&format!("TRACKER={TOKEN}\n"));
+    let later = format!("env > '{}'\n", world.at.join("later").display());
+    world.moves_on("tracker.sh", &later);
+    let (code, applied, said) = world.applied("live", &RUN);
+    assert_eq!(code, Some(0), "{applied}{said}");
+    for state in ["started", "succeeded"] {
+        assert!(told(&world, state).is_some(), "not told {state}: {said}");
+    }
+    assert_eq!(world.read("later"), "", "the later landing's script ran");
+}
+
 /// The deploy's state file is a folder, so the target's program fails.
 #[test]
 fn tells_a_tool_that_a_deploy_failed_and_why() {
@@ -254,8 +269,7 @@ const ENCODED: &str = "dG9rXzFmMmUzZA==";
 
 /// The programs of timber's own targets, each saying the key that it is
 /// handed, but an install of packages, whose variables are kept, and `tar`, and GitHub's deployments, whose statuses are kept.
-const PROGRAMS: [(&str, &str); 6] = [
-    ("alchemy", "leak \"$CLOUDFLARE_API_TOKEN\"\n"),
+const PROGRAMS: [(&str, &str); 5] = [
     (
         "bun",
         "[ \"$1\" != install ] || { env >> 'SCRATCH/installer'; exit 0; }
@@ -289,8 +303,9 @@ esac
     ),
 ];
 
-/// A target that says its key reaches the run's output alone: no variable
-/// of a tool's program and no request to GitHub holds it, in any form.
+/// A target of any kind that says its key has `<secret>` in the answer in the place
+/// of each form of it. No variable of a tool's program, no request to GitHub and no
+/// end in the store holds it either.
 #[test]
 fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
     let names = TARGETS.map(|(name, _)| format!("\"repository/{name}\""));
@@ -322,8 +337,15 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         let (code, answered, said) = world.applied(name, &RUN);
         assert_ne!(code, Some(0), "{answered}");
         let answer = answered["error"]["said"].as_str().unwrap_or_default();
-        let whole = format!("\u{1b}[31mrefused\u{1b}[0m {VALUE}\r{ENCODED}\nand a trace");
-        assert_eq!(answer, whole, "{name}: {answered}{said}");
+        let whole = "\u{1b}[31mrefused\u{1b}[0m <secret>\r<secret>\nand a trace";
+        // timber's lines on the folder and on `pass_env` follow a program's words.
+        let timbers = answer.strip_prefix(whole);
+        assert!(
+            timbers.is_some_and(|after| after.is_empty() || after.starts_with('\n')),
+            "{name}: {answered}{said}"
+        );
+        let holds = |text: &str| text.contains(VALUE) || text.contains(ENCODED);
+        assert!(!holds(&answered.to_string()), "{name}: {answered}");
         let failed = told(&world, "failed").unwrap_or_else(|| panic!("{name}: not told: {said}"));
         let of = format!("TIMBER_INSTALLATION=repository/{name}");
         assert!(failed.contains(&of), "{name}: {failed:?}");
@@ -332,7 +354,6 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
         let last: Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();
         assert_eq!(last["state"], "failure", "{name}: {asked}");
         let line = format!("the target's apply ended with exit code 3 (repository/{name})");
-        let holds = |text: &str| text.contains(VALUE) || text.contains(ENCODED);
         if holds(&failed.concat())
             || holds(&asked)
             || why != Some(&format!("TIMBER_WHY={line}"))
@@ -341,6 +362,22 @@ fn tells_no_word_of_a_target_of_any_kind_that_is_handed_a_key() {
             wrong.push(format!("{name}: {why:?}, {}", last["description"]));
         }
     }
+    // Nor does the store, whose ends the cloud and a status show. A program that
+    // failed is no refusal, so the store holds none.
+    let store = world.store();
+    let events = store.apply_events(None).unwrap().events;
+    let ends = events.iter().filter(|e| e.name == "v1.ApplyFinished");
+    let ends: Vec<String> = ends.map(|end| end.args["answer"].to_string()).collect();
+    assert_eq!(ends.len(), TARGETS.len(), "{ends:?}");
+    for end in &ends {
+        assert!(end.contains("exit code 3"), "{end}");
+        assert!(!end.contains(VALUE) && !end.contains(ENCODED), "{end}");
+    }
+    let refusals = store.refusals();
+    assert!(
+        matches!(refusals, Err(SeamError::Absent(_))),
+        "{refusals:?}"
+    );
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     let installer = world.read("installer");
     assert!(!installer.is_empty(), "no packages were installed");

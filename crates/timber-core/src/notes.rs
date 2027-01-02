@@ -24,7 +24,7 @@ use toml::{Table, Value};
 // `derive` by its module's path: imported through the root's globs,
 // which take in this module's own, the compiler cannot settle the
 // attribute of the same name.
-use crate::version::{derive, Derived};
+use crate::version::{derive, Derived, VersionsOf};
 use crate::{also, declared_judged, At, History, Landed, Versioned, LOCAL};
 
 /// What a version's notes were rendered from, as the drive store records it
@@ -160,7 +160,10 @@ pub(crate) fn noted(
         .iter()
         .find(|c| c.name == *component)
         .ok_or_else(absent)?;
-    match derive(history, at, &declared.rule, found)? {
+    let version = tag.strip_prefix(&found.prefix);
+    let version = version.and_then(|version| semver::Version::parse(version).ok());
+    let of = version.map_or(VersionsOf::Default, |version| VersionsOf::version(&version));
+    match derive(history, at, &of, &declared.rule, found)? {
         Derived::Versioned(versioned) => Ok(noted_of(&versioned)),
         Derived::Unchanged { .. } => Err(SeamError::unreadable(
             &Source::history(LOCAL),

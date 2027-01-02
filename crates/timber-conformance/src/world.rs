@@ -517,6 +517,14 @@ impl FakeWorld {
         self.pushed_into(&self.fakes.store, verdicts);
     }
 
+    /// Each pass of `build` that names no file names `file`, which its run
+    /// pushed, and the policy lists who signs those of the outputs' tasks
+    /// (a-pass-names-the-digest-of-each-file-its-check-made).
+    pub fn names_file(&self, build: &BuildId, file: &Digest) {
+        self.fakes.landing.pushed(build, file);
+        self.fakes.policy.lists_makers();
+    }
+
     /// [`FakeWorld::pushed`] into `store`, a store of its own the world's
     /// opener holds by another name, as a check job's push to that store
     /// leaves each entry; the calls are the world's own only in its bound
@@ -537,6 +545,7 @@ impl FakeWorld {
             store
                 .name(&cache_name(&verdict.build), &digest, None)
                 .expect("the entry's name is made from nothing");
+            self.names_file(&verdict.build, &digest);
             if store.source() == self.fakes.store.source() {
                 self.seeded.borrow_mut().extend(from..store.calls().len());
             }

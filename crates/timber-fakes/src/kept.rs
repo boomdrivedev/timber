@@ -14,10 +14,12 @@ pub enum KeptOp {
     Address,
 }
 
-/// Each address kept, by its installation's component and name.
+/// Each address kept, by its installation's component and name, and what shows
+/// that this is a job, none where it is a computer.
 #[derive(Clone, Debug, Default)]
 pub struct KeptState {
     kept: BTreeMap<String, String>,
+    job: Option<String>,
 }
 
 /// The kept addresses in memory.
@@ -44,6 +46,11 @@ impl FakeKept {
     pub fn keep(&self, of: &str, address: &str) {
         self.state().kept.insert(of.into(), address.into());
     }
+
+    /// From now this is a CI job, as the variable `shown` says.
+    pub fn in_a_job(&self, shown: &str) {
+        self.state().job = Some(shown.into());
+    }
 }
 
 impl KeptAddresses for FakeKept {
@@ -55,6 +62,10 @@ impl KeptAddresses for FakeKept {
             format!("the address kept for {of}"),
             |s, _| Ok(s.kept.get(&of).cloned()),
         )
+    }
+
+    fn job(&self, _: &[String]) -> Option<String> {
+        self.state().job.clone()
     }
 }
 

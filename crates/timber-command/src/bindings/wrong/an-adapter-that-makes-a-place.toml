@@ -1,0 +1,6 @@
+# A host's definition that makes a place.
+[store]
+registry = "registry.example.com/timber"
+
+[adapters.fly.place]
+provider = "Fly.io"

@@ -15,8 +15,12 @@
 //! it reads every workflow there, and holds the others to the rules on
 //! their steps, which bind only a repository that asks for them. Where the
 //! policy asks the verdict of a check that is no output's task, it reads
-//! moon's own files, which say whether that check makes files ([`tasks`]). It
-//! reads nothing else: no bindings file, no key, no credential, no store and no network,
+//! moon's own files, which say whether that check makes files ([`tasks`]). Of
+//! git's own copy of the remote it reads which branch is the default one, and
+//! warns where that is not the one that the policy releases from
+//! ([`warnings`]). It warns too of each variable that a definition of the
+//! repository's mentions and that no run of it sees ([`variables`]). It reads
+//! nothing else: no bindings file, no key, no credential, no store and no network,
 //! and it runs no program. An installation that reads a key where the
 //! policy holds no `[secrets]` is refused, whatever runs it; but the
 //! address that `timber init` kept is on GitHub or on the machine that
@@ -40,10 +44,12 @@
 //! ends each run is `timber push {folder}`, `.config/sluice.toml`'s
 //! `[cache] push`, which waits on the reader of that setting.
 
-pub(super) mod gates;
+pub(crate) mod gates;
 pub(super) mod release;
+pub(crate) mod runs;
 mod scripts;
-pub(super) mod tasks;
+pub(crate) mod tasks;
+mod variables;
 mod workflows;
 
 use std::io::{self, Write};
@@ -52,19 +58,23 @@ use std::path::Path;
 use clap::Args;
 use serde::Serialize;
 use serde_json::{json, Value};
-use timber_core::{answer_json, reading, History, ReadInstallation, Targets};
+use timber_core::{
+    answer_json, default_decides, reading, History, ReadFor, ReadInstallation, Targets,
+};
 use timber_seams::{
-    Branch, ComponentName, InstallationName, Required, RequiredClaim, Seam, SeamError, SeamResult,
-    Source, TargetProfile, Tools, Why, WorkflowPolicy,
+    Branch, ChannelId, ChannelPattern, ComponentName, DeclaredInstallation, InstallationName,
+    Required, RequiredClaim, Seam, SeamError, SeamResult, Source, TargetProfile, Tools, Why,
+    WorkflowPolicy,
 };
 
 use crate::profiles::policy::file::{InCheckout, PolicyFile, POLICY_FILE};
+use crate::profiles::target::adapter::table::with_the_channel;
 use crate::profiles::workflow::github::{written_from, WORDS, WORKFLOW};
 use crate::{bindings, render};
 use release::{not_given, Broken, Parts, Requires};
 
-/// The branch whose workflow `timber.yml` is, the one that `timber init
-/// actions` takes where it is given none.
+/// The branch that a policy releases from: the one whose workflow `timber.yml`
+/// is, and that `timber init actions` takes where it is given none.
 const MAIN: &str = "main";
 
 #[derive(Debug, Args)]
@@ -90,16 +100,55 @@ pub struct CheckedInstallation {
     pub component: Option<ComponentName>,
     pub installation: InstallationName,
     pub adapter: Option<TargetProfile>,
+    /// Each of its settings that names the channel, filled for a bolt that
+    /// stands, for a person to read: none of an installation that follows no
+    /// pattern, and none where no bolt stands.
+    #[serde(skip)]
+    pub filled: Vec<String>,
 }
 
 impl CheckedInstallation {
-    fn of(read: ReadInstallation<'_>) -> CheckedInstallation {
+    fn of(
+        read: ReadInstallation<'_>,
+        patterns: &[ChannelPattern],
+        branches: &[Branch],
+    ) -> CheckedInstallation {
         CheckedInstallation {
+            filled: filled(&read.declared, patterns, branches),
             component: read.declared.channel.component,
             installation: read.declared.name,
             adapter: read.declared.target.map(|table| table.profile),
         }
     }
+}
+
+/// Each setting of `declared` that names the channel, as an apply fills it for
+/// the first of `branches` that the pattern it follows gives a channel.
+fn filled(
+    declared: &DeclaredInstallation,
+    patterns: &[ChannelPattern],
+    branches: &[Branch],
+) -> Vec<String> {
+    let follows = patterns.iter().find(|p| p.followed() == declared.channel);
+    let stands = follows.and_then(|pattern| {
+        let own = |branch: &Branch| Some((branch.clone(), pattern.own_of(branch).ok()??));
+        branches.iter().find_map(own)
+    });
+    let settings = declared
+        .target
+        .as_ref()
+        .and_then(|t| t.settings.as_object());
+    let (Some((branch, channel)), Some(settings)) = (stands, settings) else {
+        return Vec::new();
+    };
+    settings
+        .iter()
+        .filter_map(|(key, value)| {
+            let written = value.as_str()?;
+            let filled = with_the_channel(written, &channel.name);
+            (filled != written).then(|| format!("{key} is {filled} for {branch}"))
+        })
+        .collect()
 }
 
 /// One refusal of the check: a part of `file` that is not an answer, the
@@ -184,15 +233,60 @@ type Checked = Result<Vec<CheckedInstallation>, Vec<Refusal>>;
 /// otherwise the exit of the worst of its refusals.
 pub fn run(args: &CheckArgs, at: &Path, out: &mut dyn Write) -> i32 {
     let checked = check(at, args.strict_workflows);
+    let mut warnings = warnings(at);
+    warnings.extend(unseen(at));
     let _ = if args.json {
-        render::document(out, &document(&checked))
+        let mut value = document(&checked);
+        render::with_warnings(&mut value, &warnings);
+        render::document(out, &value)
     } else {
-        text(out, &checked)
+        text(out, &checked).and_then(|()| render::warning_lines(out, &warnings))
     };
     match &checked {
         Ok(_) => render::OK,
         Err(refused) => render::worst(refused.iter().map(Refusal::code)),
     }
+}
+
+/// What the checkout that holds `at` is warned of, which refuses nothing: that
+/// the remote's default branch is not [`MAIN`], so a publish of it is refused
+/// after the merge ([`timber_core::version::makes_versions`]). It is no part of
+/// the checkout, and git's copy of the remote can be older than the remote, so
+/// the words say how to read it again. None in a checkout with no policy.
+fn warnings(at: &Path) -> Vec<String> {
+    let main = Branch::new(MAIN);
+    let beside = History::working_tree_of(at)
+        .ok()
+        .filter(|root| root.join(POLICY_FILE).is_file())
+        .and_then(|root| History::default_beside(&root, &main));
+    let warned = beside.map(|(remote, default)| {
+        format!(
+            "Timber makes no version of {main} here. {} That is what this clone last read of \
+             {remote}: git remote set-head {remote} --auto reads it again.",
+            default_decides(&default, &main)
+        )
+    });
+    warned.into_iter().collect()
+}
+
+/// The warnings of the repository's own definitions in the checkout that holds
+/// `at` ([`variables::unseen`], [`variables::stateless`]). A policy that cannot be read is refused by
+/// [`check`], and warned of here in no way.
+fn unseen(at: &Path) -> Vec<String> {
+    let read = || {
+        let root = History::working_tree_of(at).ok()?;
+        let text = std::fs::read_to_string(root.join(POLICY_FILE)).ok()?;
+        let file: toml::Table = toml::from_str(&text).ok()?;
+        let stated = PolicyFile::new(&root).stated_in(&root).ok()?;
+        let installations = stated.installations.unwrap_or_default();
+        let adapters = file.get("adapters")?.as_table()?;
+        let integrations = file.get("integrations").and_then(toml::Value::as_table);
+        let integrations = integrations.cloned().unwrap_or_default();
+        let mut warned = variables::unseen(adapters, &installations, &integrations);
+        warned.extend(variables::stateless(adapters));
+        Some(warned)
+    };
+    read().unwrap_or_default()
 }
 
 /// The checkout that holds `at` judged whole: the reading's refusals
@@ -222,12 +316,16 @@ fn check(at: &Path, strict: bool) -> Checked {
         .into_iter()
         .for_each(|not| refused.push(Refusal::of_policy(not)));
     if let Some(policy) = &policy {
-        match reading(policy.stated.clone(), targets, None, &WORDS) {
+        // Patterns that cannot be read are refused below.
+        let patterns = policy.patterns.as_deref().unwrap_or_default();
+        let of = ReadFor::Check(patterns);
+        match reading(policy.stated.clone(), targets, of, &WORDS) {
             Ok(read) => {
+                let branches = History::branches_of(&root);
                 installations = read
                     .installations
                     .into_iter()
-                    .map(CheckedInstallation::of)
+                    .map(|read| CheckedInstallation::of(read, patterns, &branches))
                     .collect();
             }
             Err(nots) => nots
@@ -294,10 +392,16 @@ fn rules(
         Err(SeamError::Absent(_)) => Some(&[]),
         Err(_) => None,
     });
+    let channels: Vec<ChannelId> = policy
+        .iter()
+        .flat_map(|policy| policy.channels.iter().map(|(channel, _)| channel.clone()))
+        .collect();
     refused.broken(release::broken(Parts {
+        channels: &channels,
         declarations: policy.and_then(|p| p.stated.declarations.as_ref().ok()),
         claims,
         kept: policy.and_then(|p| p.kept.clone().ok()),
+        patterns: policy.and_then(|p| p.patterns.as_deref().ok()),
         signers: policy.and_then(|p| p.signers.as_deref().ok()),
         gates: gates.as_ref(),
     }));
@@ -407,7 +511,7 @@ fn words(file: &str, not: &SeamError) -> String {
 }
 
 /// Each refusal, the file and why; or, of a checkout with none, each
-/// installation with its adapter.
+/// installation with its adapter and what its settings fill to.
 fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
     match checked {
         Err(refused) => {
@@ -430,6 +534,9 @@ fn text(out: &mut dyn Write, checked: &Checked) -> io::Result<()> {
                 match &checked.adapter {
                     Some(adapter) => writeln!(out, "  {named}: {adapter}")?,
                     None => writeln!(out, "  {named}: no target, and nothing applies it")?,
+                }
+                for filled in &checked.filled {
+                    writeln!(out, "    {filled}")?;
                 }
             }
         }
@@ -888,10 +995,183 @@ jobs:
         assert!(printed.contains("laptop"), "{printed}");
     }
 
+    // Requirement: timber check prints what a preview's settings fill to
+
+    #[test]
+    fn each_setting_that_names_the_channel_is_shown_filled_for_a_bolt_that_stands() {
+        let policy = "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n\n\
+                      [channels.web.\"alpha-x\"]\npolicy = \"manual\"\n\n";
+        let (code, printed) = Scratch::of(policy).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert!(printed.contains("[channels.web.alpha-x]"), "{printed}");
+
+        let s = preview(
+            "alpha/*",
+            "alchemy = { stage = \"p-{{channel_slug}}\", stack = \"web\" }",
+        );
+        let shown = |s: &Scratch| {
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            let filled = printed.lines().filter(|line| line.contains(" for "));
+            filled.map(str::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&s), [""; 0], "no bolt stands");
+        let repo = git2::Repository::open(s.dir.path()).unwrap();
+        let head = repo.head().unwrap().peel_to_commit().unwrap();
+        for branch in ["docs", "bolt/reads/the-store", "bolt/z"] {
+            repo.branch(branch, &head, false).unwrap();
+        }
+        assert_eq!(
+            shown(&s),
+            ["    stage is p-alpha-reads-the-store-e068a938 for bolt/reads/the-store"]
+        );
+        let (_, document) = check_in(&s.at(), &["check", "--json"]);
+        assert!(!document.contains("bolt/reads"), "{document}");
+    }
+
+    // Requirement: timber check refuses a gate on a channel pattern
+
+    /// No channel is in force by the pattern, so nothing else of the check asks
+    /// its table's policy.
+    #[test]
+    fn a_gate_on_a_pattern_is_refused_before_it_lands() {
+        let of = |line: &str| {
+            Scratch::of(&format!(
+                "[signers.laptop]\n\
+                 workflow = \"https://github.com/acme/web/.github/workflows/timber.yml\"\n\
+                 kinds = [\"provenance\"]\n\n\
+                 [channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\n{line}\n"
+            ))
+            .check()
+        };
+        for (line, named) in [
+            (BY_LAPTOP.trim_end(), "require"),
+            ("policy = \"manual\"", "policy"),
+            ("promotes_from = \"beta\"", "promotes_from"),
+            ("approvers = [\"@leads\"]", "approvers"),
+            ("prereleases = false", "prereleases = false"),
+        ] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::UNREADABLE, "{line}: {printed}");
+            let named = format!("[channels.web.\"alpha/*\"] names {named}");
+            assert!(printed.contains(&named), "{printed}");
+        }
+        for line in ["prereleases = true", "policy = \"auto\"", ""] {
+            let (code, printed) = of(line);
+            assert_eq!(code, render::OK, "{line}: {printed}");
+        }
+    }
+
+    // Requirement: timber check refuses a preview at a place that is not its own
+
+    /// `web`'s `preview`, which follows `follows` with the target `target`,
+    /// where each bolt moves a channel of its own.
+    fn preview(follows: &str, target: &str) -> Scratch {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{target}\n"
+        ))
+    }
+
+    #[test]
+    fn a_preview_of_each_bolt_at_one_place_is_refused_before_it_lands() {
+        const SITE: &str = "cloudflare_workers = { folder = \"site\" }";
+        let (code, printed) = preview("alpha/*", SITE).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        assert_eq!(printed.lines().count(), 1, "{printed}");
+        for named in [
+            "web/preview follows alpha/*",
+            "the Worker that the Wrangler configuration in site names",
+            "an adapter whose setting for the place holds {{channel_slug}}",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let (code, printed) = preview("beta", SITE).check();
+        assert_eq!(code, render::OK, "{printed}");
+
+        let (code, printed) = preview("alpha/*", "alchemy = { stage = \"preview\" }").check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in [
+            "the stage preview of the stack web",
+            "write {{channel_slug}} in its stage",
+        ] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        // Alchemy takes no `/` in a stage, so the true name is no way on.
+        let slashed = "alchemy = { stage = \"preview-{{channel}}\" }";
+        let (code, printed) = preview("alpha/*", slashed).check();
+        assert_eq!(code, render::REFUSED, "{printed}");
+        for named in ["preview-alpha/x", "write {{channel_slug}} in its stage"] {
+            assert!(printed.contains(named), "{named} is not in {printed}");
+        }
+        let apart = "alchemy = { stage = \"preview-{{channel_slug}}\" }";
+        let (code, printed) = preview("alpha/*", apart).check();
+        assert_eq!(code, render::OK, "{printed}");
+    }
+
+    /// `web`'s `live` follows `beta` with the target `live`, and `preview`
+    /// follows `follows`, one channel among them, with the target `previews`.
+    fn beside_live(live: &str, follows: &str, previews: &str) -> (i32, String) {
+        Scratch::of(&format!(
+            "[channels.web.\"alpha/*\"]\nbranches = \"bolt/*\"\nprereleases = true\n\n\
+             [channels.web.\"alpha/x\"]\nprereleases = true\n\n\
+             [installations.web.live]\nchannel = \"beta\"\ntarget.{live}\n\n\
+             [installations.web.preview]\nchannel = \"{follows}\"\ntarget.{previews}\n"
+        ))
+        .check()
+    }
+
+    /// The places are compared, never the way that a setting or a channel is
+    /// written.
+    #[test]
+    fn a_preview_where_another_installation_is_is_refused_however_it_is_written() {
+        let site = "cloudflare_workers = { folder = \"site\" }";
+        let same_site = "cloudflare_workers = { folder = \"./site/\" }";
+        let stage = |name: &str| format!("alchemy = {{ stage = \"{name}\" }}");
+        let of_stack = |stage: &str, stack: &str, folder: &str| {
+            format!(
+                "alchemy = {{ stage = \"{stage}\", stack = \"{stack}\", folder = \"{folder}\" }}"
+            )
+        };
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", same_site.to_string()),
+            (stage("next"), "alpha/x", stage("next")),
+            (stage("alpha-x"), "alpha/x", stage("{{channel_slug}}")),
+            (stage("alpha-x"), "alpha/*", stage("{{channel_slug}}")),
+            // The deploy never reads `stack`, so another one is no other place.
+            (stage("next"), "alpha/x", of_stack("next", "other", ".")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "./")),
+            // Two programs can name one stack.
+            (stage("next"), "alpha/x", of_stack("next", "web", "infra")),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::REFUSED, "{live} and {previews}: {printed}");
+            let of = format!("web/preview follows {follows}");
+            for named in [
+                of.as_str(),
+                "where web/live is, which follows beta",
+                "a preview never goes out over another installation",
+            ] {
+                assert!(printed.contains(named), "{named} is not in {printed}");
+            }
+        }
+        let other = "cloudflare_workers = { folder = \"previews\" }";
+        for (live, follows, previews) in [
+            (site.to_string(), "alpha/x", other.to_string()),
+            (stage("live"), "alpha/*", stage("p-{{channel_slug}}")),
+            (stage("next"), "alpha/x", of_stack("next", "other", "infra")),
+            // `beta` is no preview, so what it shares is its author's to say.
+            (site.to_string(), "beta", site.to_string()),
+        ] {
+            let (code, printed) = beside_live(&live, follows, &previews);
+            assert_eq!(code, render::OK, "{live} and {previews}: {printed}");
+        }
+    }
+
     // Requirement: timber check passes no policy that would be refused in
     // force
 
-    /// Provenance by `laptop`, whom no file here names as a signer.
+    /// Provenance by `laptop`, whom a file names as a signer or, wrongly, does not.
     const BY_LAPTOP: &str = "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n";
 
     #[test]
@@ -1064,6 +1344,52 @@ jobs:
         assert!(printed.contains("holds no target profile fly"), "{printed}");
     }
 
+    // Requirement: timber check names each variable that a definition mentions
+    // and no run of it sees
+
+    #[test]
+    fn a_variable_that_no_run_sees_is_warned_of_until_the_installation_names_it() {
+        let of = |more: &str| {
+            Scratch::of(&format!(
+                "[adapters.fly]\nat_revision = true\napply = [[\"sh\", \"-c\", \"flyctl deploy $FLY_REGION\"]]\n\n{}",
+                live(&format!("target.fly = {{ {more} }}"))
+            ))
+            .check()
+        };
+        let (code, printed) = of("");
+        assert_eq!(code, render::OK, "{printed}");
+        let warned = printed.lines().last().unwrap();
+        assert!(warned.starts_with("warning: [adapters.fly]"), "{printed}");
+        assert!(warned.contains("pass_env = [\"FLY_REGION\"]"), "{printed}");
+        let (code, printed) = of("pass_env = [\"FLY_REGION\"]");
+        assert_eq!(code, render::OK, "{printed}");
+        assert!(!printed.contains("warning"), "{printed}");
+    }
+
+    // Requirement: timber check warns of an own adapter that names no state
+
+    #[test]
+    fn an_own_adapter_that_says_nothing_of_its_state_is_warned_of() {
+        for (says, warned) in [
+            ("", true),
+            ("at_revision = false\n", true),
+            ("at_revision = true\n", false),
+            ("state = \"kept\"\n", false),
+        ] {
+            let (code, printed) = Scratch::of(&format!(
+                "[adapters.fly]\n{says}apply = [[\"flyctl\", \"deploy\"]]\n\n{}",
+                live("target.fly = {}")
+            ))
+            .check();
+            assert_eq!(code, render::OK, "{printed}");
+            let line = printed.lines().find(|line| line.starts_with("warning: "));
+            assert_eq!(line.is_some(), warned, "{says}: {printed}");
+            for words in ["[adapters.fly]", "state", "packages", "at_revision = true"] {
+                assert!(line.is_none_or(|line| line.contains(words)), "{printed}");
+            }
+        }
+    }
+
     // Requirement: timber check refuses an installation that is applied
     // and names no target
 
@@ -1108,6 +1434,92 @@ jobs:
                 }],
             })
         );
+    }
+
+    // Requirement: timber check warns where the remote's default branch is
+    // another than main
+
+    /// The checkout's `remote`, whose copy names `default` as its default
+    /// branch and holds each of `branches`; nothing answers at its address.
+    fn copied(s: &Scratch, remote: &str, default: Option<&str>, branches: &[&str]) {
+        let repo = git2::Repository::open(s.at()).unwrap();
+        repo.remote(remote, "https://127.0.0.1:1/acme/web").unwrap();
+        let head = git2::Oid::from_str(s.head.as_str()).unwrap();
+        let copy = |name: &str| format!("refs/remotes/{remote}/{name}");
+        for branch in branches {
+            repo.reference(&copy(branch), head, true, "").unwrap();
+        }
+        if let Some(default) = default {
+            repo.reference_symbolic(&copy("HEAD"), &copy(default), true, "")
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn a_default_branch_that_is_not_main_is_warned_of_and_refuses_nothing() {
+        for remote in ["origin", "upstream"] {
+            let s = Scratch::of("");
+            copied(&s, remote, Some("develop"), &["develop", "main"]);
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            let warning = format!(
+                "Timber makes no version of main here. develop is the remote's default branch, \
+                 so its policy decides. To release from main, make main the remote's default \
+                 branch. That is what this clone last read of {remote}: git remote set-head \
+                 {remote} --auto reads it again."
+            );
+            assert_eq!(
+                printed.lines().last(),
+                Some(format!("warning: {warning}").as_str())
+            );
+            let (code, printed) = check_in(&s.at(), &["check", "--json"]);
+            assert_eq!(code, render::OK, "{printed}");
+            let printed: Value = serde_json::from_str(&printed).unwrap();
+            assert_eq!(printed["warnings"], json!([warning]));
+            assert_eq!(printed["refusals"], json!([]));
+        }
+    }
+
+    #[test]
+    fn a_default_branch_is_warned_of_beside_a_refusal_whose_exit_stands() {
+        let s = Scratch::of(&live(JENKINS));
+        copied(&s, "origin", Some("develop"), &["develop", "main"]);
+        let (code, printed) = s.check();
+        assert_eq!(code, render::UNREADABLE, "{printed}");
+        assert_eq!(printed.lines().count(), 2, "{printed}");
+        assert!(printed.contains("\nwarning: "), "{printed}");
+    }
+
+    #[test]
+    fn a_default_branch_that_is_main_or_not_known_is_not_warned_of() {
+        let silent = |s: &Scratch| {
+            let (code, printed) = s.check();
+            assert_eq!(code, render::OK, "{printed}");
+            assert!(!printed.contains("warning"), "{printed}");
+            let (_, printed) = check_in(&s.at(), &["check", "--json"]);
+            assert!(!printed.contains("warnings"), "{printed}");
+        };
+        silent(&Scratch::of(""));
+        for (default, branches) in [
+            (Some("main"), &["develop", "main"][..]),
+            (None, &["develop", "main"][..]),
+        ] {
+            let s = Scratch::of("");
+            copied(&s, "origin", default, branches);
+            silent(&s);
+        }
+        // Several remotes and no origin: none of them is the one.
+        let s = Scratch::of("");
+        copied(&s, "one", Some("develop"), &["develop", "main"]);
+        copied(&s, "two", Some("develop"), &["develop", "main"]);
+        silent(&s);
+        // No branch main: nothing is released from it.
+        let s = Scratch::of("");
+        copied(&s, "origin", Some("trunk"), &["trunk"]);
+        let repo = git2::Repository::open(s.at()).unwrap();
+        let mut main = repo.find_branch("main", git2::BranchType::Local).unwrap();
+        main.rename("trunk", true).unwrap();
+        silent(&s);
     }
 
     #[test]
@@ -1224,6 +1636,9 @@ jobs:
             INHERITED,
             "site/moon.yml",
         ]);
+        // The history that a publish claims its tag in: the checkout itself.
+        let repo = git2::Repository::open(s.at()).unwrap();
+        repo.remote("origin", s.at().to_str().unwrap()).unwrap();
         let fakes = Fakes::new();
         fakes.landing.land(&Branch::new(MAIN), &s.head);
         fakes.landing.results(&s.head, results);
@@ -1842,14 +2257,18 @@ kinds = [\"verdict\"]
         seams.policy = Box::new(PolicyFile::new(s.at()));
         seams.ci = WORDS;
         bind(&mut seams);
+        let origin =
+            git2::Repository::open(s.at()).is_ok_and(|repo| repo.find_remote("origin").is_ok());
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams,
             store: Source::new(Seam::Store, "layout /srv/timber/layout"),
             signer: Some(SignerId::new("host")),
             trust: vec![],
             upstreams: Default::default(),
-            landing_reads_no_remote: false,
+            landing_remote: origin.then(|| "origin".into()),
+            landing_profile: None,
             shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
             merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
         }
@@ -2005,6 +2424,8 @@ kinds = [\"verdict\"]
             at: 1_793_000_000,
         };
         let moved = job.sign(&moved.claim(s.head.clone()), &main).unwrap();
+        let live = InstallationName::new("live");
+        fakes.drive_store.declares(&[(&web, &live, &beta)]);
         let channel = ChannelId::new(Some(web), beta);
         fakes.drive_store.append(&channel, &moved, None).unwrap();
 
@@ -2013,6 +2434,10 @@ kinds = [\"verdict\"]
         let (code, printed) = run_in(s, &binding, &args);
         let answer: Value = serde_json::from_str(&printed).unwrap();
         let mut named = printed.replace(s.head.as_str(), "HEAD");
+        for id in ["start", "run"] {
+            let given = answer[id].as_str().expect("a run began");
+            named = named.replace(given, id);
+        }
         named = named.replace(&index.to_string(), "INDEX");
         let report: Option<Digest> =
             serde_json::from_value(answer["value"]["report"]["value"].clone()).ok();

@@ -97,6 +97,7 @@ pub(super) struct Tagged {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Listed {
     pub tag: String,
+    pub draft: bool,
     pub updated_at: Option<String>,
 }
 
@@ -264,6 +265,8 @@ struct Named {
 struct ListedRelease {
     tag_name: String,
     #[serde(default)]
+    draft: bool,
+    #[serde(default)]
     updated_at: Option<String>,
 }
 
@@ -309,8 +312,8 @@ impl Gh {
         if answer.ran.code == Some(0) {
             return Ok(Some(answer));
         }
-        let said = String::from_utf8_lossy(&answer.ran.stderr);
-        if said.lines().any(|line| line.trim() == missing) {
+        let holds_none = |said: &str| said.lines().any(|line| line.trim() == missing);
+        if answer.ran.facts.say(holds_none) {
             return Ok(None);
         }
         Err(answer.failed())
@@ -502,6 +505,7 @@ impl Backend for Gh {
             .flatten()
             .map(|release| Listed {
                 tag: release.tag_name,
+                draft: release.draft,
                 updated_at: release.updated_at,
             })
             .collect())
@@ -723,7 +727,7 @@ mod tests {
                 definition: &self.definition,
                 table: &table,
                 installation: &installation,
-                checkout: &checkout,
+                checkout: checkout.clone(),
                 repository: &read,
                 given: &given,
                 source: &source,
@@ -741,6 +745,7 @@ mod tests {
                 files: &files,
                 notes: Some(&notes),
                 proof: Path::new("/tmp/the-proof/proof.json"),
+                asks: false,
             };
             let roles = Roles::new(&operation, apply.then_some(&applying));
             let at = At {
@@ -1386,6 +1391,7 @@ mod tests {
         let listed = played.at(false, |gh, at| gh.releases(at));
         let release = |tag: &str, updated_at: Option<&str>| Listed {
             tag: tag.into(),
+            draft: tag == TAG,
             updated_at: updated_at.map(str::to_string),
         };
         assert_eq!(
@@ -1495,6 +1501,12 @@ mod tests {
                         u.what
                     );
                     assert!(!u.what.contains(TOKEN), "{}", u.what);
+                    // The create alone was to put something there.
+                    let tried = match command.starts_with("release create") {
+                        true => timber_seams::Tried::Deploy,
+                        false => timber_seams::Tried::Read,
+                    };
+                    assert_eq!(u.tried, tried, "{command}");
                 }
                 other => panic!("answered {other:?}, not unreadable"),
             }

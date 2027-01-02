@@ -51,6 +51,11 @@ because timber runs in a CI job, or in the landing's own words. An ask
 that could not be made is unreadable, never refused. `timber qualify`
 alone makes one (see [self-hosting](/guides/self-hosting/)).
 
+**runs** takes a branch, a merge and a check, and answers whether the merge
+runs the check before it lands, after it, or never, by the landing's own
+policy. `timber publish` asks it where a file is missing, to tell a file that
+no check was to build from one that should be there.
+
 `timber prune` asks one question more: the **recent landings**, each
 landing commit after a moment that names signed results, with its date,
 those results and each line of them that cannot be read, from every branch
@@ -81,6 +86,48 @@ remote = "origin" }` or `branch = { remote = "origin" }`, the remote
 optional. With a remote, the branches and sluice's run records are read
 from it; without one, the branches are the repository's own.
 
+A version's tag is pushed to that same remote, so every clone of the
+repository builds on it, a bare clone among them. Where `[landing]` names no
+remote, git's `branch.<name>.remote` is the one, and where neither names one of
+the remotes that the repository has, `timber publish` is refused before it
+makes anything, since the tag would stay in that clone. The refusal says which
+line to write.
+
+In a repository with no remote at all it is refused too: timber tells a
+repository's versions from another's by the owner and name that its remote's
+address ends in, so the address of a folder is not enough. The refusal gives
+the lines to run, with `git branch main` where the commits are on another
+branch, and with the bindings file's where its `[landing]` gives no remote's
+name:
+
+```sh
+git remote add origin <host>:<owner>/<name>.git
+git push -u origin main
+```
+
+`timber apply`, `timber promote` and `timber follow` read the policy at the
+newest landing that the remote answers, whatever the clone's own branch holds.
+Where the remote does not answer, they say its words and which policy they
+have:
+
+```text
+The policy and its roots are from 4f1c9ae, read 2026-12-30T10:45:51Z. A newer one may have merged.
+```
+
+That policy is the one at the newest commit that came from the remote, by
+timber's own read or by a pull of yours, and never one at a commit that stands
+on your own branch alone. After a pull that timber did not read since, the line
+says `merged` and the commit's time in place of `read`. Where the remote named
+a newer landing and then did not give it, the line ends with `A newer one has
+merged, <commit>, and could not be read.`
+
+No message of timber's holds a password or a token of a remote's address, also
+where git's own words name it.
+
+A promote and a follow go on, since each apply judges the move again. An apply
+goes on where a person types `y` at the terminal; in a job, in a script and
+with `--yes` it applies nothing and exits 3.
+
 A host with no file, or a file with no `[landing]`, binds sluice where
 the repository is set up for it, its `HEAD` commit holding
 `.config/sluice.toml`, read from the commit and never from the working
@@ -104,7 +151,10 @@ saying when it was fetched and carrying the remote's own words of why it
 did not answer, never a refusal and never a guess (59, 61). Status names
 it under the branch's head, `landing: as last fetched` with the time in
 UTC and the remote's words beneath, on the command line, in its JSON and
-on the host's page.
+on the host's page. After a pull that timber did not read since, git's own
+copy says that the head landed, and git keeps no time of a fetch: status then
+says `landing: merged` with the commit's time, `merged` with `merged_at` in the
+JSON.
 
 A yes from the copy is a yes: a branch only moves forward, so a revision
 it held when fetched it holds now. A no from the copy is refused as not
@@ -121,8 +171,10 @@ remote's words.
 
 The copy is timber's own refs in the repository, beside its own and
 never in place of them: `refs/timber/landing/heads/<branch>` for the
-branch, of sluice or a plain one, and
-`refs/timber/landing/sluice/runs/<signer>` for sluice's run records,
+branch, of sluice or a plain one,
+`refs/timber/landing/sluice/runs/<signer>` for sluice's run records, and
+`refs/timber/landing/HEAD` for which branch the remote names as its
+default one. The first two are
 remade at each fetch so each ref's reflog says when. timber reads and
 keeps no record that sluice holds of the branch itself. No
 remote-tracking ref, `FETCH_HEAD` or branch is written. Any git reader

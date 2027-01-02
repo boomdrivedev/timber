@@ -162,6 +162,12 @@ pub fn host_signer(name: &str) -> SeamResult<SignerId> {
     Ok(SignerId::new(label))
 }
 
+/// The name that this computer signs as where nothing gives it another, by
+/// which a person tells it from their others.
+pub fn this_computer() -> SeamResult<SignerId> {
+    host_signer(&host_name()?)
+}
+
 /// The host's name as the operating system answers it; unreadable naming
 /// it, in the operating system's words, where it cannot be read.
 fn host_name() -> SeamResult<String> {

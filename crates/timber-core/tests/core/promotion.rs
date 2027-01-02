@@ -139,6 +139,7 @@ fn two_recorded_in(first: &str, second: &str) -> Two {
         timber_seams::Source::new(Seam::Store, second),
     );
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,
@@ -497,7 +498,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         );
                         prop_assert_eq!(
                             mirrored,
-                            &Ok(Mirrored { attached: vec![claim.clone()], name: Some(Followed::Moved { to: index.clone() }), held_back: vec![] })
+                            &Ok(Mirrored { attached: vec![claim.clone()], name: Some(Followed::Moved { to: index.clone() }), held_back: vec![], refused: None })
                         );
                         prop_assert_eq!(store.resolve(&channel_name(&stable())), Ok(index.clone()));
                         moves.push((claim.clone(), to));
@@ -2344,6 +2345,55 @@ fn a_recorded_store_that_takes_no_write_leaves_the_promotion_in_the_chain_with_i
     assert!(promotions_on(&world.fakes.store, &first).is_empty());
 }
 
+// Requirement: An earlier move's refused claim holds back no other store
+
+/// The store of an earlier move's version, a registry that the account left,
+/// takes no write: the later version's own store follows the move all the
+/// same, and the answer names the refusal.
+#[test]
+fn a_store_left_that_takes_no_write_holds_back_no_other_store() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two_recorded_in("first", "second");
+    let other = copy_of(&world.fakes.store);
+    world.fakes.stores.bind("second", other.clone());
+    for op in [StoreOp::Attach, StoreOp::Name] {
+        world.fakes.store.fault(
+            op,
+            timber_fakes::Fault::Refused("the account names another registry".into()),
+            timber_fakes::Times::UntilHealed,
+        );
+    }
+    let bound = FakeStore::named("bound");
+    let seams = bound_to_second(&world, &bound);
+    let moves = |version: &str| {
+        let ask = ask(to(version));
+        moved(world::person_moves(
+            &seams,
+            &world.history(),
+            &ask,
+            world::CHUCK,
+        ))
+    };
+    moves("0.1.0").1.unwrap_err();
+    let (claim, mirrored) = moves("0.2.0");
+    let mirrored = mirrored.unwrap();
+    assert_eq!(mirrored.attached, vec![claim.clone()]);
+    match &mirrored.refused {
+        Some(SeamError::Refused(r)) => {
+            let said = r.said.as_deref();
+            assert_eq!(said, Some("the account names another registry"), "{r:?}");
+        }
+        other => panic!("the store left answered {other:?}"),
+    }
+    assert_eq!(other.resolve(&channel_name(&stable())), Ok(second.clone()));
+    assert_eq!(promotions_on(&other, &second), vec![claim]);
+    assert!(promotions_on(&world.fakes.store, &first).is_empty());
+    assert!(bound.contents().attached.is_empty());
+}
+
 #[test]
 fn an_accounts_drive_with_no_chain_and_an_unbound_store_walks_nothing() {
     let Two { world, first, .. } = two_recorded_as("first");
@@ -2667,6 +2717,7 @@ fn a_move_that_waits_is_recorded_and_the_store_follows_it_once_for_good() {
             attached: vec![act.clone()],
             name: Some(Followed::Moved { to: second.clone() }),
             held_back: vec![],
+            refused: None,
         })
     );
     assert_eq!(
@@ -2809,6 +2860,7 @@ fn a_head_that_counts_for_nothing_is_signed_again_to_its_own_version() {
             attached: vec![act.clone()],
             name: Some(Followed::Moved { to: second.clone() }),
             held_back: vec![],
+            refused: None,
         })
     );
     assert_eq!(stable_at(&world), Ok(second.clone()));

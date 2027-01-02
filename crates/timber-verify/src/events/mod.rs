@@ -6,7 +6,11 @@ pub const VERSIONS: &[u32] = &[1];
 /// The name `v<N>.<Name>` of each event or body, by version and
 /// then by name.
 pub const NAMES: &[&str] = &[
+    "v1.ApplyFinished",
+    "v1.ApplyJobStarted",
+    "v1.ApplyRetryRequested",
     "v1.ApplyStarted",
+    "v1.ApplyTimedOut",
     "v1.ChannelClosed",
     "v1.Declared",
     "v1.PolicyLanded",
@@ -46,7 +50,11 @@ pub const SKIPPABLE: &[&str] = &[];
 /// holds `<Name>`, and `V<N><Name>` in each later version `<N>`.
 #[derive(Clone, Debug)]
 pub enum Event {
+    ApplyFinished(v1::ApplyFinished),
+    ApplyJobStarted(v1::ApplyJobStarted),
+    ApplyRetryRequested(v1::ApplyRetryRequested),
     ApplyStarted(v1::ApplyStarted),
+    ApplyTimedOut(v1::ApplyTimedOut),
     ChannelClosed(v1::ChannelClosed),
     Declared(v1::Declared),
     PolicyLanded(v1::PolicyLanded),
@@ -58,9 +66,29 @@ pub enum Event {
     RunCarried(v1::RunCarried),
     SignedPolicyOffered(v1::SignedPolicyOffered),
 }
+impl ::std::convert::From<v1::ApplyFinished> for Event {
+    fn from(event: v1::ApplyFinished) -> Self {
+        Event::ApplyFinished(event)
+    }
+}
+impl ::std::convert::From<v1::ApplyJobStarted> for Event {
+    fn from(event: v1::ApplyJobStarted) -> Self {
+        Event::ApplyJobStarted(event)
+    }
+}
+impl ::std::convert::From<v1::ApplyRetryRequested> for Event {
+    fn from(event: v1::ApplyRetryRequested) -> Self {
+        Event::ApplyRetryRequested(event)
+    }
+}
 impl ::std::convert::From<v1::ApplyStarted> for Event {
     fn from(event: v1::ApplyStarted) -> Self {
         Event::ApplyStarted(event)
+    }
+}
+impl ::std::convert::From<v1::ApplyTimedOut> for Event {
+    fn from(event: v1::ApplyTimedOut) -> Self {
+        Event::ApplyTimedOut(event)
     }
 }
 impl ::std::convert::From<v1::ChannelClosed> for Event {
@@ -120,7 +148,11 @@ impl Event {
     /// The event's name, `v<N>.<Name>`.
     pub fn name(&self) -> &'static str {
         match self {
+            Event::ApplyFinished(_) => "v1.ApplyFinished",
+            Event::ApplyJobStarted(_) => "v1.ApplyJobStarted",
+            Event::ApplyRetryRequested(_) => "v1.ApplyRetryRequested",
             Event::ApplyStarted(_) => "v1.ApplyStarted",
+            Event::ApplyTimedOut(_) => "v1.ApplyTimedOut",
             Event::ChannelClosed(_) => "v1.ChannelClosed",
             Event::Declared(_) => "v1.Declared",
             Event::PolicyLanded(_) => "v1.PolicyLanded",
@@ -136,7 +168,11 @@ impl Event {
     /// The number of the event's version.
     pub fn version(&self) -> u32 {
         match self {
+            Event::ApplyFinished(_) => 1,
+            Event::ApplyJobStarted(_) => 1,
+            Event::ApplyRetryRequested(_) => 1,
             Event::ApplyStarted(_) => 1,
+            Event::ApplyTimedOut(_) => 1,
             Event::ChannelClosed(_) => 1,
             Event::Declared(_) => 1,
             Event::PolicyLanded(_) => 1,
@@ -153,7 +189,11 @@ impl Event {
     /// its type could not write it, which its check refuses.
     pub fn args(&self) -> ::serde_json::Value {
         let written = match self {
+            Event::ApplyFinished(event) => ::serde_json::to_value(event),
+            Event::ApplyJobStarted(event) => ::serde_json::to_value(event),
+            Event::ApplyRetryRequested(event) => ::serde_json::to_value(event),
             Event::ApplyStarted(event) => ::serde_json::to_value(event),
+            Event::ApplyTimedOut(event) => ::serde_json::to_value(event),
             Event::ChannelClosed(event) => ::serde_json::to_value(event),
             Event::Declared(event) => ::serde_json::to_value(event),
             Event::PolicyLanded(event) => ::serde_json::to_value(event),
@@ -236,9 +276,29 @@ impl Event {
             name: name.to_string(),
         };
         match name {
+            "v1.ApplyFinished" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyFinished)
+                    .map_err(|_| unread())
+            }
+            "v1.ApplyJobStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyJobStarted)
+                    .map_err(|_| unread())
+            }
+            "v1.ApplyRetryRequested" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyRetryRequested)
+                    .map_err(|_| unread())
+            }
             "v1.ApplyStarted" => {
                 ::serde_json::from_value(args)
                     .map(Event::ApplyStarted)
+                    .map_err(|_| unread())
+            }
+            "v1.ApplyTimedOut" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ApplyTimedOut)
                     .map_err(|_| unread())
             }
             "v1.ChannelClosed" => {
@@ -317,7 +377,19 @@ impl Event {
     /// LiveStore's input of the event, which passed its check.
     fn unchecked(&self) -> ::livestore_schema::EventInput {
         match self {
+            Event::ApplyFinished(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ApplyJobStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ApplyRetryRequested(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::ApplyStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ApplyTimedOut(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ChannelClosed(event) => {

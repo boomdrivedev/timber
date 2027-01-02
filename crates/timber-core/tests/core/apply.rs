@@ -11,9 +11,10 @@ use crate::world::{
     TOOLS,
 };
 use serde_json::{json, Value};
+use timber_core::release::AsOf;
 use timber_core::{
     answer_json, apply, apply_asking, Answered, Applied, ApplyAsk, ApplyShown, PolicyShown,
-    PromoteAsk, Published, Reported, RunsBefore, To,
+    PromoteAsk, Published, Reported, RunsBefore, To, Yes,
 };
 use timber_fakes::{
     Call, DriveStoreOp, FakeTarget, Fault, LandingOp, PolicyOp, Recording, SignerOp, StoreOp,
@@ -21,13 +22,14 @@ use timber_fakes::{
 };
 use timber_seams::keys::{PrincipalKind, Standing};
 use timber_seams::{
-    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, ChannelId,
-    ChannelName, Claim, ClaimKind, ComponentName, CredentialName, DeclaredInstallation, Digest,
-    DriveStore, Envelope, Given, Head, Installation, InstallationAddress, InstallationId,
-    InstallationName, IntegrationName, NamedSigner, Outcome, OutputName, OutputSetting, Proof,
-    Report, RepositoryName, Required, RequiredClaim, Revision, Root, Running, Seam, SeamError,
-    SeamResult, Seams, Secrets, Signer, SignerId, Source, Step, Store, Stores, Target,
-    TargetProfile, TargetTable, ToolTold, Untold, Verified, Version, Why,
+    channel_name, AgentRules, AppliedBy, Approvers, AskedOf, Audience, Branch, BranchPattern,
+    ChannelId, ChannelName, ChannelPattern, Claim, ClaimKind, ComponentName, CredentialName,
+    DeclaredInstallation, Digest, DriveStore, Envelope, Given, Head, Installation,
+    InstallationAddress, InstallationId, InstallationName, IntegrationName, NamedSigner, Outcome,
+    OutputName, OutputSetting, Proof, ProvenAt, Report, RepositoryName, Required, RequiredClaim,
+    Revision, Root, Running, Seam, SeamError, SeamResult, Seams, Secrets, Signer, SignerId, Source,
+    Step, Store, Stores, Target, TargetPlace, TargetProfile, TargetTable, ToolTold, Untold,
+    Verified, Version, Why,
 };
 
 /// The identity the host signs promotions and its reports as, which the
@@ -38,10 +40,10 @@ const GATE: &str = "gate";
 const REBUILD: &str = "rebuild";
 
 /// The moment the promotion is asked at.
-const AT: u64 = 1_767_225_600;
+pub(crate) const AT: u64 = 1_767_225_600;
 
 /// The moment the apply is asked at, an hour after.
-const APPLIED_AT: u64 = AT + 3_600;
+pub(crate) const APPLIED_AT: u64 = AT + 3_600;
 
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-05T09:00:00Z";
@@ -91,7 +93,7 @@ fn builder() -> NamedSigner {
 /// `stable` requires the gate's test and a rebuild by
 /// `rebuilt_by`, is promoted by the gate and the host, and moved by a
 /// person through `chuck`, the one member that may claim a promotion.
-fn stable_policy(rebuilt_by: &str) -> Required {
+pub(crate) fn stable_policy(rebuilt_by: &str) -> Required {
     Required::Channel {
         claims: vec![wanted(
             ClaimKind::Rebuild,
@@ -118,11 +120,11 @@ fn promoted_by_chuck(world: &World, component: &str, channel: ChannelName, to: T
 }
 
 /// The channel `name` of `component`, as the world declares components.
-fn of(component: &str, name: &str) -> ChannelId {
+pub(crate) fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
@@ -130,7 +132,7 @@ fn fake() -> TargetProfile {
     TargetProfile::new("fake")
 }
 
-fn cache() -> InstallationName {
+pub(crate) fn cache() -> InstallationName {
     InstallationName::new("cache")
 }
 
@@ -142,7 +144,7 @@ fn settings() -> Value {
 
 /// `cache` following `channel`, its target the profile `profile` names
 /// with the settings, or none.
-fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
+pub(crate) fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
     DeclaredInstallation {
         name: cache(),
         channel,
@@ -162,11 +164,11 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
 
 /// The world, the fake target bound under `fake`, and `lib`'s two
 /// indexes.
-struct Applying {
-    world: World,
-    target: FakeTarget,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Applying {
+    pub(crate) world: World,
+    pub(crate) target: FakeTarget,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
@@ -174,7 +176,7 @@ struct Applying {
 /// `stable` promoted to 0.2.0 by the gate under its policy; `cache`
 /// declared at the head following `stable` on the fake target, which
 /// runs 0.1.0.
-fn applying() -> Applying {
+pub(crate) fn applying() -> Applying {
     applying_recorded_as(&crate::world::store().profile)
 }
 
@@ -200,6 +202,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
     world.fakes.stores.bind(name, world.fakes.store.clone());
     let recorded = timber_seams::Source::new(Seam::Store, name);
     world.fakes.landing.land(&world.main, &world.start);
+    world.fakes.landing.land(&world.main, &world.head);
     for o in ["lib-pack", "lib-docs"] {
         world.fakes.build.made(
             &world.start,
@@ -287,7 +290,7 @@ fn index_of(published: &Published, version: &str) -> Digest {
     index.clone()
 }
 
-fn ask() -> ApplyAsk {
+pub(crate) fn ask() -> ApplyAsk {
     ApplyAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -301,13 +304,13 @@ fn applied(world: &World) -> SeamResult<Applied> {
     apply(&world.fakes.seams(), &world.history(), &ask())
 }
 
-fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
+pub(crate) fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
     apply(seams, &world.history(), ask)
 }
 
 /// The envelopes of report claims attached to `index`, in the order
 /// attached.
-fn reports_on(world: &World, index: &Digest) -> Vec<Envelope> {
+pub(crate) fn reports_on(world: &World, index: &Digest) -> Vec<Envelope> {
     world
         .fakes
         .store
@@ -350,7 +353,7 @@ fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
 }
 
 /// The operations of [`asked`], in order.
-fn ops(target: &FakeTarget) -> Vec<TargetOp> {
+pub(crate) fn ops(target: &FakeTarget) -> Vec<TargetOp> {
     asked(target).into_iter().map(|c| c.op).collect()
 }
 
@@ -416,13 +419,19 @@ impl Target for ReadsItself {
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
     }
+
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
+    }
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
-/// asks the fake target everything else.
+/// asks the fake target everything else. The store in `silences`, where there is
+/// one, answers no claims from that report on.
 struct ReportsOther {
     inner: FakeTarget,
     reports: Digest,
+    silences: Option<timber_fakes::FakeStore>,
 }
 
 impl Target for ReportsOther {
@@ -446,6 +455,10 @@ impl Target for ReportsOther {
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
         let mut running = self.inner.report(installation, given)?;
         running.digest = self.reports.clone();
+        if let Some(store) = &self.silences {
+            let silent = Fault::Unreadable(WORDS.into());
+            store.fault(StoreOp::ClaimsOf, silent, Times::UntilHealed);
+        }
         Ok(running)
     }
 
@@ -467,6 +480,10 @@ impl Target for ReportsOther {
 
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
+    }
+
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
     }
 }
 
@@ -523,6 +540,59 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
 }
 
 // Requirement: Apply finds the installation at the landed head
+
+/// One landing more, made by another clone: the checkout's own `main` stays
+/// where it was.
+fn landed_elsewhere(world: &World) -> Revision {
+    let newest = world.next("chore: another clone");
+    world
+        .repo
+        .update_ref("refs/heads/main", world.head.as_str());
+    newest
+}
+
+#[test]
+fn an_apply_behind_another_clones_landing_reads_the_policy_there() {
+    // The newest landing declares no `cache`, which the checkout's own does.
+    let Applying { world, target, .. } = applying();
+    let newest = landed_elsewhere(&world);
+    let a = absent(applied(&world));
+    assert!(a.what.contains(newest.as_str()), "{}", a.what);
+    assert_eq!(ops(&target), [], "the target was asked");
+
+    let policy = &world.fakes.policy;
+    policy.declares_at(&newest, cache_on(stable(), Some("fake")));
+    assert!(applied(&world).unwrap().applied);
+    assert_eq!(world.repo.head(), world.head, "the checkout was moved");
+}
+
+/// Another clone lands while the person answers: the yes puts nothing live by
+/// the policy that it was shown.
+#[test]
+fn an_apply_whose_branch_another_clone_landed_on_before_the_yes_reads_it_again() {
+    let Applying { world, target, .. } = applying();
+    let (answer, times) = asked_of(&world, |_, _| {
+        landed_elsewhere(&world);
+        Some(YES_AT)
+    });
+    assert_eq!(times, 1);
+    let Err(SeamError::Absent(_)) = answer else {
+        panic!("the apply answered {answer:?}, not absent")
+    };
+    assert!(!ops(&target).contains(&TargetOp::Apply));
+}
+
+#[test]
+fn an_apply_whose_newest_landing_lacks_the_checkouts_is_refused_saying_what_to_do() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.land(&world.main, &world.start);
+    let Err(SeamError::Refused(not)) = applied(&world) else {
+        panic!("the apply was not refused")
+    };
+    let said = not.said.unwrap_or_default();
+    assert!(said.contains("start the apply again"), "{said}");
+    assert_eq!(ops(&target), [], "the target was asked");
+}
 
 #[test]
 fn an_installation_the_policy_does_not_declare_in_the_component_is_absent_naming_both() {
@@ -1031,6 +1101,10 @@ impl Target for PolicyLost {
     fn outputs(&self, installation: &Installation) -> SeamResult<Vec<OutputSetting>> {
         Target::outputs(&self.inner, installation)
     }
+
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
+    }
 }
 
 // Requirement: Apply moves no name and makes no store
@@ -1097,6 +1171,7 @@ fn a_report_that_names_another_digest_signs_nothing_and_is_unread_naming_both() 
         Box::new(ReportsOther {
             inner: target.clone(),
             reports: first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&world, &seams, &ask()).unwrap();
@@ -1186,13 +1261,22 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         .store
         .fault(StoreOp::Attach, Fault::Refused(WORDS.into()), Times::Once);
     let lost = applied(&world).unwrap();
-    assert!(lost.applied && lost.report.is_err(), "{lost:?}");
+    let signed_once = world.fakes.drive_store.reports_recorded()[0]
+        .envelope
+        .digest();
+    assert!(lost.applied, "{lost:?}");
+    assert_eq!(lost.report, Ok(signed_once), "the report is recorded");
+    let Some(SeamError::Refused(refused)) = &lost.unattached else {
+        panic!("the refusal of the copy answered {lost:?}")
+    };
+    assert_eq!(refused.said.as_deref(), Some(WORDS));
     assert!(reports_on(&world, &second).is_empty());
 
     let again = applied(&world).unwrap();
     assert!(!again.applied, "{again:?}");
     let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
     assert_eq!(again.report, Ok(report.digest()));
+    assert_eq!(again.unattached, None);
     assert_eq!(
         ops(&target)
             .iter()
@@ -1210,6 +1294,48 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         kept[0].envelope, report,
         "the attach is not the drive store's report"
     );
+}
+
+/// The registry that is silent as the version's claims are asked whether the copy is
+/// among them: the installation runs the version and its report is recorded.
+#[test]
+fn a_store_that_does_not_say_whether_it_holds_the_copy_leaves_the_report_the_answer() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let store = &world.fakes.store;
+    store.fault(
+        StoreOp::Attach,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    let first = applied(&world).unwrap();
+    assert!(first.applied && first.report.is_ok(), "{first:?}");
+    assert!(matches!(first.unattached, Some(SeamError::Unreadable(_))));
+
+    let mut seams = world.fakes.seams();
+    let silencing = ReportsOther {
+        inner: target.clone(),
+        reports: second.clone(),
+        silences: Some(store.clone()),
+    };
+    seams.targets.insert(fake(), Box::new(silencing));
+    let silent = applied_over(&world, &seams, &ask()).unwrap();
+    assert!(!silent.applied, "{silent:?}");
+    assert_eq!(silent.report, first.report);
+    assert!(
+        matches!(silent.unattached, Some(SeamError::Unreadable(_))),
+        "{silent:?}"
+    );
+
+    store.heal(StoreOp::ClaimsOf);
+    let again = applied(&world).unwrap();
+    assert_eq!((&again.report, again.unattached), (&first.report, None));
+    assert_eq!(reports_on(&world, &second).len(), 1);
+    assert_eq!(signed(&world).len(), 1, "a report was signed twice");
 }
 
 #[test]
@@ -1262,7 +1388,7 @@ fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index
 }
 
 /// `stable` moved by `chuck` to `to` at `at`.
-fn promote_to(world: &World, to: To, at: u64) {
+pub(crate) fn promote_to(world: &World, to: To, at: u64) {
     promoted_by_chuck(world, "lib", stable().name, to, at);
 }
 
@@ -2212,11 +2338,186 @@ fn an_apply_keeps_a_check_whose_signer_has_expired_since_the_move() {
     handed_over(&applying);
 }
 
+/// A newer landing may hold a tighter policy, so a landing that answers as last
+/// fetched stops the apply, whatever the move counted.
 #[test]
-fn an_apply_keeps_a_check_the_landing_answers_as_last_fetched() {
+fn an_apply_whose_landing_answers_as_last_fetched_is_unreadable_and_asks_no_target() {
     let applying = moved_on_a_check();
     applying.world.fakes.landing.unreachable("no route");
-    handed_over(&applying);
+    let Err(SeamError::Unreadable(not)) = applied(&applying.world) else {
+        panic!("the apply was not unreadable")
+    };
+    assert_eq!(not.source.seam, Seam::Landing);
+    assert_eq!(not.said.as_deref(), Some("no route"));
+    for words in ["the newest landing of main", "nothing is applied"] {
+        assert!(not.what.contains(words), "no {words} in {}", not.what);
+    }
+    assert_eq!(ops(&applying.target), [], "the target was asked");
+}
+
+/// The remote stops answering while the person reads: they were not told, so
+/// they are asked again, over the policy as last read, and the answer says so.
+#[test]
+fn an_apply_whose_remote_stops_answering_before_the_yes_asks_again_and_says_so() {
+    let Applying { world, target, .. } = applying();
+    let mut seen = Vec::new();
+    let seams = world.fakes.seams();
+    let (answer, times, said) = asked_and_said(&world, &seams, &mut |_, shown| {
+        seen.push(shown.as_of.clone());
+        world.fakes.landing.unreachable("no route");
+        Some(YES_AT)
+    });
+    let Ok(Answered::Applied(applied)) = answer else {
+        panic!("the apply answered {answer:?}, not applied")
+    };
+    assert_eq!(times, 2);
+    let as_of = AsOf {
+        revision: world.head.clone(),
+        when: ProvenAt::Read(timber_fakes::NOW),
+        said: "no route".into(),
+        newer: None,
+    };
+    assert_eq!(seen, [None, Some(as_of.clone())]);
+    assert_eq!(said, Some(as_of));
+    // The answer in JSON is one that no person was asked for.
+    let applied = serde_json::to_value(&applied).unwrap();
+    assert_eq!(applied.get("as_of"), None);
+    assert!(ops(&target).contains(&TargetOp::Apply));
+}
+
+/// The world of [`applying`] once more landed, which git alone read before the
+/// remote stopped answering: that landing, and when its commit is from.
+fn pulled_and_cut_off(world: &World) -> (Revision, u64) {
+    let (newest, merged) = (world.next("feat: lib grows again"), 1_790_000_000);
+    let declared = cache_on(stable(), Some("fake"));
+    world.fakes.policy.declares_at(&newest, declared);
+    let landing = &world.fakes.landing;
+    landing.read_by_git(&world.main, &newest, merged);
+    landing.unreachable("no route");
+    (newest, merged)
+}
+
+/// `as_of` of an apply of `world` that a person said yes to.
+fn applied_as_of(applying: &Applying) -> Option<AsOf> {
+    let world = &applying.world;
+    let (answer, times, said) =
+        asked_and_said(world, &world.fakes.seams(), &mut |_, _| Some(YES_AT));
+    let Ok(Answered::Applied(_)) = answer else {
+        panic!("the apply answered {answer:?}, not applied")
+    };
+    assert_eq!(times, 1);
+    assert!(ops(&applying.target).contains(&TargetOp::Apply));
+    said
+}
+
+/// After a pull the clone holds a landing that the landing's own copy lacks:
+/// the policy is that one's, said by its commit's time.
+#[test]
+fn an_apply_after_a_pull_with_the_remote_away_is_by_the_pulled_landing() {
+    let applying = applying();
+    let (newest, merged) = pulled_and_cut_off(&applying.world);
+    let as_of = AsOf {
+        revision: newest,
+        when: ProvenAt::Merged(merged),
+        said: "no route".into(),
+        newer: None,
+    };
+    assert_eq!(applied_as_of(&applying), Some(as_of));
+}
+
+#[test]
+fn an_apply_after_a_pull_with_the_remote_away_and_nobody_there_is_unreadable() {
+    let applying = applying();
+    pulled_and_cut_off(&applying.world);
+    let answer = applied(&applying.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    assert_eq!(ops(&applying.target), [], "the target was asked");
+}
+
+/// A commit on the clone's own `main` that never landed gives no policy.
+#[test]
+fn an_apply_with_the_remote_away_reads_no_policy_from_a_commit_that_never_landed() {
+    let applying = applying();
+    let world = &applying.world;
+    let own = world.repo.touch("feat: not landed", &["crates/lib"]);
+    assert_eq!(world.history().head(&world.main), Ok(own));
+    world.fakes.landing.unreachable("no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(as_of.revision, world.head);
+    assert_eq!(as_of.when, ProvenAt::Read(timber_fakes::NOW));
+}
+
+/// Which of two copies that neither hold the other is the newer is not known.
+#[test]
+fn an_apply_whose_two_copies_of_the_remote_part_is_refused() {
+    let Applying { world, target, .. } = applying();
+    let landing = &world.fakes.landing;
+    landing.read_by_git(&world.main, &Revision::new("never-landed"), 1);
+    landing.unreachable("no route");
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("the apply answered {answer:?}, not refused")
+    };
+    assert!(not.said.unwrap().contains("neither holds the other"));
+    assert_eq!(times, 0);
+    assert_eq!(ops(&target), [], "the target was asked");
+}
+
+/// The remote names the newest landing and then answers no more, so the roots
+/// are as last read: a person is told so, and nobody else's apply goes on.
+#[test]
+fn an_apply_whose_remote_answers_once_says_so_or_is_unreadable() {
+    let applying = applying();
+    let landing = &applying.world.fakes.landing;
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let answer = applied(&applying.world);
+    assert!(
+        matches!(answer, Err(SeamError::Unreadable(_))),
+        "{answer:?}"
+    );
+    landing.reachable();
+    landing.unreachable_after(LandingOp::Newest, "no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(as_of.said, "no route");
+}
+
+/// The remote names a newer landing and does not give it: a person is told
+/// that one has merged, and which.
+#[test]
+fn an_apply_whose_remote_names_a_landing_it_does_not_give_says_that_one_merged() {
+    let applying = applying();
+    let world = &applying.world;
+    let landing = &world.fakes.landing;
+    timber_seams::Landing::newest(landing).unwrap();
+    let newer = world.next("feat: lib grows again");
+    landing.land(&world.main, &newer);
+    landing.names_and_gives_nothing("no route");
+    let as_of = applied_as_of(&applying).expect("the remote is away");
+    assert_eq!(
+        (as_of.revision.clone(), &as_of.newer),
+        (world.head.clone(), &Some(newer.clone()))
+    );
+    let [_, line] = as_of.lines(|_| "then".into());
+    let merged = format!("A newer one has merged, {newer}, and could not be read.");
+    assert!(line.ends_with(&merged), "{line}");
+}
+
+/// The channel's chain as last read stops the apply that a person would say
+/// yes to, too (nothing-acts-on-a-chain-read-as-last-read).
+#[test]
+fn an_apply_by_the_policy_as_last_read_acts_on_no_chain_as_last_read() {
+    let Applying { world, target, .. } = applying();
+    world.fakes.landing.unreachable("no route");
+    world.fakes.drive_store.unreachable("no store");
+    let (answer, times) = asked_of(&world, |_, _| Some(YES_AT));
+    let Err(SeamError::Unreadable(not)) = answer else {
+        panic!("the apply answered {answer:?}, not unreadable")
+    };
+    assert_eq!((times, not.source.seam), (0, Seam::DriveStore));
+    assert!(!ops(&target).contains(&TargetOp::Apply));
 }
 
 /// A check the landed policy came to require since the move is asked of
@@ -2599,7 +2900,7 @@ fn credential(name: &str) -> (String, String) {
 
 /// [`credentialed`], in a policy that names a store whose address the setup
 /// kept for `cache`.
-fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+pub(crate) fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
     names_store(world);
     world
         .fakes
@@ -3166,6 +3467,10 @@ impl Target for JudgedPolicyLost {
             .fault(PolicyOp::Installations, self.fault.clone(), Times::Once);
         Target::outputs(&self.inner, installation)
     }
+
+    fn place(&self, installation: &Installation) -> SeamResult<Option<TargetPlace>> {
+        self.inner.place(installation)
+    }
 }
 
 #[test]
@@ -3423,6 +3728,7 @@ fn tool(name: &str) -> ToolTold {
         credential: None,
         definition: Some(json!({ "program": [name] })),
         settings: Default::default(),
+        pass_env: Vec::new(),
         installations: vec![InstallationId {
             component: Some(ComponentName::new("lib")),
             name: cache(),
@@ -3455,7 +3761,7 @@ fn told(world: &World) -> Vec<String> {
 }
 
 /// `it`'s installation running the head, by no apply of timber's.
-fn runs_the_head(it: &Applying) {
+pub(crate) fn runs_the_head(it: &Applying) {
     let running = Running {
         digest: it.second.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
@@ -3700,6 +4006,7 @@ fn tells_failed_where_the_deploy_signs_no_report() {
         Box::new(ReportsOther {
             inner: it.target.clone(),
             reports: it.first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&it.world, &seams, &ask()).unwrap();
@@ -3752,14 +4059,15 @@ fn tells_failed_where_the_versions_store_does_not_open_again() {
 }
 
 /// The version runs and its report counts once it is recorded, so a refused
-/// attach is told as no failure and is the apply's own answer; the apply
+/// attach is told as no failure and stands beside the report; the apply
 /// that attaches the same report tells nothing.
 #[test]
 fn tells_succeeded_once_where_the_store_refuses_the_report() {
     let it = applying_told();
     refuses_the_attach(&it);
     let lost = applied(&it.world).unwrap();
-    let not = lost.report.unwrap_err().to_string();
+    assert!(lost.report.is_ok());
+    let not = lost.unattached.unwrap().to_string();
     assert!(lost.applied && not.contains(WORDS), "{not}");
     assert!(reports_on(&it.world, &it.second).is_empty());
     assert_eq!(told(&it.world), ["started", "succeeded"]);
@@ -3873,7 +4181,12 @@ fn tells_each_end_after_the_judging_by_its_row() {
             brought: |it, seams| {
                 let inner = it.target.clone();
                 let reports = it.first.clone();
-                let other = ReportsOther { inner, reports };
+                let silences = None;
+                let other = ReportsOther {
+                    inner,
+                    reports,
+                    silences,
+                };
                 seams.targets.insert(fake(), Box::new(other));
             },
             told: &["started", "failed"],
@@ -4715,7 +5028,7 @@ fn applied_after(it: &Applying, after: u64) -> SeamResult<Applied> {
 
 /// A report that `cache` ran 0.1.0 from `channel` before the first apply,
 /// signed as `signer` and recorded.
-fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
+pub(crate) fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
     let claim = Reported {
         installation: cache(),
         component: ComponentName::new("lib"),
@@ -5217,12 +5530,30 @@ fn asked_over(
     seams: &timber_seams::Seams,
     mut question: impl FnMut(usize, &ApplyShown) -> Option<u64>,
 ) -> (SeamResult<Answered>, usize) {
-    let mut times = 0;
-    let answer = apply_asking(seams, &world.history(), &ask(), &mut |shown| {
-        times += 1;
-        question(times - 1, shown)
-    });
+    let (answer, times, _) = asked_and_said(world, seams, &mut question);
     (answer, times)
+}
+
+/// [`asked_over`], and as of when the policy of the answer is known.
+fn asked_and_said(
+    world: &World,
+    seams: &timber_seams::Seams,
+    question: &mut dyn FnMut(usize, &ApplyShown) -> Option<u64>,
+) -> (SeamResult<Answered>, usize, Option<AsOf>) {
+    let (mut times, mut as_of) = (0, None);
+    let history = world.history();
+    let answer = apply_asking(
+        seams,
+        &history,
+        &ask(),
+        Yes::Typed,
+        &mut as_of,
+        &mut |shown| {
+            times += 1;
+            question(times - 1, shown)
+        },
+    );
+    (answer, times, as_of)
 }
 
 /// The moment a person says yes at.
@@ -5644,4 +5975,568 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
     let mut both = [host, studio.clone()];
     both.sort_unstable();
     assert_eq!(built_at(crate::world::APP), both);
+}
+
+// Requirement: Another branch than the default one applies its own preview alone
+
+/// A bolt, and the version of `lib` that it published in a run of its own.
+pub(crate) struct Bolt {
+    pub(crate) it: Applying,
+    /// The target that the bolt's policy names for its preview.
+    pub(crate) others: FakeTarget,
+    pub(crate) ask: ApplyAsk,
+    head: Revision,
+    index: Digest,
+}
+
+/// The version of `lib` that the bolt published.
+const BOLTS: &str = "0.3.0-bolt.x.1";
+
+fn preview() -> InstallationName {
+    InstallationName::new("preview")
+}
+
+/// `preview` following `channel` on the target `profile`, with `at` its place.
+fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
+    let mut declared = DeclaredInstallation {
+        name: preview(),
+        ..cache_on(of("lib", channel), Some(profile))
+    };
+    declared.target.as_mut().unwrap().settings = json!({ "at": at });
+    declared
+}
+
+/// [`applying`], where the policy of `main` has `bolt/*` move `alpha/*`,
+/// `cache` follow `stable` and `preview` follow `alpha/*`; and `bolt/x`, one
+/// commit after `main`, published [`BOLTS`] and moved `alpha/x` to it. The bolt's
+/// policy gives `preview` the target, the place and the store of another, and
+/// has `cache` follow `alpha/x`.
+pub(crate) fn bolt() -> Bolt {
+    bolt_of("x")
+}
+
+/// [`bolt`], where the bolt is `bolt/<name>` and its channel `alpha/<name>`.
+fn bolt_of(name: &str) -> Bolt {
+    bolt_over(applying(), name)
+}
+
+/// [`bolt_of`], `it` in place of [`applying`].
+fn bolt_over(mut it: Applying, name: &str) -> Bolt {
+    let (own, version) = (
+        format!("alpha/{name}"),
+        BOLTS.replace(".x.", &format!(".{name}.")),
+    );
+    let others = it.world.fakes.target(&TargetProfile::new("others"));
+    let (world, bolt) = (&it.world, Branch::new(format!("bolt/{name}")));
+    let (policy, landing) = (&world.fakes.policy, &world.fakes.landing);
+    policy.pattern(ChannelPattern {
+        component: Some(ComponentName::new("lib")),
+        name: "alpha/*".into(),
+        branches: BranchPattern::new("bolt/*"),
+    });
+    policy.declares_at(&world.head, preview_on("alpha/*", "fake", "the previews"));
+    let store = |of: &str| {
+        let address = format!("vault://{of}.acme.dev/{{installation}}");
+        Secrets::new(address, vec!["access_token".into()]).unwrap()
+    };
+    policy.names_secrets_at(&world.head, store("b"));
+
+    world.repo.branch(bolt.as_str(), None);
+    let config = git2::Repository::open(&world.repo.path).unwrap().config();
+    let remote = format!("branch.{bolt}.remote");
+    config.unwrap().set_str(&remote, "origin").unwrap();
+    let head = world.repo.touch("feat: of the bolt", &["crates/lib"]);
+    for landed in [&world.start, &world.head, &head] {
+        landing.land(&bolt, landed);
+    }
+    for o in ["lib-pack", "lib-docs"] {
+        let report = Report {
+            build: build_of(o, &head),
+            outcome: Outcome::Pass,
+            files: vec![format!("dist/{o}.tar")],
+        };
+        world.fakes.build.made(&head, &OutputName::new(o), report);
+    }
+    policy.declares_at(&head, preview_on(&own, "others", "where cache is"));
+    policy.declares_at(&head, cache_on(of("lib", &own), Some("fake")));
+    policy.names_secrets_at(&head, store("others"));
+
+    let host = SignerId::new(crate::world::HOST);
+    // The bolt's own run publishes, so its identity is the one at hand.
+    world.fakes.signer.hold(&host);
+    world.fakes.signer.in_run(&host, Some(&bolt));
+    let published = world.publish_one(&timber_core::Ask {
+        branch: bolt.clone(),
+        revision: head.clone(),
+        ..world.ask_for("lib")
+    });
+    world.fakes.signer.hold(&SignerId::new(GATE));
+    let index = index_of(&published.unwrap(), &version);
+    crate::world::tested_by(world, &index, GATE);
+    crate::world::rebuilt_by(world, &index, REBUILD, true);
+    let own = of("lib", &own);
+    policy.require(Audience::Channel(own.clone()), stable_policy(REBUILD));
+    let promoted = world.chuck_moves(&PromoteAsk {
+        branch: bolt.clone(),
+        component: Some(ComponentName::new("lib")),
+        channel: own.name,
+        to: To::Version(Version::new(version)),
+        from: None,
+        at: AT,
+    });
+    assert!(promoted.is_ok(), "{promoted:?}");
+    it.target.runs_nothing(&preview());
+    let ask = ApplyAsk {
+        branch: bolt,
+        installation: preview(),
+        ..ask()
+    };
+    Bolt {
+        it,
+        others,
+        ask,
+        head,
+        index,
+    }
+}
+
+impl Bolt {
+    fn applied(&self, installation: InstallationName) -> SeamResult<Applied> {
+        let ask = ApplyAsk {
+            installation,
+            ..self.ask.clone()
+        };
+        applied_over(&self.it.world, &self.it.world.fakes.seams(), &ask)
+    }
+
+    /// The words that an apply of `cache` is refused in, once nothing of it was
+    /// asked: no key read, and no target asked anything.
+    fn refuses_cache(&self) -> String {
+        let fakes = &self.it.world.fakes;
+        let asked = (ops(&self.it.target), ops(&self.others));
+        let answer = self.applied(cache());
+        let Err(SeamError::Refused(not)) = answer else {
+            panic!("answered {answer:?}")
+        };
+        assert_eq!((ops(&self.it.target), ops(&self.others)), asked);
+        assert_eq!(fakes.credentials.reads().len(), 0, "a key was read");
+        assert_eq!(fakes.kept.calls().len(), 0, "a kept address was read");
+        not.said.unwrap()
+    }
+}
+
+const ONLY_ITS_OWN: &str = "cache follows main's stable. bolt/x may only put out its own preview.";
+
+/// The bolt's policy, as `main`'s does, has `cache` follow `stable`.
+#[test]
+fn a_bolts_apply_of_an_installation_on_mains_channel_is_refused_before_a_key_is_read() {
+    let bolt = bolt();
+    let policy = &bolt.it.world.fakes.policy;
+    policy.declares_at(&bolt.head, cache_on(stable(), Some("fake")));
+    credentialed(&bolt.it.world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+}
+
+/// The bolt's policy has `cache` follow the bolt's own channel, or the pattern
+/// of every bolt's.
+#[test]
+fn a_bolts_policy_that_gives_mains_installation_its_own_channel_does_not_move_it() {
+    let bolt = bolt();
+    credentialed(&bolt.it.world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+    let policy = &bolt.it.world.fakes.policy;
+    policy.declares_at(&bolt.head, cache_on(of("lib", "alpha/*"), Some("fake")));
+    assert_eq!(bolt.refuses_cache(), ONLY_ITS_OWN);
+}
+
+/// The preview goes out at the bolt's own version, by the target, the place and
+/// the store of keys that `main`'s policy gives it, whatever the bolt's says.
+#[test]
+fn a_bolts_preview_goes_out_where_mains_policy_puts_previews() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    let (value, fingerprint) = credential("CACHIX");
+    let name = CredentialName::of("CACHIX").unwrap();
+    world.fakes.credentials.holds(&name, &value, &fingerprint);
+    let mains = "vault://b.acme.dev/lib-preview";
+    world.fakes.kept.keep("lib/preview", mains);
+
+    let applied = bolt.applied(preview()).unwrap();
+    assert!(applied.applied, "{applied:?}");
+    assert_eq!(applied.index, bolt.index);
+    assert_eq!(applied.channel.as_str(), "alpha/x");
+    assert_eq!(ops(&bolt.others), [], "the bolt's target was asked");
+    let calls = asked(&bolt.it.target);
+    let apply = calls.iter().find(|c| c.op == TargetOp::Apply).unwrap();
+    let handed = &apply.given["installation"];
+    assert_eq!(handed["settings"], json!({ "at": "the previews" }));
+    let reads = world.fakes.credentials.reads();
+    assert_eq!(reads.len(), 1);
+    assert_eq!(reads[0].place.as_ref().unwrap().address, mains);
+}
+
+/// The preview's programs are the bolt's, so its target is told each credential
+/// that the policy of `main` names, for an installation or for a tool, and `cache`,
+/// which runs `main`'s own version, is told none.
+#[test]
+fn a_bolts_programs_are_told_to_see_no_credential_that_the_policy_names() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    keyed(world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    let applied = bolt.applied(preview()).unwrap();
+    assert!(applied.applied, "{applied:?}");
+    let names = std::collections::BTreeSet::from([CredentialName::of("CACHIX").unwrap()]);
+    assert_eq!(bolt.it.target.withheld(), Some(names));
+
+    applied_over(world, &world.fakes.seams(), &ask()).unwrap();
+    assert_eq!(bolt.it.target.withheld(), None);
+}
+
+/// The program that tells of the preview's deploy is the bolt's too.
+#[test]
+fn a_bolts_tell_is_told_to_see_no_credential_that_the_policy_names() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let tracker = ToolTold {
+        installations: vec![InstallationId {
+            component: Some(ComponentName::new("lib")),
+            name: preview(),
+        }],
+        ..tool("tracker")
+    };
+    world.fakes.policy.tells_at(&world.head, vec![tracker]);
+    keyed(world, &bolt.it.target, &["CACHIX"], &["CACHIX"]);
+    assert!(bolt.applied(preview()).unwrap().applied);
+    assert_eq!(told(world), ["started", "succeeded"]);
+    let names = std::collections::BTreeSet::from([CredentialName::of("CACHIX").unwrap()]);
+    assert_eq!(world.fakes.tools.withheld("tracker"), Some(names));
+}
+
+// Requirement: A CI job puts out no bolt's preview
+
+/// In a job the preview is refused in one line, by the bolt's branch and by
+/// `main`, which has it follow the pattern or the one channel, before a key is read
+/// or the target asked anything. `main`'s own installation goes on.
+#[test]
+fn a_job_puts_out_no_preview_and_mains_own_installation() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    world.fakes.kept.in_a_job("CI");
+    for (follows, branch, by) in [
+        ("alpha/*", &bolt.ask.branch, " --branch bolt/x"),
+        ("alpha/*", &world.main, ""),
+        ("alpha/x", &world.main, ""),
+    ] {
+        let declared = preview_on(follows, "fake", "the previews");
+        world.fakes.policy.declares_at(&world.head, declared);
+        let ask = ApplyAsk {
+            branch: branch.clone(),
+            ..bolt.ask.clone()
+        };
+        let answer = applied_over(world, &world.fakes.seams(), &ask);
+        let Err(SeamError::Refused(not)) = answer else {
+            panic!("{follows} by {branch}: answered {answer:?}, not a refusal")
+        };
+        let to_do = format!("run `timber apply preview{by} --again` from a computer");
+        let said = not.said.unwrap();
+        for words in ["lib/preview is a preview", "as CI says", to_do.as_str()] {
+            assert!(said.contains(words), "{words} is not in {said}");
+        }
+        assert!(!said.contains('\n'), "{said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+
+    let answer = applied_over(world, &world.fakes.seams(), &ask());
+    assert!(answer.is_ok(), "{answer:?}");
+}
+
+// Requirement: Apply by the default branch puts out each open branch's preview
+
+/// What an apply of `installation` by `branch` is of: each branch and its own
+/// channel, none where it is of that one installation.
+fn previews_of(
+    world: &World,
+    branch: &Branch,
+    installation: InstallationName,
+) -> Option<SeamResult<Vec<(String, String)>>> {
+    let (seams, history) = (world.fakes.seams(), world.history());
+    let lib = ComponentName::new("lib");
+    let found = timber_core::previews(&seams, &history, branch, Some(&lib), &installation)?;
+    Some(found.map(|previews| {
+        let each = previews.of.iter();
+        each.map(|of| (of.branch.to_string(), of.channel.name.to_string()))
+            .collect()
+    }))
+}
+
+/// `bolt/y` is open and has no version, so it has no channel; once `bolt/x` is
+/// deleted none is left, which is said and is no success.
+#[test]
+fn an_apply_by_main_is_of_each_open_bolt_that_has_a_version() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let (main, landing) = (&world.main, &world.fakes.landing);
+    landing.land(&Branch::new("bolt/y"), &bolt.head);
+    let x = ("bolt/x".to_string(), "alpha/x".to_string());
+    assert_eq!(previews_of(world, main, preview()), Some(Ok(vec![x])));
+    assert_eq!(previews_of(world, main, cache()), None);
+    assert_eq!(previews_of(world, &bolt.ask.branch, preview()), None);
+
+    landing.delete(&bolt.ask.branch);
+    let none = previews_of(world, main, preview()).unwrap();
+    let Err(SeamError::Absent(not)) = none else {
+        panic!("answered {none:?}")
+    };
+    assert!(not.what.contains("alpha/*"), "{}", not.what);
+}
+
+/// The pattern itself is no channel, so an apply of the one installation by
+/// `main` puts nothing out.
+#[test]
+fn an_apply_of_the_pattern_itself_is_absent_and_asks_the_target_nothing() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        ..bolt.ask.clone()
+    };
+    let not = absent(applied_over(world, &world.fakes.seams(), &ask));
+    assert!(not.what.contains("alpha/*"), "{}", not.what);
+    assert_eq!(ops(&bolt.it.target), []);
+}
+
+// Requirement: Apply sends no preview to a place that every channel shares
+
+/// The bolt's preview, whose target puts every channel at one place, is refused
+/// before a key is read or the target asked what it runs, by the bolt's branch.
+#[test]
+fn a_bolts_preview_at_a_place_that_every_channel_shares_is_not_applied() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    bolt.it
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    let refused = |answer: SeamResult<Applied>| match answer {
+        Err(SeamError::Refused(not)) => not.said.unwrap(),
+        other => panic!("answered {other:?}, not a refusal"),
+    };
+    assert_eq!(
+        refused(bolt.applied(preview())),
+        "lib/preview follows alpha/*, and fake puts every channel at one place, the Worker site, \
+         where one bolt's version would overwrite what runs: fake has no setting that gives each \
+         channel a place of its own, so name an adapter whose setting for the place holds \
+         {{channel_slug}}"
+    );
+    let stage = "the stage preview";
+    bolt.it.target.puts_every_channel_at(stage, Some("stage"));
+    let said = refused(bolt.applied(preview()));
+    assert!(
+        said.ends_with("write {{channel_slug}} in its stage"),
+        "{said}"
+    );
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+}
+
+/// Two names whose channels end in one hash of 32 bits, found by trying some tens
+/// of thousands: whoever may make a branch can find such a pair.
+const OF_ONE_SLUG: [&str; 2] = ["reaDS-ITs-StoRe-Of-Every", "REAds-itS-StOrE-OF-Every"];
+
+/// Another open bolt's channel has the slug of this one's, so the preview is
+/// refused naming both, before a key is read or the target asked what it runs. It
+/// goes out once the other is deleted.
+#[test]
+fn two_open_bolts_of_one_slug_are_refused_naming_both() {
+    let [own, others] = OF_ONE_SLUG;
+    let slugs = OF_ONE_SLUG.map(|name| ChannelName::new(format!("alpha/{name}")).slug());
+    assert_eq!(slugs[0], slugs[1]);
+    let bolt = bolt_of(own);
+    let (world, other) = (&bolt.it.world, Branch::new(format!("bolt/{others}")));
+    world.fakes.landing.land(&other, &bolt.head);
+    let Err(SeamError::Refused(not)) = bolt.applied(preview()) else {
+        panic!("one bolt's preview goes out over the other's")
+    };
+    let said = not.said.unwrap();
+    for named in [own, others, slugs[0].as_str(), "rename one of the two"] {
+        assert!(said.contains(named), "{named} is not in {said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+
+    world.fakes.landing.delete(&other);
+    assert!(bolt.applied(preview()).unwrap().applied);
+}
+
+/// `main`'s policy writes the bolt's channel by hand and has `preview` follow it,
+/// where `cache` is, which follows `stable`: the preview is refused, whichever
+/// branch the apply goes by, before a key is read or the target asked what it
+/// runs.
+#[test]
+fn a_preview_by_one_channel_never_goes_out_over_another_installation() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let named = preview_on("alpha/x", "fake", "the previews");
+    world.fakes.policy.declares_at(&world.head, named);
+    bolt.it.target.credentials(&preview(), ["CACHIX"]);
+    bolt.it
+        .target
+        .puts_every_channel_at("the Worker site", None);
+    for branch in [&bolt.ask.branch, &world.main] {
+        let ask = ApplyAsk {
+            branch: branch.clone(),
+            ..bolt.ask.clone()
+        };
+        let answer = applied_over(world, &world.fakes.seams(), &ask);
+        let Err(SeamError::Refused(not)) = answer else {
+            panic!("{branch}: answered {answer:?}, not a refusal")
+        };
+        let said = not.said.unwrap();
+        for named in [
+            "lib/preview follows alpha/x",
+            "the Worker site",
+            "lib/cache",
+        ] {
+            assert!(said.contains(named), "{branch}: {named} is not in {said}");
+        }
+        assert!(!said.contains("follow one channel"), "{said}");
+    }
+    assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+    assert_eq!(world.fakes.credentials.reads().len(), 0, "a key was read");
+}
+
+/// `cache` is at the very place that the preview's setting fills to for `bolt/x`,
+/// which no reader of the two settings as written would see. At a place of its
+/// own the preview goes out, by the pattern and by the one channel alike.
+#[test]
+fn a_preview_is_judged_by_the_place_that_its_settings_fill_to() {
+    for follows in ["alpha/*", "alpha/x"] {
+        let bolt = bolt();
+        let policy = &bolt.it.world.fakes.policy;
+        bolt.it.target.puts_each_at_its("at");
+        let live_at = |at: &str| {
+            let mut live = cache_on(stable(), Some("fake"));
+            live.target.as_mut().unwrap().settings = json!({ "at": at });
+            policy.declares_at(&bolt.it.world.head, live);
+        };
+        let previews = preview_on(follows, "fake", "site-{{channel_slug}}");
+        policy.declares_at(&bolt.it.world.head, previews);
+
+        live_at("site-alpha-x");
+        let Err(SeamError::Refused(not)) = bolt.applied(preview()) else {
+            panic!("{follows}: the preview went out over cache")
+        };
+        let said = not.said.unwrap();
+        let where_it_is = "puts it at site-alpha-x, where lib/cache is";
+        assert!(said.contains(where_it_is), "{said}");
+        assert_eq!(ops(&bolt.it.target), [], "the target was asked");
+
+        live_at("site");
+        assert!(bolt.applied(preview()).unwrap().applied, "{follows}");
+    }
+}
+
+/// `main`'s policy names the previews, so one that the bolt's alone declares is
+/// none, and nothing is asked of its target.
+#[test]
+fn a_preview_that_the_bolts_policy_alone_declares_is_absent() {
+    let bolt = bolt();
+    let own = InstallationName::new("own");
+    let declared = DeclaredInstallation {
+        name: own.clone(),
+        ..preview_on("alpha/x", "others", "anywhere")
+    };
+    bolt.it.world.fakes.policy.declares_at(&bolt.head, declared);
+    let not = absent(bolt.applied(own));
+    let to_land = "the policy of main, where a preview has to land";
+    assert!(not.what.contains(to_land), "{}", not.what);
+    assert_eq!(ops(&bolt.others), []);
+}
+
+/// The remote's default branch is `develop`: an apply for `main` is refused
+/// with the branch that decides, and what makes `main` that branch.
+#[test]
+fn an_apply_for_a_branch_that_is_not_the_remotes_default_one_says_which_decides() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let develop = Branch::new("develop");
+    world.fakes.landing.land(&develop, &world.head);
+    world.fakes.landing.defaults_to(&develop);
+    let ask = ApplyAsk {
+        branch: world.main.clone(),
+        installation: cache(),
+        ..bolt.ask.clone()
+    };
+    let answer = applied_over(world, &world.fakes.seams(), &ask);
+    let Err(SeamError::Refused(not)) = answer else {
+        panic!("answered {answer:?}")
+    };
+    let said = not.said.unwrap();
+    for words in [
+        "cache follows develop's stable.",
+        "To release from main, make main the remote's default branch.",
+    ] {
+        assert!(said.contains(words), "{words} is not in {said}");
+    }
+}
+
+/// What a bolt's version carries is the bolt's to say: each setting that names
+/// outputs is read at the revision whose gate judged the bolt's landing, and
+/// every other one at `main`'s
+/// (the-policy-is-read-from-a-landed-revision).
+#[test]
+fn a_bolts_preview_takes_its_output_names_from_the_bolts_judging_revision() {
+    let bolt = bolt_over(naming_outputs(), "x");
+    let world = &bolt.it.world;
+    let judging = Revision::new(JUDGING);
+    let landing = &world.fakes.landing;
+    landing.land_judged(&bolt.ask.branch, &bolt.head, &judging);
+    for (revision, channel, at, file) in [
+        (&world.head, "alpha/*", "the previews", "lib-new"),
+        (&bolt.head, "alpha/x", "the bolt's", "lib-newer"),
+        (&judging, "alpha/x", "the bolt's", "lib-pack"),
+    ] {
+        let mut declared = preview_on(channel, "fake", at);
+        let settings = json!({ "at": at, "files": [file] });
+        declared.target.as_mut().unwrap().settings = settings;
+        world.fakes.policy.declares_at(revision, declared);
+    }
+    assert!(bolt.applied(preview()).unwrap().applied);
+    let calls = bolt.it.target.calls();
+    let handed = calls.iter().rfind(|c| c.op == TargetOp::Apply).unwrap();
+    assert_eq!(
+        handed.given["installation"]["settings"],
+        json!({ "at": "the previews", "files": ["lib-pack"] })
+    );
+}
+
+/// `main` lands another place for the previews while a person answers: nothing
+/// goes to the place that its policy named before.
+#[test]
+fn a_bolts_apply_reads_mains_policy_again_where_main_lands_before_the_yes() {
+    let bolt = bolt();
+    let world = &bolt.it.world;
+    let mut asked = 0;
+    let mut question = |_: &ApplyShown| {
+        asked += 1;
+        if asked == 1 {
+            world.repo.checkout("main");
+            let next = world.next("chore: another place for the previews");
+            world.repo.checkout("bolt/x");
+            let placed = preview_on("alpha/*", "fake", "the new place");
+            world.fakes.policy.declares_at(&next, placed);
+        }
+        Some(APPLIED_AT)
+    };
+    let seams = world.fakes.seams();
+    let (history, yes) = (world.history(), Yes::Given);
+    let answer = apply_asking(&seams, &history, &bolt.ask, yes, &mut None, &mut question);
+    assert!(matches!(answer, Ok(Answered::Applied(_))), "{answer:?}");
+    let calls = self::asked(&bolt.it.target);
+    let apply = calls.iter().find(|c| c.op == TargetOp::Apply).unwrap();
+    let settings = &apply.given["installation"]["settings"];
+    assert_eq!(settings, &json!({ "at": "the new place" }));
 }

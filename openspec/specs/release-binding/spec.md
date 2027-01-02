@@ -125,12 +125,13 @@ named.
 
 `timber publish` with no revision SHALL publish the commit at the newest landing
 of the branch that `--branch` names, read from the landing when the command
-runs. Where the landing answers it only as last fetched, the command SHALL be
+runs: of each component, the newest merge up to it that is built. Where the
+landing answers it only as last fetched, the command SHALL be
 unreadable with the landing's words, and SHALL publish nothing.
 
 #### Scenario: Two merges since the last publish
 
-- **WHEN** `main` landed `r2` and then `r3` since `r1` was published, and `timber publish` runs
+- **WHEN** `main` landed `r2` and then `r3` since `r1` was published, each changing the component, and `timber publish` runs
 - **THEN** it publishes `r3`, and the version's causes name the changes of both
 
 #### Scenario: A remote that does not answer
@@ -148,14 +149,19 @@ unreadable with the landing's words, and SHALL publish nothing.
 After its publish, `timber publish` with no revision SHALL ask for the policy's
 move on each version that it published, and then for the policy's move on the
 reports and the requirements, as `timber follow` does, each an act of its own
-after the publish. It SHALL do so also where every component was unchanged, so
-a move that failed is made
+after the publish. It SHALL do so also where it published nothing, so a move
+that failed is made
 (`mains-ci-job-runs-timber-follow-after-its-publish`).
 
 #### Scenario: A version and its channel
 
 - **WHEN** `timber publish` publishes `0.3.0` of `lib`, whose `beta` follows each publish
 - **THEN** `beta` moves to `0.3.0`'s index, signed after the publish was recorded
+
+#### Scenario: A page after a change that no publish took
+
+- **WHEN** a merge that changed `lib` is built, a page of documents merged after it, and `timber publish` runs
+- **THEN** `lib`'s version is made at the first merge's commit, and `beta` moves to it
 
 #### Scenario: Nothing to publish and a move that failed
 
@@ -203,7 +209,7 @@ checkout or the bindings file is the cause, it SHALL say what to change there.
 #### Scenario: A landing that reads no remote
 
 - **WHEN** `[landing]` names no remote, git names `origin` for `main`, and `timber publish` runs
-- **THEN** it is refused naming `[landing]` and the `remote` line to write, and nothing is published; and where git names no remote for `main`, it publishes
+- **THEN** it is refused naming `[landing]` and the `remote` line to write, and nothing is published
 
 ### Requirement: A second start undoes no person's move
 
@@ -256,6 +262,19 @@ come before anything is signed, pushed, deployed or asked of AWS.
 
 - **WHEN** `[publish]` names a kind, a scheduler, `github-actions` or nothing, and `timber publish` runs on a computer
 - **THEN** the computer publishes
+
+### Requirement: An apply that a build in AWS runs says that the remote is away
+
+Where the landing's remote does not answer, an apply of an installation that a
+build in AWS applies SHALL, before a person at a terminal, be refused by the
+policy as last read, and SHALL warn with the remote's words and with the commit
+and the time that the policy is from. Where nobody can type a yes it SHALL be
+unreadable, as every other apply is then.
+
+#### Scenario: A person and a script with the remote away
+
+- **WHEN** `[installations.cache]` names `ci = "codebuild"`, the remote does not answer, and `timber apply cache` runs at a terminal and in a script
+- **THEN** the first is refused naming the build, with the remote's words and the policy's commit and time, and the second exits 3
 
 ### Requirement: A publish is refused by the policy of the newest landing
 

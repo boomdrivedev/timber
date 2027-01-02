@@ -2,9 +2,8 @@
 
 ## Purpose
 The workflow `timber init actions` writes, `.github/workflows/timber.yml`:
-the one job of one step, timber's action, that every merge, each deploy
-the cloud asks for and the deletion of a branch a channel pattern names
-run, made from the policy alone
+the one job of one step, timber's action, that every merge and each deploy
+the cloud asks for run, made from the policy alone
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
 ## Requirements
@@ -33,8 +32,8 @@ no other step (`every-merge-and-each-deploy-runs-one-timber-workflow`,
 Where the checkout's policy names `github-actions` for its publish, or names
 nothing, the workflow SHALL run on a push of the governed branch, the one that
 `--branch` names, `main` by default, and of each branch that a channel
-pattern of the policy names, a pattern's `<prefix>/*` written
-`'<prefix>/**'`, each once, in order by prefix after the governed branch
+pattern of the policy names, where those are bolts, a pattern's `<prefix>/*`
+written `'<prefix>/**'`, each once, in order by prefix after the governed branch
 (`each-bolt-moves-an-alpha-channel-of-its-own`).
 
 #### Scenario: No channel pattern
@@ -49,39 +48,39 @@ pattern of the policy names, a pattern's `<prefix>/*` written
 
 #### Scenario: Two patterns, one branch named twice
 
-- **WHEN** the policy declares the components `site` and `api`, `[channels.site."alpha/*"]` and `[channels.api."alpha/*"]` each naming `branches = "bolt/*"`, and `[channels.api."lts/*"]` naming `branches = "release/*"`
-- **THEN** the workflow's `push` names `branches: [main, 'bolt/**', 'release/**']`
+- **WHEN** the policy declares the components `site` and `api`, `[channels.site."alpha/*"]` and `[channels.api."alpha/*"]` each naming `branches = "bolt/*"`, and `[channels.api."lts/*"]` naming `branches = "bolt/api/*"`
+- **THEN** the workflow's `push` names `branches: [main, 'bolt/**', 'bolt/api/**']`
 
-### Requirement: The workflow runs on the deletion of a branch a channel pattern names
+#### Scenario: A pattern of branches that are no bolts
 
-Where the policy declares a channel pattern, and GitHub starts its publish, the
-workflow SHALL run on `delete`, and its job SHALL run on a deletion only where the deleted ref
-is a branch whose name begins with a pattern's prefix and `/`, and on
-every other event. Where it declares none, the workflow SHALL name no
-`delete` and its job no condition.
+- **WHEN** the one channel pattern of the policy names `branches = "release/*"`
+- **THEN** the workflow is that of a policy with no channel pattern
+
+### Requirement: No deletion of a branch runs the workflow
+
+The workflow SHALL name no `delete`, and its job no `if`, whatever channel patterns
+the policy declares. No timber closes a deleted branch's channels, since the cloud
+writes that event. This departs from
+`every-merge-and-each-deploy-runs-one-timber-workflow@35b5922e7f55`, which has the
+workflow run at such a deletion.
 
 #### Scenario: A pattern's branches deleted
 
-- **WHEN** the policy declares `alpha/*` naming `branches = "bolt/*"`
-- **THEN** the workflow's `on` names `delete:`, and the job's `if` is `github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))`
+- **WHEN** the policy declares `alpha/*` naming `branches = "bolt/*"`, and `timber init actions` runs
+- **THEN** the workflow's `on` names `push` and `workflow_dispatch` alone, and its job names no `if`
 
-#### Scenario: No pattern, no deletion
-
-- **WHEN** the policy declares no channel pattern
-- **THEN** the workflow's `on` names no `delete`, and its job names no `if`
-
-### Requirement: The workflow runs on the cloud's dispatch with its six inputs
+### Requirement: The workflow runs on the cloud's dispatch with its inputs
 
 The workflow SHALL run on `workflow_dispatch` with the inputs the cloud's
 dispatch sends and no other: `drive`, required, and, each optional,
 `component`, `environment`, the installation's name, <!-- boom: allow environment -->
-`channel`, `after` and `machine`
-(`timber-runs-in-a-ci-job-by-its-own-action`).
+`channel`, `after`, `machine` and `start`, the start that the job's apply
+runs under (`timber-runs-in-a-ci-job-by-its-own-action`).
 
 #### Scenario: The dispatch's inputs
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** `workflow_dispatch`'s `inputs` are `drive: {required: true}`, `component: {}`, `environment: {}`, `channel: {}`, `after: {}` and `machine: {}`, in that order, and no other <!-- boom: allow environment -->
+- **THEN** `workflow_dispatch`'s `inputs` are `drive: {required: true}`, `component: {}`, `environment: {}`, `channel: {}`, `after: {}`, `machine: {}` and `start: {}`, in that order, and no other <!-- boom: allow environment -->
 
 ### Requirement: The job runs on the machine the dispatch names
 
@@ -111,18 +110,16 @@ deployment of the job's; `deployments: write` is for timber's own record
 
 ### Requirement: Each branch publishes and each installation applies one run at a time
 
-The job SHALL be in one concurrency group for each branch a push or a
-deletion is of, one for each installation, channel and component a
+The job SHALL be in one concurrency group for each branch a push is of, one for each installation, channel and component a
 dispatch applies, and one for each `after` channel, channel and
 component a dispatch follows, with `cancel-in-progress: false`, so no
 running publish is cancelled and no component's follow takes another's
-place (`every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a`,
-proposed).
+place (`every-merge-and-each-deploy-runs-one-timber-workflow`).
 
 #### Scenario: The job's concurrency
 
 - **WHEN** `timber init actions` writes the workflow
-- **THEN** the job's `concurrency` names `group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
+- **THEN** the job's `concurrency` names `group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}` and `cancel-in-progress: false` <!-- boom: allow environment -->
 
 ### Requirement: Two installations applied in CI of one name are refused
 
@@ -364,14 +361,13 @@ name held to theirs nor its target asked.
 ### Requirement: A workflow whose publish runs elsewhere runs on the dispatch alone
 
 Where the checkout's policy names `codebuild`, a kind or a scheduler for its
-publish, the workflow SHALL run on `workflow_dispatch` alone, with no `push` and
-no `delete`, and its job SHALL name no condition. Its header SHALL name what
+publish, the workflow SHALL run on `workflow_dispatch` alone, with no `push`. Its header SHALL name what
 starts a publish (`a-publish-names-what-runs-it-as-an-apply-does`).
 
 #### Scenario: A publish in AWS and a deploy on GitHub
 
 - **WHEN** the policy names `codebuild` for its publish, declares `alpha/*` moved by `bolt/*`, and an installation that `github-actions` applies
-- **THEN** the workflow's `on` holds `workflow_dispatch` with its six inputs and nothing else, the job names no `if`, and the header names `codebuild`
+- **THEN** the workflow's `on` holds `workflow_dispatch` with its inputs and nothing else, the job names no `if`, and the header names `codebuild`
 
 #### Scenario: The publish goes back to GitHub
 
@@ -389,3 +385,13 @@ name counts there, and its target is asked nothing.
 
 - **WHEN** `live` names `github-actions` and the credential `CF_PRODUCTION`, and `staging` names `codebuild` and the credential `CF_STAGING`
 - **THEN** the answer names `live` with `CF_PRODUCTION` alone, and neither it nor the file names `staging` or `CF_STAGING`
+
+### Requirement: The job ends within an hour
+
+The job SHALL name `timeout-minutes: 60`, so no run of an apply in it goes on after
+its start lapsed (`one-apply-of-an-installation-runs-at-a-time`).
+
+#### Scenario: The job's bound
+
+- **WHEN** `timber init actions` writes the workflow
+- **THEN** its one job holds `timeout-minutes: 60`

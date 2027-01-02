@@ -270,6 +270,29 @@ where the landing found it, in the landing's own words (12, 78).
 - **WHEN** landed or verdicts-of is answered while the landing's remote does not answer, from a copy the host fetched before
 - **THEN** the answer says it was read from the copy, with the time the copy was fetched and the remote's words verbatim, and it is neither refused nor unreadable
 
+### Requirement: The landing says when a merge runs a check
+
+The landing SHALL answer, for a branch, the revision that judged a merge, the
+merged revision and a check, that the check runs before the merge, after it, or
+never, by its own policy of checks at the revision that judged it. A policy or
+a task that it cannot read SHALL be unreadable, never a check that does not
+run. A landing with no such policy SHALL answer absent.
+
+#### Scenario: A gate that names the check, or a tag of its task
+
+- **WHEN** the gate of `main` requires `web:dist`, or a tag that moon's files give that task
+- **THEN** the check runs before the merge
+
+#### Scenario: A gate that names neither
+
+- **WHEN** the gate of `main` requires `web:lint` alone, or no table gives the branch a gate
+- **THEN** `web:dist` never runs
+
+#### Scenario: A policy in a form that the reader does not know
+
+- **WHEN** sluice's policy holds a key that the reader of this timber refuses
+- **THEN** the answer is unreadable in the reader's words
+
 ### Requirement: The signer's contract
 
 The signer SHALL answer sign with the claim signed in the identity of
@@ -917,6 +940,18 @@ never a digest and never converged (119).
 - **WHEN** a version is applied to an installation whose target holds a marker, and report is asked
 - **THEN** it answers the digest applied and when it converged
 
+### Requirement: A target says that nothing is live only where it knows
+
+current and report SHALL answer absent where what the target reads through
+says that nothing was put there yet. Any other failure of the read, such as a
+credential not taken or no network, SHALL be unreadable, never absent
+(`absent-refused-and-unreadable-are-three-answers@828b967a760f`).
+
+#### Scenario: Nothing live yet
+
+- **WHEN** current is asked of an installation of the fake target that was never applied
+- **THEN** the answer is absent, and an apply goes on
+
 ### Requirement: A target reads its own settings alone
 
 The installation a target is handed SHALL carry the target's own settings
@@ -1320,14 +1355,14 @@ SHALL be unreadable with the store's words.
 - **WHEN** the store answers a policy's record unreadable with the words `disk full`
 - **THEN** the record is unreadable with `disk full`, and the drive store holds no policy
 
-### Requirement: A policy is held once where the newest declares the same
+### Requirement: A policy is held once where its branch's newest declares the same
 
-The drive store SHALL write a policy only where the repository's newest
-policy it holds declares other installations or channels or another start of
-a publish, holding none counting as a policy that declares none of them; otherwise it SHALL answer it
-held and write nothing. It SHALL compare only while it reads its store
-from the source, and write the policy whatever it holds otherwise
-(`timbers-records-are-events-of-its-store-for-each-drive`).
+The drive store SHALL write a policy only where its own branch's newest
+declares other installations or channels or another start of a publish; a
+branch holding none counts as one that declares none of them. Otherwise it
+SHALL answer it held and write nothing. It SHALL compare only while it reads
+its store from the source, and write the policy whatever it holds otherwise
+(`timbers-drive-store-holds-a-policy-once-where-its-newest-read-from-its-source-declares-the-same`).
 
 #### Scenario: One policy declared by two landings
 
@@ -1343,6 +1378,16 @@ from the source, and write the policy whatever it holds otherwise
 
 - **WHEN** the drive store holds no policy and a policy declaring no installation, no channel and no start of a publish is recorded
 - **THEN** it answers held, and the policies are absent
+
+#### Scenario: A bolt's policy landed on main
+
+- **WHEN** `main` records a policy A, `bolt/next` a policy B that declares another channel, and then `main` B for two revisions
+- **THEN** the drive store answers A, B of `bolt/next` and B of `main` once, in that order, also where the bolt's channel closed before `main` recorded B
+
+#### Scenario: A branch's first policy that declares nothing
+
+- **WHEN** `main` holds a policy, and `bolt/next` records first one that declares nothing and then one that declares what `main`'s does
+- **THEN** the drive store holds none of the first, and the second as the policy of `bolt/next`
 
 #### Scenario: A start of a publish named by a later landing
 
@@ -1628,7 +1673,7 @@ policy recorded with no address SHALL answer each of its installations with none
 ### Requirement: A policy that moves an installation's address is another policy
 
 The drive store SHALL count an installation's address in what a policy
-declares, so a policy that differs from the repository's newest only in
+declares, so a policy that differs from its branch's newest only in
 an installation's address SHALL be written, and one whose addresses are
 all the same as the newest's SHALL be answered held and written once
 (`timbers-records-are-events-of-its-store-for-each-drive`).
@@ -1676,7 +1721,7 @@ and no approver.
 ### Requirement: A policy that changes a channel's gate is another policy
 
 The drive store SHALL count each channel's gate in what a policy declares, so
-a policy that differs from the repository's newest only in a channel's
+a policy that differs from its branch's newest only in a channel's
 promotion policy, its claims or its approvers SHALL be written, and one
 whose gates are the newest's SHALL be answered held and written once
 (`timbers-records-are-events-of-its-store-for-each-drive`).
@@ -2255,6 +2300,26 @@ SHALL not be answered.
 - **WHEN** the landing has landed nothing, and newest is asked
 - **THEN** it answers no branch, which is neither absent nor unreadable
 
+### Requirement: The landing answers the newest landing that the host read
+
+The landing SHALL answer last-read of a branch with the newest landing that the
+host read from the remote, by the landing's own copy or git's own, whichever
+holds the other, asking the remote nothing. It SHALL say when timber read it,
+or, where git's copy alone holds it, when its commit is from. It SHALL be
+absent where neither copy holds the branch, and refused where neither holds the
+other. Where the remote does not answer, landed SHALL answer yes for a revision
+that git's copy holds.
+
+#### Scenario: One landing in both copies
+
+- **WHEN** timber's copy and git's name one landing, and last-read is asked
+- **THEN** it answers that landing, at the time that timber read it
+
+#### Scenario: A commit of the clone's own
+
+- **WHEN** the clone's own branch holds a commit that neither copy holds, and last-read is asked
+- **THEN** it answers the newest landing of the copies, and not that commit
+
 ### Requirement: The cache is kept only by landings read from their source
 
 The landing MAY answer newest and verdicts-of from its copy as last
@@ -2273,6 +2338,30 @@ With no remote bound, the repository itself is the source.
 
 - **WHEN** newest is answered from the remote, and the verdicts of one of its revisions from the copy
 - **THEN** the answer is unreadable, naming that revision, with the remote's words and the time of the copy
+
+### Requirement: The landing answers the repository's default branch
+
+The landing SHALL answer the default branch as the remote names it, `main` where
+it names none, and where it does not answer, the one that it named last, by
+timber's copy, else git's. With no remote bound it SHALL be the repository's
+`main`, else the one branch held, never the one checked out. It SHALL be
+unreadable where the remote and both copies say nothing, and where such a
+repository holds several (`the-policy-is-read-from-a-landed-revision`).
+
+#### Scenario: A repository with a bolt
+
+- **WHEN** the landing lands a revision on `main` and one on `bolt/x`, and the default branch is asked
+- **THEN** it answers `main`
+
+#### Scenario: A remote that went away
+
+- **WHEN** a bare clone, where git keeps no copy of the remote's branches, asked the default branch, and asks again with the remote away
+- **THEN** it answers the same branch, and an apply, a move and a promotion go on by the landing as last read
+
+#### Scenario: No remote and no main
+
+- **WHEN** a repository with no remote holds `trunk` and `bolt/x`, `bolt/x` checked out
+- **THEN** the default branch is unreadable, naming both
 
 ### Requirement: The landing answers the results recorded at a revision
 
@@ -2369,6 +2458,23 @@ sign-in for the answer.
 #### Scenario: None kept
 
 - **WHEN** no setup ran for `site/live` where the apply runs
+- **THEN** the answer is none
+
+### Requirement: A host or a job says whether it is a job
+
+The binding SHALL answer the variable that shows that this runs in a CI job, and
+none on a computer: one that a CI service sets in each job, one by which a job
+proves who it is, or one that holds a sign-in of the policy's store, which a
+computer keeps in no variable. An empty one, `false` and `0` SHALL show none.
+
+#### Scenario: A job
+
+- **WHEN** `GITHUB_ACTIONS` is `true`, `CODEBUILD_BUILD_ID` holds an id, or `TIMBER_SIGN_IN_ACCESS_TOKEN` is set and the policy names `access_token`
+- **THEN** the answer is that variable
+
+#### Scenario: A person's computer
+
+- **WHEN** `AWS_PROFILE` and `GITHUB_TOKEN` alone are set
 - **THEN** the answer is none
 
 ### Requirement: Landed names the revision whose gate judged the landing
@@ -2535,6 +2641,64 @@ its settings.
 
 - **WHEN** the `alchemy` target is asked of an installation
 - **THEN** it answers no setting
+
+### Requirement: A target makes its runs in the checkout it is given
+
+A target that runs a program in a checkout, and the maker of targets from the
+repository's definitions, SHALL make each run in the checkout last given in place
+of the one that it was bound in, and in the bound one again once none is given.
+
+#### Scenario: A worktree and back
+
+- **WHEN** timber's `alchemy`, bound in a checkout, is given a worktree, applies, is given none, and applies
+- **THEN** the first deploy runs in the worktree and the second in the bound checkout
+
+### Requirement: A target is told that an apply starts and that it ended
+
+The core SHALL tell a target that an apply starts, with the version that it
+judged and the credentials it read, before it asks what runs, and SHALL end the
+apply with what the target answers where that stops it. It SHALL tell the target
+that the apply ended after every step that ends one, once the report is read
+where there is one. What a target made for the apply SHALL go away then.
+
+#### Scenario: An apply that stops
+
+- **WHEN** a target's apply answers unreadable
+- **THEN** the target is told that the apply ended, and the apply answers those words
+
+### Requirement: A target says the place where it puts an installation
+
+A target SHALL say the place that an installation's version goes to for the
+channel that it is of, as its settings fill to it, the same words for the same
+place; the setting that says it, and whether that can hold the channel; and why
+its system takes no such place. It SHALL say none where no version overwrites
+another's, and for a host's or a repository's definition, whose runs timber
+cannot judge. It SHALL read its settings alone and run nothing.
+
+#### Scenario: Two channels that meet
+
+- **WHEN** timber's `cloudflare_workers`, `github_release`, `clan`, `dash0` or `jira_version` is asked for two channels
+- **THEN** it says for both the same Worker, release marked latest or tag of the major version, machine, dataset, or project
+
+#### Scenario: A stage
+
+- **WHEN** timber's `alchemy` is asked for `alpha/x` with `stage = "preview-{{channel_slug}}"`, and with `stage = "preview-{{channel}}"`
+- **THEN** it says the stage `preview-alpha-x` and the setting `stage`, and then that Alchemy takes no `/` in a stage
+
+#### Scenario: Two stacks of one program
+
+- **WHEN** `alchemy` is asked with one `stage`, `folder` and `program` and two values of `stack`
+- **THEN** the two places are one, since the deploy never reads `stack`
+
+#### Scenario: Two channels that never meet
+
+- **WHEN** timber's `nix_cache` is asked, whose cache holds each path by its hash
+- **THEN** it says none
+
+#### Scenario: A definition of the repository's
+
+- **WHEN** the repository defines `[adapters.cloudflare_workers]` with one name in its apply
+- **THEN** it says none
 
 ### Requirement: The policy answers the signers it names
 
@@ -3863,3 +4027,51 @@ them up to date and SHALL put no version live.
 
 - **WHEN** keeps-moves is asked of a target that says nothing of its own
 - **THEN** it answers no
+
+### Requirement: The drive store records each start and run of an apply
+
+The drive store SHALL record a start, a run's begin, its end, a lapse and an ask,
+each answering where it stands: held in the store's order, or waiting for the
+cloud. A report and a refusal SHALL each be recorded with the end of the run that
+made it. Where the store can't take one, it SHALL answer unreadable with the
+store's words.
+
+#### Scenario: A begin that waits
+
+- **WHEN** a begin is recorded while the store's sync is not connected
+- **THEN** the drive store answers that it waits for the cloud, and not that it is held
+
+### Requirement: The drive store answers one installation's events in order
+
+The drive store SHALL answer each event that the rule of when reads of one
+installation of a component, or of every one, in the store's one order, with the
+repository that it is bound to, the names that it had before and how the events
+were read. The policies and the moves that the rule reads SHALL be among them, and
+so SHALL the events under each earlier name that the drive store was handed.
+
+#### Scenario: Two installations of one name
+
+- **WHEN** starts of `live` of `site` and of `live` of `web` are held, and the events of `live` of `site` are asked
+- **THEN** the answer holds none of `web`'s
+
+#### Scenario: A renamed repository
+
+- **WHEN** a begin of `live` was recorded under `acme/old` and one under `acme/app`, and the drive store of `acme/app` was handed the name `acme/old`
+- **THEN** the answer holds both begins in the store's order and names `acme/old`
+
+#### Scenario: Events as last read
+
+- **WHEN** the store's sync is not connected
+- **THEN** the events are answered as last read, with the sync's words
+
+### Requirement: The drive store answers each event as the store holds it
+
+The drive store SHALL answer each event by its name and its fields as the store
+holds them, so the core hands it to the rule unchanged. It SHALL leave out no event
+whose name this timber doesn't know, and SHALL say of it whether its schema lets a
+reader pass over it (`each-event-is-critical-unless-its-schema-marks-it-skippable`).
+
+#### Scenario: An event of a later timber
+
+- **WHEN** the store holds an event whose name this timber doesn't know
+- **THEN** the answer holds it at its place in the order, and says whether it may be passed over

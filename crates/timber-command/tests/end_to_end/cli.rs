@@ -56,18 +56,13 @@ impl Host {
         .unwrap();
         let repo = root.path().join("repo");
         // Made in the test's own process: a clone of the empty shared
-        // history on `main`, following it, with the policy and one
+        // history on `main`, with the policy and one
         // feature committed by the fixed author.
         let cloned = git2::build::RepoBuilder::new()
             .clone(root.path().join("shared.git").to_str().unwrap(), &repo)
             .unwrap();
         cloned.set_head("refs/heads/main").unwrap();
         reached_by_ssh(&repo, &root.path().join("shared.git"), NAMED, "example.com");
-        let mut config = cloned.config().unwrap();
-        config.set_str("branch.main.remote", "origin").unwrap();
-        config
-            .set_str("branch.main.merge", "refs/heads/main")
-            .unwrap();
         fs::create_dir_all(repo.join(".config")).unwrap();
         fs::write(repo.join(".config/timber.toml"), POLICY).unwrap();
         fs::create_dir_all(repo.join("site")).unwrap();
@@ -170,13 +165,15 @@ fn over_the_file(host: &Host) -> Binding {
     let mut seams = host.fakes.seams();
     seams.policy = Box::new(PolicyFile::new(&host.repo));
     Binding {
+        state: None,
         drive: timber_command::profiles::drive_store::drive::open::local(),
         seams,
         store: store(),
         signer: None,
         trust: Vec::new(),
         upstreams: Default::default(),
-        landing_reads_no_remote: false,
+        landing_remote: Some("origin".into()),
+        landing_profile: None,
         shared: std::sync::Arc::new(timber_fakes::FakeSharedHistory),
         merges: std::sync::Arc::new(timber_fakes::FakeTreeMerge::default()),
     }
@@ -300,8 +297,6 @@ const PUBLISHER: &str = "publisher";
 fn verify_names_a_listing_that_no_bound_profile_reads() {
     let scratch = Scratch::new();
     let repo = &scratch.repo;
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     scratch.named("agentplot/plain");
 
     let (home, config, state) = (

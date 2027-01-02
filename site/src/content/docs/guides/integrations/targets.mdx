@@ -111,8 +111,12 @@ someone runs `timber apply`.
 `runs`: it checks the same claims, applies the same version and signs
 its report as the host that ran it. Each run closes the difference
 between the version the channel's head names and the one the
-installation last reported, and a run that finds none does nothing.
-timber itself starts no CI job, offers no launch and runs no scheduler.
+installation last reported, under [a start in timber's
+store](/guides/self-hosting/#what-starts-a-publish), and an apply that finds
+none says `nothing:` and why. Where a target was changed by hand and runs
+another version than its newest report says, the apply names both versions and
+changes nothing, until the channel moves. timber itself starts no CI job, offers
+no launch and runs no scheduler.
 
 ### A kind that applies
 
@@ -367,7 +371,6 @@ and its settings, never a command line.
 ```toml
 [adapters.fly]
 credentials = "value"
-drop = ["FLY_*"]
 apply = [["flyctl", "deploy", "--app", "{{app}}", "--config", "{{config}}", "--image-label", "{{version}}"]]
 
 [adapters.fly.settings]
@@ -383,15 +386,16 @@ at = "/timber/at"
 | key | what |
 |---|---|
 | `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
+| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where a person is asked at timber's terminal, and `job`, in every other run, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
-| `drop` | the host's variables the runs never see, each by its name or by a prefix ending `*` |
+| `pass_env` | variables of the host's that the runs may need, each by its whole name: timber says which it held back, and [an installation names those that its runs see](#why-the-installation-names-it) |
 | `env` | variables the runs see, each set to its text |
 | `folder` | the folder inside the checkout the runs run in; the checkout's root where it is left out |
+| `state` | where the runs run at the version's revision, the folder, inside the one the runs run in, where the program keeps its state where it keeps that on a disk; see [state in a folder](#state-in-a-folder) |
 | `packages` | `"bun"` where the runs need the program's own packages, which timber installs from its `bun.lock` first; see [a program's packages](#a-programs-packages) |
-| `at_revision` | `true` where the apply runs only in a checkout at the version's revision |
+| `at_revision` | `true` where the apply runs in a worktree at the version's revision; always so for a definition of the repository's own |
 | `read` | how to read what runs: its `run`, a list of runs, and `index` and `at`, JSON pointers into the last run's answer; and `move`, where it is given, a pointer to [the move that the deploy tool last took](#the-move-that-a-tool-remembers) |
 | `code` | a code of timber's own that applies and reads through `runs`, in place of `apply` and `read`; see [timber's code](#timbers-code) |
 | `runs` | beside `code`, each run the code asks for, by its role |
@@ -425,7 +429,8 @@ read at the landed head.
 
 A string of a run, of `env` or of `folder` names `{{<setting>}}`, and
 what timber gives every run: `{{component}}`, `{{installation}}`,
-`{{scratch}}`, and the checkout's repository as timber reads it from its
+`{{channel}}`, the channel that the installation follows, `{{channel_slug}}`,
+[the same without a slash](#the-channel-without-a-slash), `{{scratch}}`, and the checkout's repository as timber reads it from its
 remote, `{{repository}}`, `<owner>/<name>`, with `{{repository_owner}}`
 and `{{repository_name}}`. An apply's runs and `env` also name the
 version, `{{index}}`, `{{version}}`, `{{tag}}`, `{{files}}`, `{{notes}}`
@@ -467,7 +472,8 @@ credentials = { FLY_API_TOKEN = "FLY_PRODUCTION" }
 ```
 
 The table under `target.<adapter>` holds the definition's settings, each
-of its type, and, where the definition takes credentials, `credentials`:
+of its type, `pass_env`, the variables of the host's that [this installation's
+runs need](#what-a-run-sees), where they need any, and, where the definition takes credentials, `credentials`:
 each variable a run reads a credential in, mapped to the credential's
 SecretSpec name in the installation's store. A boolean is `true` or
 `false`, an `output` setting one output's name, and an `outputs` setting
@@ -512,12 +518,67 @@ be the credential.
 Every run runs in the checkout `timber apply` runs in, or in `folder`
 inside it once its placeholders are filled; a folder that is absolute or
 leaves the checkout stops the operation. Where the definition names
-`at_revision = true`, the apply first asks git for the checkout's head
-and its tracked files' changes, and refuses unless the head is the
-revision the verified version's index names and no tracked file is
-changed, naming both revisions or the checkout. The apply's runs then
-read the repository's own files at the version's revision, as a program
-such as an Alchemy stack's must.
+`at_revision = true`, the apply runs in a worktree of its own at the
+revision that the version's index names. So its runs read the
+repository's own files as they were for that version, as a program such
+as an Alchemy stack's must, and a version goes live whatever merged
+since. timber makes the worktree in its state folder, `$XDG_STATE_HOME/timber` or
+`~/.local/state/timber`, once the version is judged and removes it when the apply
+ends; where timber is killed first, the next such apply does. It stands outside your
+checkout, since a program looks for its packages and settings in the folders above
+its own too, and those of your checkout can be another commit's. So where timber's
+state folder lies in your checkout, the apply is refused: name another in
+`XDG_STATE_HOME`. What runs before the deploy and after
+it is read there too, so a merge that renames a Worker or a stack does not have
+timber ask about the wrong one. Where your checkout is at the version's
+revision with no change to a tracked file, the first read runs in the checkout.
+
+An adapter that your repository defines always runs this way, with a key or
+without, whatever its `at_revision` says, and each of its reads runs in the worktree
+too. The version's checks and approval speak of the version's own files, so no other
+file is run. A program that needs installed packages names
+`packages`, since your `node_modules` is not there. One that keeps its state
+beside itself names that folder in [`state`](#state-in-a-folder), since the worktree
+goes away. `timber check` warns of a definition that names neither `state` nor
+`at_revision = true`: write the second where the program keeps no state there.
+
+Your checkout stays as it is: a change that you have not committed neither
+stops the deploy nor goes into it. The worktree holds what git tracks alone,
+so what a program keeps in a file that git ignores, such as a `.env`, is not
+there, and what it writes there is gone after the deploy. It holds all of that,
+also where your checkout is a sparse one. timber fetches no submodule, so a
+version whose commit holds one is refused.
+Where your clone lacks the version's commit, the apply says which
+`git fetch` gets it.
+
+The branch's newest policy still decides where a version goes. The version's
+own commit gives the program:
+
+| read from the branch's newest landing | read from the version's commit |
+|---|---|
+| the installation, its channel and who may move it | the program that deploys, and its settings files, such as Wrangler's |
+| its target, the definition of its adapter and its settings | its packages, from its lockfile |
+| its address, and where its keys are | |
+
+A setting that names an output is read at [the revision that judged the
+version](#the-revision-each-setting-is-read-at).
+
+### State in a folder
+
+A deploy tool can keep the state of what it deployed in a folder beside the
+program. A deploy in a worktree would not find that state, would make everything
+a second time, and would lose what it wrote. So a definition names that folder in
+`state`, such as `".alchemy/state/{{stack}}/{{stage}}"`, and timber looks there:
+
+- Before the deploy, state of the same installation in the version's commit, in
+  your checkout or in a worktree that an earlier deploy left stops the apply. The
+  answer names the folder. State of another stage stops nothing.
+- After it, a worktree that holds state is never removed, also where the deploy
+  failed or timber was killed. The answer names its path.
+
+Keep the state in a store that the program reaches from anywhere, move what is in
+the folder there, and publish a version of that commit. A definition of your own
+without `state` has no such check, and `timber check` warns of it.
 
 ### A program's packages
 
@@ -535,15 +596,75 @@ too, and the host needs `bun`. With no `bun.lock`, or with one that does
 not fit `package.json`, the apply is refused: run `bun install` in the folder that the answer names,
 commit the lockfile, and publish a version of that commit. An install
 that fails applies nothing, and the answer is bun's own last lines, with
-each secret that timber knows of hidden. The installer sees none of the
-installation's credentials.
+each secret that timber knows of hidden. The installer sees [what a run
+sees](#what-a-run-sees) but none of the installation's credentials: where the
+program's `.npmrc` names a registry's token, name its variable in the installation's
+`pass_env`.
+
+The Alchemy or the Wrangler that runs is the one of that lockfile, by `bun x
+--no-install`. Where the lockfile holds none, the apply is refused and no other one,
+such as the host's own, is run: add it to the program's packages.
+
+### A Worker's settings build nothing
+
+`cloudflare_workers` deploys the files of the version, which were built and signed
+before. So a `build.command` in the Wrangler configuration, at its top or in an
+environment, is refused before the key is handed to any program:
+
+```text
+site/wrangler.jsonc names build.command, and a deploy builds nothing: the version's files are built and signed already. Remove it, build the site in the component's build task, and publish a version of that commit
+```
+
+timber reads the file that Wrangler would: `wrangler.json`, `wrangler.jsonc` or
+`wrangler.toml` in `folder` or the nearest folder above it, and the one that a build
+tool points to in `.wrangler/deploy/config.json`. A definition of your own is not
+checked, neither one named `cloudflare_workers` nor a copy of timber's.
 
 ### What a run sees
 
-Each run sees the host's variables less those `drop` names, less every
-`TIMBER_*` of the host's, and less each variable named as one of the
-installation's credentials; then `env`; then the credentials; then,
-for an apply, the verified version:
+Of the host's variables, or the job's, each run sees the few in this table, those
+that the installation's own table names, and no other, so neither AWS's nor any other
+key by chance. That holds for the installer, each run and each read, for every adapter,
+timber's own among them, and for every version, the default branch's and a bolt's:
+
+| variable | why it is there |
+|---|---|
+| `PATH` | a run's programs are found on it |
+| `HOME` | programs keep their settings and files in it |
+| `TMPDIR` | where a program writes its passing files |
+| `PROTO_HOME` | the folder of the tools that proto installed, by which a program that proto starts, such as `bun`, is found |
+| `PROTO_BUILTIN_REGISTRY_NAMESPACE` | the registry of proto's own plugins, by whose name proto finds them in that folder |
+| `LANG`, `LANGUAGE`, `LC_*` | how a program reads and prints text |
+| `LOCALE_ARCHIVE` | where a program that Nix built finds its locales |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | the certificates that OpenSSL and most programs trust |
+| `NIX_SSL_CERT_FILE` | those that Nix and its programs trust |
+| `NODE_EXTRA_CA_CERTS` | those that Node.js and bun trust beside their own |
+| `CURL_CA_BUNDLE` | those that curl trusts |
+| `REQUESTS_CA_BUNDLE` | those that a Python program trusts |
+| `GIT_SSL_CAINFO` | those that git trusts |
+| `AWS_CA_BUNDLE` | those that AWS's tools trust |
+| `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` | the proxy that leads out of the network, in capitals or small letters |
+| `NO_PROXY` | the hosts that are reached without it, in capitals or small letters |
+
+Name any other that a run needs in `pass_env` of the installation's table, a list of
+whole names.
+
+```toml
+[installations.web.production.target.fly]
+app = "acme-web"
+pass_env = ["FLY_REGION"]
+```
+
+`timber check` warns of each variable that a command line of your definition
+mentions and that not every installation of it names, with the line to add. It doesn't open a script that
+the command line names. Hand a secret as a [credential](#an-installations-table),
+which timber reads from its store, and not by `pass_env`.
+
+Then the run sees `env`; then the installation's credentials; then
+`TIMBER_CHANNEL`, the channel that the installation follows, and
+`TIMBER_CHANNEL_SLUG`, [the same without a slash](#the-channel-without-a-slash); then,
+for an apply, the verified version. No run sees a `TIMBER_*` of the host's, nor a
+variable that the installation names as a credential's name in its store.
 
 | variable | what |
 |---|---|
@@ -553,6 +674,53 @@ for an apply, the verified version:
 | `TIMBER_FILES` | a folder of the apply's own holding each file artifact of the version, under its name |
 | `TIMBER_AT` | the moment the apply's first run started, RFC 3339 in UTC, the same for every run |
 | `TIMBER_PROOF` | a file holding [the version's proof](#the-versions-proof), what was signed for it, the same for every run |
+
+#### Why the installation names it
+
+A definition serves the live installation and every preview alike, so a name in its
+own `pass_env` passes nothing: it says what the adapter's programs may need. Where
+one of those is set on this computer and the installation doesn't name it, timber says
+in one line that it held it back, by name and never by value, and where to name it.
+It says nothing of what each terminal or login sets, such as `TERM`, `NO_COLOR` and
+`USER`, since no deploy turns on them. You can still name one.
+That holds for timber's own adapters too, so a stack that needs an AWS profile says so:
+
+```toml
+[installations.site.production.target.alchemy]
+stage = "production"
+pass_env = ["AWS_PROFILE"]
+```
+
+Other variables that an installation may have to name:
+
+- through `nix_cache` or `clan`: `NIX_CONFIG` where Nix needs it, `SSH_AUTH_SOCK`
+  where a private input is fetched or a machine reached through the agent, and
+  `XDG_CONFIG_HOME` where a program's settings are there and not in `~/.config`;
+- through `alchemy` or `cloudflare_workers`: `NIX_LD` and `NIX_LD_LIBRARY_PATH` on
+  NixOS.
+
+#### What a bolt's version sees
+
+Where the version is a bolt's, the program that runs is the bolt's too. So the
+preview's `pass_env` passes no variable of the name of a credential that the policy
+gives another installation, or a tool that is told of deploys. timber cannot ask an
+installation whose adapter this computer lacks, so it does not know those names.
+
+A deploy of a bolt that needs such a credential names it in the preview's
+`credentials`. The installer sees none of those. So where a bolt's packages come
+from a private registry, give the registry's token a variable of its own, such as
+`NPM_REGISTRY_TOKEN`, which the program's `.npmrc` names, the preview's `pass_env`
+names, and no `credentials` does.
+
+Where a deploy's program fails, timber's answer names `pass_env` and this page after
+the program's own words. That is a reminder and no finding: the program's words say
+what went wrong. Where a read's program fails, the answer names what timber held back
+from it, if anything. Where a program of your own definition fails, the answer also
+says what [the version's folder](#where-a-run-runs) holds, since a file that git
+ignores and a package that you installed are not there.
+
+This bounds the variables of a run and no more: a program can still read what the
+user that runs it can.
 
 `{{scratch}}` is an empty folder made for each operation, where a
 definition points its tool's own home so no profile of the host's is
@@ -1286,40 +1454,60 @@ packages.
 
 ### In a terminal and in a job
 
-Where `timber apply` runs in a terminal, its standard input one, each run
+Where a person runs `timber apply` in a terminal, without `--yes`, each run
 of the apply has that terminal: the run's standard input and output are
 the person's, so it shows its plan and asks, and their answer decides,
-and its standard error is shown there as timber keeps it. Where timber
-runs with no terminal, as in a job, each run's standard input is
+and its standard error is shown there as timber keeps it. With
+`--yes`, under a start that `--params` gives, in a job, and where timber's
+standard input or output is no terminal, each run's standard input is
 `/dev/null` and its output is kept. The read's runs never have the
 terminal, since timber reads what they print.
 
 A run of the apply names `{{asking}}` as a whole argument for what it
 is given in each case: one argument for each item of `asking.terminal`
-in a terminal, and of `asking.job` with none. So one apply runs the same
-runs in both places, and only the asking differs:
+where the run has the terminal, and of `asking.job` in every other run.
+So one apply runs the same runs in both places, and only the asking differs:
 
 ```toml
 [adapters.pulumi]
 apply = [["pulumi", "up", "--stack", "{{stack}}", "{{asking}}"]]
 asking = { job = ["--yes"] }
+credentials = "value"
 
 [adapters.pulumi.settings]
 stack = {}
 ```
 
+An installation of it hands Pulumi its token, and its cloud's key, in
+`credentials`, such as `{ PULUMI_ACCESS_TOKEN = "PULUMI" }`, and names
+`PULUMI_BACKEND_URL` in `pass_env` where the state is in a store of its own.
+
 ### The read
 
-`current` and `report` run the read and take the last run's standard
-output as one JSON document: the digest the installation runs at `index`,
-and the time it converged at `at`, as text (89, 91). A run that fails,
-an answer that is no JSON, or a pointer that finds nothing, no digest or
-no text is unread with the reason, never a guess. The read knows no
+`current` and `report` run the read and take the last whole JSON document
+of the last run's standard output: the digest the installation runs at `index`,
+and the time it converged at `at`, as text (89, 91). The document begins at
+the start of a line, and what the program prints before it is no part of
+the answer. A run that fails, an output with no such document, or a
+pointer that finds nothing, no digest or no text is unread with the
+reason and what was printed, never a guess. The read knows no
 version: the core asks `current` before it judges the head's claims, so
 a read names none of the version's placeholders, and `folder`, where
 reads run too, names none either (42). The program records what it runs
 where its read finds it; an apply hands it `TIMBER_INDEX` and
 `TIMBER_AT` to record.
+
+Before a first deploy, an adapter that timber ships knows from its program's
+answer that nothing is there, and the apply says so on one line and goes on:
+
+```text
+live of site follows beta: 0.1.0 (sha256:…) applied
+  before: nothing is live yet
+```
+
+A read that failed for another reason, such as a key that is not taken, an
+account that is not reached or no network, stays an error, with the program's
+words and what to check.
 
 A definition with no `read` holds no marker: current and report answer
 unread, saying the adapter reads nothing of what runs, and every apply
@@ -1390,11 +1578,21 @@ credential = "TRACKER"             # the key's name in the installation's place
 | `credentials` | where the program takes a key: `value`, the key's text in a variable, or `path`, the path of a file in memory that holds it |
 | `credential` | where the program takes a key: the variable that the key is handed in |
 
+A variable of the host's that the program needs beside [the few that every run
+sees](#what-a-run-sees) is named in the integration's own table, such as
+`pass_env = ["TRACKER_SITE"]` in `[integrations.tracker]`. The definition can't name
+one: timber refuses it and says which line to write where. For a bolt's version, a
+credential that the policy names passes in no way.
+
 A deploy of `site/production` runs `tracker deploys add` as it starts, and
 once it succeeded or failed. Where it succeeded and replaced another version,
-the program runs once more, for the version before. Each run is in the checkout, with no shell
-and no terminal, whether a job, a host or a person makes the deploy. It sees
-[what an apply's run sees](#what-a-run-sees), with these beside
+the program runs once more, for the version before. Each run has no shell and no
+terminal, whether a job, a host or a person makes the deploy. It runs in a folder that
+holds the files of the deployed version's commit, wherever your checkout is, so a
+script of yours that it names is that version's. The folder holds what git tracks
+alone: no `node_modules`, and nothing that git ignores, and where the program fails,
+the run says so after its last words. The program sees
+[what an apply's run sees](#what-a-run-sees) but `TIMBER_CHANNEL_SLUG`, with these beside
 `TIMBER_VERSION` and the others there:
 
 | variable | what |
@@ -1438,8 +1636,9 @@ So a program must stand being run twice with the same variables: a try that
 failed may have reached the tool.
 
 The version's files, in `TIMBER_FILES`, are read before the program first
-runs, in a minute of their own. Where they are not read in it, the program is
-not run for that state, the run says so, and the next state reads them again.
+runs, in a minute of their own. Where they are not read in it, or the version's
+folder cannot be made, the program is not run for that state, the run says so, and
+the next state tries again.
 Tools are told one after another, so each can hold a deploy for two minutes at
 most for one state.
 
@@ -1506,7 +1705,7 @@ adds a role refuses the copy, naming the role, until the copy names it
 too.
 
 Every run of a role is run as every run of a definition is, in the
-checkout or `folder`, through `drop`, `env` and the credentials. current,
+checkout or `folder`, through `pass_env`, `env` and the credentials. current,
 report and apply are the code's, once the table, the checkout's
 repository and the credentials are read, and, for an apply, the
 version's index, files and notes; desired answers the head the core
@@ -1545,34 +1744,67 @@ alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 ### Apply
 
 The apply runs `alchemy deploy <program> --stage <stage>`, once, in the
-program's folder. In a terminal, Alchemy shows its plan and asks the
-person there, and their answer decides. With no terminal, as in a job,
+program's folder. Where a person runs `timber apply` in a terminal without
+`--yes`, Alchemy shows its plan and asks them there, and their answer
+decides. In every other run, as in a job or one that a drive started,
 the signed move is the yes, and the deploy is given `--yes`. Either way,
 each apply checks the move and the claims the channel requires before it
 runs anything (42).
 The program is the repository's own source, so the definition names
-`at_revision = true`: the apply runs only in a checkout at the revision
-the version's index names, with no change to a tracked file, and is
-refused otherwise, naming both revisions or the checkout. What runs the
-apply checks the version's revision out first.
+`at_revision = true`: the apply runs in [a worktree at the version's
+revision](#where-a-run-runs). That worktree goes away after the deploy, so
+keep the stack's state in a store that Alchemy reaches from anywhere. A stage
+whose state is in Alchemy's `localState`, `.alchemy/state/<stack>/<stage>` beside
+the program, is refused; see [state in a folder](#state-in-a-folder).
 
 The program's own packages are installed from its `bun.lock` first; see
-[a program's packages](#a-programs-packages). `alchemy` is found on
-`PATH`, as `gh` and `clan` are: `timber apply`
-runs in the repository's shell, which pins the Alchemy the program is
-tested with. Each credential is read from the installation's store and
+[a program's packages](#a-programs-packages). `alchemy` is one of them: timber
+runs the one that the lockfile fixes, with `bun x`, and never the shell's, so a
+version deploys with the Alchemy it was tested with, whatever merged since. A
+program without `alchemy` in its packages is refused, saying to add it. Each credential is read from the installation's store and
 handed by value, in the variable the installation names, to that
 operation's runs alone.
 
 ### What the program sees
 
-No run reads the host's own Alchemy or Cloudflare settings: every
-variable of the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is dropped,
+Of the host's variables, only [the few that every run sees](#what-a-run-sees) and those
+that the installation's `pass_env` names. Name there each variable that your program
+reads: AWS's own, where a stack deploys by a job's role or a profile, and Docker's,
+where it builds an image. timber says in one line which of these are set and not named.
+
+No run reads the host's own Alchemy or Cloudflare settings: no variable of
+the host's beginning `ALCHEMY_` or `CLOUDFLARE_` is named,
 `ALCHEMY_HOME` is the operation's own empty folder, so no profile of the
 host's is read, and `ALCHEMY_TELEMETRY_DISABLED` is `1`. The credentials
 the installation names are set after, then the version's `TIMBER_INDEX`,
 `TIMBER_VERSION`, `TIMBER_TAG`, `TIMBER_FILES`, `TIMBER_AT` and
 `TIMBER_PROOF`, the file with [the version's proof](#the-versions-proof).
+
+### Who can use a stage's key
+
+The program is the deploy: timber hands it the installation's key, and it is code of
+your repository, as are the packages that it loads. So merged code can use the
+installation's key while it deploys, for whatever that key opens and not for its own
+stage alone. timber decides which version runs, with which files and which
+variables, and doesn't see what the program does with the key.
+
+Two things limit it: what the key opens, and who may merge. So give each installation
+an account or a key of its own, which opens that installation's stage and
+nothing else:
+
+```toml
+[installations.control-plane.staging.target.alchemy]
+stage = "staging"
+credentials = { CLOUDFLARE_API_TOKEN = "CF_STAGING" }
+
+[installations.control-plane.production.target.alchemy]
+stage = "production"
+credentials = { CLOUDFLARE_API_TOKEN = "CF_PRODUCTION" }
+```
+
+Where a provider's token can't be held to one stage, only an account for each
+installation keeps them apart. A preview deploys what merges into a bolt, so its key
+is never the live one's; see [keys of the previews alone](#keys-of-the-previews-alone).
 
 ### What the stage runs
 
@@ -1590,8 +1822,8 @@ return {
 `current` and `report` run `alchemy state read <stack>/<stage>/output
 --config <program>`, in the program's folder, and take the index from
 `/timber/index` and the time from `/timber/at` (89, 91). The read answers
-the version of the last deploy that finished. A stage never deployed is
-unread in Alchemy's own words, and the apply deploys it. A program that
+the version of the last deploy that finished. Where Alchemy's state
+holds no such stage, nothing is live yet, and the apply deploys it. A program that
 returns no `timber` holds no marker: current is unread naming
 `/timber/index`, never a guess, and every apply deploys again.
 
@@ -1631,7 +1863,7 @@ it again (54).
 
 The installation's `nix_cache` table names one cache, by `attic` or by
 `cachix`, then `build` and `list`, and, with `cachix` alone,
-`credentials`. It names no other key:
+`credentials`. Beside these it takes `pass_env`, as every table does, and no other key:
 
 | key | what |
 |---|---|
@@ -1668,8 +1900,161 @@ that system.
 
 `timber apply <installation>` converges the installation on its channel's
 head, with `--component <name>` where the repository declares
-components, `--branch` for a governed branch other than `main`, and
-`--json` for the answer as one document. It reads the policy at the
+components, `--branch` for a bolt's own preview, and
+`--json` for the answer as one document. The default branch's policy
+governs every installation. A bolt puts out its own preview and nothing
+else, and the default branch's policy says where previews go and where
+their keys are. So for any other installation, timber refuses:
+
+```text
+live follows main's beta. bolt/x may only put out its own preview.
+```
+
+A new preview therefore has to land on the default branch before a bolt
+can put it out.
+
+#### A preview of each bolt
+
+Write once that every bolt gets a preview: a channel pattern, and an
+installation that follows it. No file names a bolt.
+
+```toml
+[channels."alpha/*"]
+branches = "bolt/*"
+prereleases = true
+
+[installations.site.preview]
+channel = "alpha/*"
+target.static_site = { path = "previews/{{channel}}" }
+```
+
+The first publish of `bolt/x` and a `timber follow` of its version make the
+channel `alpha/x`, and each later one moves it. `timber apply preview --branch
+bolt/x` puts that bolt's version out. `timber apply preview` alone does so for
+each bolt that has a version and whose branch is there, with an answer for
+each. One that fails stops no other, and the exit is the worst of them. Each has [a
+start of its own](/guides/self-hosting/), so `timber apply preview --branch bolt/x
+--again` asks for one of them once more. Each goes
+out from a worktree of its own at its version's revision, which timber makes
+in its [state folder](#where-a-run-runs) and removes after, so your checkout stays as it
+is; where timber is killed first, the next apply removes it once the deploy in it is
+over. The worktree holds
+what git tracks alone, and no hook of the repository runs
+as git writes it. git sees only [the few that every run sees](#what-a-run-sees)
+there, so no `SSH_AUTH_SOCK` and no `GIT_CONFIG_GLOBAL`: in a clone that leaves files
+out until they are needed, fetch that revision's files first. Where no bolt has a version, the
+apply says so and exits 4. An open bolt whose name gives no channel, such as
+`bolt/fix#12`, is answered as refused beside the others.
+
+One installation has a preview for each bolt, so its address has to hold the
+channel. A setting may name it as `{{channel}}`, `alpha/x` for `bolt/x`, which
+suits a path. For a tool that takes no `/` in a name, such as a stage or a
+Worker, write `{{channel_slug}}`: `alpha-x`. Each run sees the two as
+`TIMBER_CHANNEL` and `TIMBER_CHANNEL_SLUG`.
+
+##### From a computer, and in no CI job
+
+A job holds what is the default branch's, such as the identity by which it signs,
+and every program in it can reach that, whatever variables it is given. So timber
+puts out no bolt's preview in a CI job, and says so before it starts a program:
+
+```text
+site/preview is a preview, whose deploy runs what a bolt wrote, and this is a CI job, as GITHUB_ACTIONS says, where that program could reach everything that the job holds: run `timber apply preview --branch bolt/x --again` from a computer
+```
+
+Run it on your own computer, where `timber init` kept what opens the preview's keys,
+and write no `runs` for the preview. Every other installation is applied in a job as
+before. A computer whose shell sets `CI` counts as a job: unset it there.
+
+##### Keys of the previews alone
+
+A bolt's deploy runs what the bolt wrote: an Alchemy program, a Wrangler
+configuration or a script, with the keys that the preview's `credentials` name.
+Whoever can merge into a bolt can use those keys, and a program can name a place
+that no setting says, such as a Worker of a fixed name, which timber doesn't see.
+So give the previews keys that reach the previews alone, and never those of what
+is live: an account of their own, or a token that covers no other Worker or
+stage.
+
+```toml
+[installations.site.preview]
+channel = "alpha/*"
+target.alchemy = { stage = "preview-{{channel_slug}}", credentials = { CLOUDFLARE_API_TOKEN = "CF_PREVIEWS" } }
+
+[installations.site.live]
+channel = "stable"
+target.alchemy = { stage = "live", credentials = { CLOUDFLARE_API_TOKEN = "CF_LIVE" } }
+```
+
+##### The channel without a slash
+
+`{{channel_slug}}` is the channel in small letters, digits and dashes, its first
+`/` a dash: `alpha/reads-its-store` gives `alpha-reads-its-store`. Where a name has
+more to change, is longer than 40 characters or ends as such a hash does, the
+slug is cut to make room and ends in a dash and the first 8 hex digits of the
+name's SHA-256: `alpha/Reads/its-store-of-every-version-that-landed` gives
+`alpha-reads-its-store-of-every-daa94992`.
+
+`timber check` prints what each setting fills to for one bolt that stands, such as
+`stage is preview-alpha-x for bolt/x`. It refuses two channels of one slug, such as
+`alpha-x` declared beside `alpha/*`, where `bolt/x` would have the same. Two open
+bolts of one slug, which only two names made for it have, are refused at the apply
+until one is renamed.
+
+A preview never goes out over another bolt's, nor over another installation of
+the policy. timber works out the place that the settings of each installation fill
+to, and compares them, whether the preview follows the pattern or one channel of
+it by name. It refuses a preview at a place that is not its own: `timber check`
+before the merge, and `timber apply` before it reads a key or runs anything. An
+apply of any other installation goes on.
+
+```text
+site/preview follows alpha/*, and cloudflare_workers puts every channel at one place, the Worker that the Wrangler configuration in site names, where one bolt's version would overwrite what runs: cloudflare_workers has no setting that gives each channel a place of its own, so name an adapter whose setting for the place holds {{channel_slug}}
+site/preview follows alpha/x, and alchemy puts it at the stage next of the stack site, where site/live is, which follows beta: a preview never goes out over another installation, so give site/preview a stage that no other installation has, with {{channel_slug}} in it
+```
+
+| adapter | do two channels meet? |
+|---|---|
+| `alchemy` | yes, at the one stage of a program or of a `stack`, unless `stage` holds `{{channel_slug}}`; Alchemy takes no `/` in a stage, so `{{channel}}` there is refused |
+| `cloudflare_workers` | yes, at the Worker that the Wrangler configuration names |
+| `github_release` | yes, at the release marked latest, or at `v<major>` with `draft = true` |
+| `clan` | yes, at the machine |
+| `dash0` | yes, at the dataset |
+| `jira_version` | yes, at the project's versions |
+| `nix_cache` | no: a cache holds each path by its hash |
+| your own, in the repository's policy or on a host | timber cannot know |
+
+timber cannot judge the runs of an adapter that you define, so it applies them,
+and whoever writes the definition answers for a place of its own for each bolt,
+apart from every other installation. Nor does timber read a Wrangler
+configuration or an Alchemy program: two folders whose configurations name one
+Worker are one place, and timber takes them for two.
+
+- The branch's name becomes the channel's, and a run may hand that to a shell. So
+  a pattern makes a channel of ASCII letters, digits, `.`, `_`, `-` and `/` alone.
+  For a branch of any other name, timber refuses the follow and the apply, and
+  says to rename the branch.
+- A bolt reads the pattern in its own policy file. One that was cut before the
+  pattern landed moves nothing, and `timber follow` says to merge the default
+  branch into it.
+- The pattern's table takes no gate. With `require`, `approvers`,
+  `promotes_from`, `policy = "manual"` or `prereleases = false` there, `timber
+  check` refuses the policy, and no bolt's channel moves, though the bolt's own
+  file lacks the line. The refusal names the key.
+- Once a bolt's branch is deleted, nothing is applied for it. timber does not
+  yet remove what it put out: remove that by hand.
+
+The default branch is the one that the remote names. Where your team
+releases from another, such as `main` in a repository whose default branch
+is `develop`, `main` has no versions: timber makes them of the default branch
+and of bolts alone. `timber publish` and `timber apply` refuse there, each
+with what to change:
+
+```text
+develop is the remote's default branch, so its policy decides. To release from main, make main the remote's default branch.
+```
+
+It reads the policy at the
 branch's landed head and the channel's head from its chain, and checks
 the head's move before the target is asked anything: its signer is one
 the channel's policy names for its kind of move, the promoters for the
@@ -1690,12 +2075,9 @@ version](#the-revision-each-setting-is-read-at), and each other setting
 at the landed head.
 
 The flake is the repository's own source, so the definition names
-`at_revision = true`: the apply runs in the checkout at the revision the
-version's index names, with no change to a tracked file, and makes no
-worktree of its own. It is refused otherwise, naming both revisions, the
-checkout, or the index that names no revision, and nothing runs. What
-runs the apply checks the version's revision out first; in CI, timber's
-action does.
+`at_revision = true`: the apply runs in [a worktree at the version's
+revision](#where-a-run-runs). An index that names no revision is refused, and
+nothing runs.
 
 The apply writes each file of the version into a folder of its own, then
 runs `sh` once:
@@ -1772,9 +2154,9 @@ in `CACHIX_AUTH_TOKEN` for the apply's run (64). Where the store cannot
 give it, the apply is unreadable naming the credential and the store,
 and nothing runs.
 
-The run takes nothing of the host's own `cachix`: the definition drops
-every `CACHIX_*` variable of the host's, its signing key among them,
-before it sets the token. The script takes the token into a variable of
+The run takes nothing of the host's own `cachix`: the definition names no
+`CACHIX_*` variable of the host's, so the run sees none, its signing key
+among them, but the token. The script takes the token into a variable of
 its own and unsets `CACHIX_AUTH_TOKEN` before any run of Nix, so no run
 of `nix` sees it, and hands it back to `cachix`'s one command alone, in
 no argument and no answer:
@@ -1831,12 +2213,13 @@ names, which the landing's checks and the version's claims named (42).
 Each machine's build task leaves a closure file naming its toplevel,
 one store path, as for the Nix binary cache, and the component declares
 it as an output packed by the file projection. The installation's
-`clan` table names two keys and no others:
+`clan` table names two keys, and may name a third:
 
 | key | what |
 |---|---|
 | `machine` | the machine as the fleet's inventory names it: letters, digits, `-` and `_`, beginning with a letter or a digit |
 | `closure` | the component's output whose artifact names the machine's closure, of exactly one root |
+| `pass_env` | optional: variables of the host's that clan, Nix and SSH need, such as those below |
 
 ```toml
 [installations.example-srv.srv]
@@ -1844,7 +2227,13 @@ channel = "stable"
 target.clan = { machine = "example-srv", closure = "example-srv" }
 ```
 
-Any other key is unreadable naming it and the two the table reads, and
+clan sees [the few that every run sees](#what-a-run-sees), and of what it, Nix and
+SSH may need only what `pass_env` names here: `SSH_AUTH_SOCK`, `NIX_CONFIG` and Nix's other settings, those of
+your terminal and folders (`USER`, `TERM`, `XDG_*`), those that open its secrets
+(`SOPS_*`, `AGE_*`, `GNUPGHOME`), and its own `CLAN_*`. A machine that is reached
+through the agent needs `pass_env = ["SSH_AUTH_SOCK"]`.
+
+Any other key is unreadable naming it and those the table reads, and
 a `machine` of any other form is unreadable naming `machine`; nothing
 runs. There is no key for a host, a user or a key: clan holds the
 machine's address in the fleet's own inventory, and the host's ssh
@@ -2068,8 +2457,8 @@ task leaves them as one or more files the component declares as
 outputs, packed by the file projection as any file is. A file may hold
 one dashboard or several, separated by `---`.
 
-The installation's `dash0` table names four keys, all required, and no
-others:
+The installation's `dash0` table names four required keys, and may name a
+fifth:
 
 | key | what |
 |---|---|
@@ -2077,6 +2466,7 @@ others:
 | `dataset` | the dataset's identifier: no whitespace, no `/`, not beginning `-` |
 | `credential` | the SecretSpec name, in the installation's store, of a token that may write the dataset |
 | `dashboards` | one or more of the component's outputs whose files are dashboard files, each once |
+| `pass_env` | optional: variables of the host's that `dash0` needs beside [the few that every run sees](#what-a-run-sees) |
 
 ```toml
 [installations.dashboards.production]
@@ -2085,7 +2475,7 @@ target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "product
 ```
 
 Any other key, a key missing, or one of another form is unreadable at
-every operation, naming the installation, the key and the four the table
+every operation, naming the installation, the key and those the table
 reads, never the key's value, and nothing runs. There is no key for a
 token, a path or a profile (45).
 
@@ -2103,7 +2493,7 @@ runs.
 Every run of the CLI takes each setting as a flag and nothing of the
 host's own `dash0`: it runs in a folder of its own under the system's
 temporary directory, removed when it ends, with an empty configuration
-folder, and with every `DASH0_*` variable removed from its environment:
+folder, and it sees no `DASH0_*` variable of the host's that `pass_env` does not name:
 
 ```text
 dash0 --agent-mode --no-skill-hint --config-dir <run>/config \
@@ -2176,8 +2566,8 @@ that did not finish.
 
 current and report read the marker with `dash0 dashboards get <id> -o
 json`. They answer its version applied in full, and report when Dash0
-says the marker was last written. They answer unread, never a digest,
-where there is no marker, naming the dataset; where Dash0 holds it
+says the marker was last written. Where Dash0 holds no such marker, nothing is
+live yet. They answer unread, never a digest, where Dash0 holds it
 deleted, naming when; where it names an apply that did not finish,
 naming both versions; and where it is no record of this form or names
 another repository, component or installation, saying what it holds (89,
@@ -2264,6 +2654,7 @@ The integration's own table, `[integrations.<name>]`, is optional. It holds:
 | `runs` | optional: what runs each of its releases that names no `runs`; for `github`, `{ ci = "github-actions" }` where neither names one |
 | `deployments` | optional: which deploys the tool is told of, `true` for each installation of the file that is no release, or `{ only = ["<component>/<installation>", …] }` for those alone |
 | `credential` | beside `deployments`: the name of the key that tells the tool, which each such installation's place holds; for `github` in GitHub Actions, the job's own token is taken in its place |
+| `pass_env` | beside `deployments`, where [a program of yours](#a-program-that-tells-a-tool-of-a-deploy) tells the tool: the host's variables that it needs; each release takes it too, as any setting |
 | any setting of a release | taken by each of its releases that does not name that setting |
 
 So a second table of one tool, whose release a host makes with a token of
@@ -2370,7 +2761,6 @@ arguments, with no release of timber. Its settings and its credential:
 code = "github_release"
 credentials = "value"
 credential = "GH_TOKEN"
-drop = ["GH_*", "GITHUB_*"]
 env = { GH_CONFIG_DIR = "{{scratch}}", GH_PROMPT_DISABLED = "1", GH_NO_UPDATE_NOTIFIER = "1" }
 
 [adapters.github_release.settings]
@@ -2381,7 +2771,7 @@ proof = { type = "boolean", default = false }
 # … and under [adapters.github_release.runs], each run of gh by its role
 ```
 
-The target reads four settings, and no others:
+The target reads four settings, and `pass_env`, as every table does:
 
 | key | what |
 |---|---|
@@ -2402,7 +2792,7 @@ An asset's name is letters, digits, `.`, `-` and `_`, neither beginning
 nor ending with `.`, since GitHub renames any other, and a later apply
 finds each asset by the name it asked for. Any other key, a required key
 missing, or one of another form is unreadable at every operation,
-naming the installation, the key and the four the table reads, and
+naming the installation, the key and those the table reads, and
 nothing runs. A definition of a host's or a repository's own for `github_release` has to
 declare `proof` too, and its run `release` asks `gh` for `isDraft` and `isImmutable`. There is no key for a token, a path, a host or a
 repository (45).
@@ -2426,8 +2816,7 @@ place or the job cannot give the token, the apply is unreadable naming the
 credential and where it was looked for, and nothing runs. desired reads no credential.
 
 Every run of `gh` takes nothing of the host's own `gh`: it runs in the
-checkout, with every `GH_*` and `GITHUB_*` variable of the host's
-dropped, and is given
+checkout, sees no `GH_*` or `GITHUB_*` variable of the host's, and is given
 
 ```text
 GH_CONFIG_DIR=<the operation's empty folder> GH_TOKEN=<token> GH_PROMPT_DISABLED=1 GH_NO_UPDATE_NOTIFIER=1
@@ -2510,10 +2899,11 @@ marks latest, `gh api
 repos/<owner>/<name>/releases/latest`, and answer the index the store
 names the component's version of its tag at; report answers when GitHub
 says that release was last updated too. They answer unread, never a
-digest, where GitHub marks no release latest, naming the repository,
-and where the latest release's tag names no version of the component in
+digest, where GitHub marks none of the published releases latest, naming the
+repository, and where the latest release's tag names no version of the component in
 the store, naming the tag: a release made by hand, or another
-component's (89, 91, 119). A report claim is signed once the latest
+component's (89, 91, 119). Where GitHub lists no published release, nothing is
+live yet. A report claim is signed once the latest
 release names the index applied, as for the other targets.
 
 GitHub marks one release latest for the whole repository, so one
@@ -2685,9 +3075,9 @@ repository's tags in one paginated GraphQL query, and takes the highest
 major version tag, `v0` or `v` and a number with no leading zero, by its
 number. It answers the index of the component's version whose tag
 GitHub holds at that tag's commit, where the store names that index at
-the version and the index names that commit and that major. It answers
-unread, never a digest, where GitHub holds no major version tag, naming
-the repository; where no version of that major is tagged at its commit,
+the version and the index names that commit and that major. Where GitHub
+lists no major version tag, nothing is live yet. It answers unread, never a
+digest, where no version of that major is tagged at its commit,
 a tag made by hand or another component's, naming the tag and the
 commit; and where several are, naming each (89, 119).
 

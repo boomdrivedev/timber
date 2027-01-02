@@ -35,7 +35,8 @@ report of each. Where the policy lists one, it refuses an output with no
 result and builds nothing. Where the landing carries
 verdicts, it asks no ensure: it takes each output's task from the
 policy file's `[build.outputs]` table, takes the build identity of that
-task's passing verdict, renders that cache entry from the store, and
+task's passing verdict, renders the cache entry at a digest that the
+verdict names from the store, and
 restores the output from it, so it runs on a host with no build tool.
 A component that declares no outputs asks the build nothing.
 

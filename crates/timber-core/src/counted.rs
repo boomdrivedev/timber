@@ -43,7 +43,9 @@ use crate::names;
 use crate::promotion::Statement;
 use crate::standing::{stands, Stands};
 use crate::tell_run;
-use crate::{also, as_of, channels_at, policy_at, recorded, History, Landed, Refusing, BOUND};
+use crate::{
+    also, as_of, channels_at, policy_at, recorded, Governed, History, Landed, Refusing, BOUND,
+};
 
 /// A channel's counted policy at the landed head: the revision it was read
 /// at, its approvers of the channel as read there, the head's change of
@@ -166,7 +168,7 @@ pub fn held(seams: &Seams) -> SeamResult<Vec<SignedPolicy>> {
     let held = signed_policies(seams)?;
     match held.read {
         Read::Source => Ok(held.signed),
-        Read::Kept { said, .. } => Err(SeamError::unreadable(
+        Read::Kept { said, .. } | Read::Merged { said, .. } => Err(SeamError::unreadable(
             &Source::new(Seam::DriveStore, BOUND),
             "the signed policies",
             Some(said),
@@ -1095,7 +1097,8 @@ pub struct PolicyHeld {
 /// refused [`Why::SignedOther`] naming each where they differ; its key
 /// standing at the ledger's last head, refused naming the signer, the key's
 /// fingerprint and the entry that revoked it otherwise; each
-/// channel in force at the head worked out with the signed policies the
+/// channel in force at the head that the branch's policy governs
+/// ([`Governed`]) worked out with the signed policies the
 /// drive store holds, and with this one after them, refused
 /// [`Why::CountsForNoChannel`] where no channel's counted policy moves and
 /// no installation's that waits ([`Installations`]), or
@@ -1195,8 +1198,12 @@ fn recording(
     let (mut channels, mut waiting, mut stale) = (Vec::new(), Vec::new(), false);
     let mut signed_as: Option<SignedAs> = None;
     let mut at_head_alone: Option<SignerId> = None;
+    let governed = Governed::of(seams, &ask.branch)?;
     for listed in channels_at(seams.policy.as_ref(), &at_head)? {
         let channel = listed.channel;
+        if !governed.governs(&channel) {
+            continue;
+        }
         let head_required = policy_at(
             seams.policy.as_ref(),
             &at_head,
@@ -1253,13 +1260,20 @@ fn recording(
     // policies held, whose change waits, and what this one moves. The first
     // signed policy finds no installation waiting, since each counts as it
     // lands until then, so it is held only where it moves a channel.
+    // Of another branch than the default one, it moves none, since the default
+    // branch's policy says who approves each.
     let own = names::own(seams);
-    let mut installations = Installations::new(seams, history, &at_head, &own, &with);
-    for place in 0..held.len() {
+    let taken = match governed.is_the_default() {
+        true => with.as_slice(),
+        false => &[],
+    };
+    let before = held.len().min(taken.len());
+    let mut installations = Installations::new(seams, history, &at_head, &own, taken);
+    for place in 0..before {
         installations.take(place)?;
     }
     let was_signed = installations.since.is_some();
-    for waits in installations.waits(held.len())? {
+    for waits in installations.waits(before)? {
         waiting.push(Waiting {
             channel: waits.channel,
             installation: Some(waits.installation.name),
@@ -1271,7 +1285,10 @@ fn recording(
                 .collect(),
         });
     }
-    let moves = installations.take(held.len())?;
+    let moves = match before < taken.len() {
+        true => installations.take(before)?,
+        false => MovedInstallations::default(),
+    };
     stale = stale || moves.stale;
     let counts = !channels.is_empty() || (was_signed && !moves.moved.is_empty());
     let signed_as = signed_as.or(moves.signed_as);

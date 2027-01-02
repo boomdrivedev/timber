@@ -1,7 +1,7 @@
 $schema: 'https://moonrepo.dev/schemas/project.json'
 
 language: 'rust'
-dependsOn: [seams, verify, fakes]
+dependsOn: [seams, starts, verify, fakes]
 
 tasks:
   lint:

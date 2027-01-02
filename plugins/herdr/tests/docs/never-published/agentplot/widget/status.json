@@ -176,7 +176,19 @@
         },
         "what": "publishes of any component"
       }
-    }
+    },
+    "waiting": [
+      {
+        "component": "repository",
+        "merges": {
+          "answer": "ok",
+          "value": [
+            "1111111111111111111111111111111111111111",
+            "2222222222222222222222222222222222222222"
+          ]
+        }
+      }
+    ]
   },
   "drive": "local",
   "store": "timber_local"

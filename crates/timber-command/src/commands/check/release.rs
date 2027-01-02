@@ -14,8 +14,10 @@
 use std::fmt;
 
 use timber_seams::{
-    ChannelId, ClaimKind, Declarations, Keeping, NamedSigner, OutputName, RequiredClaim,
+    ChannelId, ChannelPattern, ClaimKind, Declarations, Keeping, NamedSigner, OutputName,
+    RequiredClaim, VersionRule, CHANNEL_SLUG,
 };
+use timber_verify::check::BOLT;
 use timber_verify::profiles::signer::workflow::means_workflow;
 use timber_verify::written::key;
 
@@ -38,6 +40,8 @@ const OUTPUTS_CLAIM: &str = "a-publish-with-verdicts-asks-the-build-seam-for-not
 const GATES_CLAIM: &str = "a-bolts-merge-builds-the-same-files-as-a-merge-into-main";
 const ACCEPTANCE_CLAIM: &str = "the-policy-names-the-artifacts-each-claim-is-asked-of";
 const RESULTS_CLAIM: &str = "timber-carries-sluices-signed-results-into-its-store";
+const VERSIONS_CLAIM: &str = "a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count";
+const PREVIEWS_CLAIM: &str = "each-bolt-moves-an-alpha-channel-of-its-own";
 const KEEPING_CLAIM: &str = "prune-removes-each-cache-entry-once-its-keeping-time-has-passed";
 const SIGNERS_CLAIM: &str = "timber-signs-in-a-ci-job-by-its-workflow-identity";
 
@@ -69,7 +73,8 @@ impl fmt::Display for Broken {
 /// The parts of a checkout the rules rest on, each none where it could not
 /// be read, whose own refusal then stands. `claims` are those acceptance
 /// requires, empty where the policy writes no `[acceptance]`; `kept` the
-/// time that cache entries are kept; `gates` is
+/// time that cache entries are kept; `patterns` the channel patterns; `channels`
+/// each channel in force whose claims read; `gates` is
 /// none too where the checkout holds no policy of sluice's, and has no gate
 /// and no verdict.
 #[derive(Clone, Copy, Debug, Default)]
@@ -77,13 +82,15 @@ pub struct Parts<'a> {
     pub declarations: Option<&'a Declarations>,
     pub claims: Option<&'a [RequiredClaim]>,
     pub kept: Option<Keeping>,
+    pub patterns: Option<&'a [ChannelPattern]>,
+    pub channels: &'a [ChannelId],
     pub signers: Option<&'a [NamedSigner]>,
     pub gates: Option<&'a Gates>,
 }
 
-/// Each rule of the outputs, the gates, the acceptance, the keeping time and
-/// the signers that `parts` breaks, in that order, a rule passed over where a
-/// part it rests on is none. The verdicts that no landing gives are
+/// Each rule of the outputs, the gates, the acceptance, the keeping time, the
+/// channel patterns, the channels' slugs, the prerelease word and the signers that `parts` breaks, in
+/// that order, a rule passed over where a part it rests on is none. The verdicts that no landing gives are
 /// [`not_given`]'s.
 pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
     let mut found = Vec::new();
@@ -97,6 +104,12 @@ pub fn broken(parts: Parts<'_>) -> Vec<Broken> {
         }
     }
     found.extend(parts.kept.and_then(keeping));
+    let patterns = parts.patterns.unwrap_or_default();
+    found.extend(patterns.iter().filter_map(bolts));
+    found.extend(slugs(patterns, parts.channels));
+    if let Some(declarations) = parts.declarations {
+        found.extend(prerelease(&declarations.rule, patterns));
+    }
     if let Some(signers) = parts.signers {
         found.extend(signers_of(signers, parts.gates));
     }
@@ -138,6 +151,87 @@ fn tasks(declarations: &Declarations) -> Vec<(&str, Vec<&str>)> {
         }
     }
     tasks
+}
+
+/// `pattern`, where its `branches` names others than bolts: no version is made of
+/// such a branch, so nothing would move its channel.
+fn bolts(pattern: &ChannelPattern) -> Option<Broken> {
+    if pattern.branches.of_bolts() {
+        return None;
+    }
+    Some(Broken {
+        file: POLICY_FILE.into(),
+        entry: channels_table(&pattern.followed()),
+        words: format!(
+            "branches = \"{}\" names branches that are neither main nor bolts, and timber makes \
+             versions of main and of bolts alone: write branches = \"bolt/*\", or take the table \
+             out",
+            pattern.branches
+        ),
+        claim: VERSIONS_CLAIM,
+    })
+}
+
+/// The table of `channel`, or of the pattern that it names, as a file heads it.
+fn channels_table(channel: &ChannelId) -> String {
+    let component = channel.component.as_ref();
+    let of = component.map_or_else(String::new, |c| format!("{}.", key(c.as_str())));
+    format!("[channels.{of}{}]", key(channel.name.as_str()))
+}
+
+/// Each of `channels`, and each of `patterns`, whose `{{channel_slug}}` a branch
+/// of another pattern can have: at a place that the slug names, one would go out
+/// over the other.
+fn slugs(patterns: &[ChannelPattern], channels: &[ChannelId]) -> Vec<Broken> {
+    let declared = channels.iter().map(|c| (channels_table(c), c.clone()));
+    let made = patterns
+        .iter()
+        .map(|p| (channels_table(&p.followed()), p.sample()));
+    declared
+        .chain(made)
+        .filter_map(|(entry, channel)| {
+            let meets = |p: &ChannelPattern| Some((p.followed(), p.of_one_slug_with(&channel)?));
+            let (pattern, other) = patterns.iter().find_map(meets)?;
+            Some(Broken {
+                file: POLICY_FILE.into(),
+                entry,
+                words: format!(
+                    "{} and {}, which {} can make, have one {{{{{CHANNEL_SLUG}}}}}, {}, so one could \
+                     go out over the other: give one of the two tables another name",
+                    channel.name,
+                    other.name,
+                    channels_table(&pattern),
+                    channel.name.slug()
+                ),
+                claim: PREVIEWS_CLAIM,
+            })
+        })
+        .collect()
+}
+
+/// The word that `rule` gives main's prereleases, where a channel of `patterns`
+/// takes bolts and the word does not sort after a bolt's `bolt`: npm and Cargo
+/// order by semantic version precedence alone, and take a bolt's version for
+/// newer than main's of the same number.
+fn prerelease(rule: &VersionRule, patterns: &[ChannelPattern]) -> Option<Broken> {
+    let word = &rule.prerelease;
+    // A number sorts before every word, and a word by its bytes.
+    let first = word.split('.').next().unwrap_or_default();
+    let number = first.bytes().all(|b| b.is_ascii_digit());
+    if !(number || first <= BOLT) || !patterns.iter().any(|p| p.branches.of_bolts()) {
+        return None;
+    }
+    let works = VersionRule::default().prerelease;
+    Some(Broken {
+        file: POLICY_FILE.into(),
+        entry: "[version]".into(),
+        words: format!(
+            "prerelease = \"{word}\" does not sort after {BOLT}, so npm and Cargo take a bolt's \
+             version for newer than main's of the same number: write prerelease = \"{works}\", \
+             or take the line out"
+        ),
+        claim: VERSIONS_CLAIM,
+    })
 }
 
 /// Each output packed as anything but a file, and each with no task.
@@ -516,7 +610,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use timber_seams::{
-        AskedOf, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem, Root, SignerId,
+        AskedOf, BranchPattern, BuildTask, ChannelName, Check, Component, ComponentName, Ecosystem,
+        Root, SignerId,
     };
 
     use super::super::gates::PoolWorkflow;
@@ -680,6 +775,148 @@ mod tests {
             ..Parts::default()
         };
         assert_eq!(broken(parts), []);
+    }
+
+    // Requirement: A channel pattern names bolts alone
+
+    /// The pattern `lts/*` of `component`, moved by `branches`.
+    fn pattern(component: Option<&str>, branches: &str) -> ChannelPattern {
+        ChannelPattern {
+            component: component.map(ComponentName::new),
+            name: "lts/*".into(),
+            branches: BranchPattern::new(branches),
+        }
+    }
+
+    #[test]
+    fn a_pattern_of_branches_that_are_no_bolts_is_refused_naming_its_table_and_key() {
+        let judged = |component, branches: &str| {
+            let patterns = [pattern(component, branches)];
+            broken(Parts {
+                patterns: Some(&patterns),
+                ..Parts::default()
+            })
+        };
+        for (component, entry) in [
+            (None, "[channels.\"lts/*\"]"),
+            (Some("api"), "[channels.api.\"lts/*\"]"),
+        ] {
+            one(
+                judged(component, "release/*"),
+                POLICY_FILE,
+                entry,
+                &["branches = \"release/*\"", "neither main nor bolts"],
+            );
+        }
+        for (branches, breaks) in [
+            ("bolt/*", 0),
+            ("bolt/web/*", 0),
+            ("bolts/*", 1),
+            ("teams/bolt/*", 1),
+        ] {
+            assert_eq!(judged(None, branches).len(), breaks, "{branches}");
+        }
+    }
+
+    // Requirement: timber check refuses a channel whose slug a pattern's can be
+
+    /// What the channels `declared` of `web` break beside the patterns `named`.
+    fn beside(named: &[&str], declared: &[&str]) -> Vec<Broken> {
+        let web = Some(ComponentName::new("web"));
+        let patterns: Vec<ChannelPattern> = named
+            .iter()
+            .map(|name| ChannelPattern {
+                component: web.clone(),
+                name: name.to_string(),
+                branches: BranchPattern::new("bolt/*"),
+            })
+            .collect();
+        let channels: Vec<ChannelId> = declared
+            .iter()
+            .map(|name| ChannelId::new(web.clone(), ChannelName::new(*name)))
+            .collect();
+        broken(Parts {
+            patterns: Some(&patterns),
+            channels: &channels,
+            ..Parts::default()
+        })
+    }
+
+    #[test]
+    fn a_channel_whose_slug_a_bolts_can_be_is_refused_naming_both() {
+        one(
+            beside(&["alpha/*"], &["beta", "alpha-x", "stable"]),
+            POLICY_FILE,
+            "[channels.web.alpha-x]",
+            &["alpha/x", "[channels.web.\"alpha/*\"]", "{{channel_slug}}"],
+        );
+        one(
+            beside(&["alpha/*", "alpha-b/*"], &["beta"]),
+            POLICY_FILE,
+            "[channels.web.\"alpha-b/*\"]",
+            &["alpha/b-x", "[channels.web.\"alpha/*\"]"],
+        );
+        // `alpha/x` by hand is the pattern's own channel, and a slug that lost
+        // something ends in a hash of the whole name.
+        for apart in ["alpha/x", "alpha", "alphax", "alpha-", "Alpha-x"] {
+            assert_eq!(beside(&["alpha/*"], &[apart]), [], "{apart}");
+        }
+        assert_eq!(beside(&["alpha/*", "lts/*"], &["beta"]), []);
+    }
+
+    // Requirement: Main's prereleases sort after a bolt's version
+
+    /// What the word `word` for main's prereleases breaks beside `patterns`.
+    fn named(word: &str, patterns: &[ChannelPattern]) -> Vec<Broken> {
+        let mut declared = web();
+        declared.rule.prerelease = word.into();
+        broken(Parts {
+            declarations: Some(&declared),
+            patterns: Some(patterns),
+            ..Parts::default()
+        })
+    }
+
+    /// Refused exactly where semantic version precedence puts main's first
+    /// prerelease before a bolt's version of the number.
+    #[test]
+    fn a_prerelease_word_that_sorts_before_a_bolts_is_refused_naming_one_that_works() {
+        let bolts = [pattern(None, "bolt/*")];
+        let bolt = semver::Version::parse("1.4.0-bolt.x.1").unwrap();
+        for (word, breaks) in [
+            ("alpha", true),
+            ("beta", true),
+            ("beta.x", true),
+            ("RC", true),
+            ("7", true),
+            ("bolt", true),
+            ("bolts", false),
+            ("canary", false),
+            ("dev", false),
+            ("next", false),
+            ("pre", false),
+            ("rc", false),
+        ] {
+            let mains = semver::Version::parse(&format!("1.4.0-{word}.1")).unwrap();
+            assert_eq!(mains < bolt, breaks, "{word}");
+            let found = named(word, &bolts);
+            if breaks {
+                let written = format!("prerelease = \"{word}\"");
+                let way_out = ["bolt", "prerelease = \"pre\""];
+                let named = [&[written.as_str()][..], &way_out[..]].concat();
+                one(found, POLICY_FILE, "[version]", &named);
+            } else {
+                assert_eq!(found, [], "{word}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_prerelease_word_is_any_where_no_channel_takes_bolts() {
+        assert_eq!(named("alpha", &[]), []);
+        // The pattern is refused for its branches, and the word is not.
+        let found = named("alpha", &[pattern(None, "release/*")]);
+        one(found, POLICY_FILE, "[channels.\"lts/*\"]", &["release/*"]);
     }
 
     // Requirement: Main's gate and each bolt's gate require each output's
@@ -956,12 +1193,15 @@ mod tests {
         let signers = [signer("main", publish, &[ClaimKind::Provenance])];
         let gates = gates(&["web:dist"], &[]);
         let claims = accepts("web:check");
+        let patterns = [pattern(None, "release/*")];
         let all = Parts {
+            channels: &[],
             declarations: Some(&declarations),
             claims: Some(&claims),
             signers: Some(&signers),
             gates: Some(&gates),
             kept: Some(kept(13)),
+            patterns: Some(&patterns),
         };
         let entries =
             |parts| -> Vec<String> { broken(parts).into_iter().map(|b| b.entry).collect() };
@@ -973,6 +1213,7 @@ mod tests {
                 "[branches.\"bolt/*\"]",
                 "[acceptance]",
                 "[cache]",
+                "[channels.\"lts/*\"]",
                 "[signers.main]",
             ]
         );
@@ -981,11 +1222,13 @@ mod tests {
             declarations: None,
             ..all
         };
-        assert_eq!(entries(unread), ["[cache]", "[signers.main]"]);
+        let left = ["[cache]", "[channels.\"lts/*\"]", "[signers.main]"];
+        assert_eq!(entries(unread), left);
         let unread = Parts {
             claims: None,
             signers: None,
             kept: None,
+            patterns: None,
             ..all
         };
         assert_eq!(entries(unread).len(), 3);
@@ -1012,11 +1255,13 @@ mod tests {
             );
             let gates = super::super::gates::read(&text).unwrap();
             let parts = Parts {
+                channels: &[],
                 declarations: Some(&web),
                 claims: Some(&claims),
                 signers: Some(&signers),
                 gates: Some(&gates),
                 kept: Some(kept(14)),
+                patterns: None,
             };
             assert_eq!(broken(parts), [], "{system}");
         }

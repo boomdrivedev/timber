@@ -1573,6 +1573,64 @@ fn channel_pattern_none_declared() {
     }
 }
 
+// Requirement: A pattern makes a branch's own channel
+
+/// Two signers and a file of the one pattern `alpha/*`, `keys` its other keys.
+fn patterned(keys: &str) -> String {
+    format!(
+        "[signers.laptop]\nssh = \"{LAPTOP_KEY}\"\nkinds = [\"provenance\", \"promotion\"]\n\n\
+         [channels.\"alpha/*\"]\nbranches = \"bolt/*\"\n{keys}"
+    )
+}
+
+/// No table names `alpha/x`: the pattern makes it, it asks no claim of its own,
+/// and the signers that move a given channel move it.
+#[test]
+fn a_channel_that_a_pattern_makes_is_moved_as_a_given_one_is() {
+    let repo = Repo::new();
+    let at = repo.at(&patterned("policy = \"auto\"\nprereleases = true\n"));
+    let required = |name: &str| {
+        repo.policy()
+            .policy_for(&at, &Audience::Channel(id(None, name)))
+    };
+    let made = required("alpha/x").unwrap();
+    assert_eq!(made, required("beta").unwrap());
+    assert!(made.claims().is_empty(), "{made:?}");
+    assert_eq!(made.promoted_by().len(), 1, "{made:?}");
+    for none in ["alpha/*", "alpha", "lts/x"] {
+        let answer = required(none);
+        assert!(matches!(answer, Err(SeamError::Absent(_))), "{answer:?}");
+    }
+}
+
+/// A gate in the pattern's table is held by nothing, so it is told and no
+/// channel of the pattern moves; the rest of the file is read as before.
+#[test]
+fn a_gate_that_a_patterns_table_writes_is_never_passed_over() {
+    let repo = Repo::new();
+    for (key, line) in [
+        (
+            "require",
+            "require = [{ kind = \"provenance\", signers = [\"laptop\"] }]\n",
+        ),
+        ("policy", "policy = \"manual\"\n"),
+        ("promotes_from", "promotes_from = \"beta\"\n"),
+        ("approvers", "approvers = [\"@leads\"]\n"),
+        ("prereleases = false", "prereleases = false\n"),
+    ] {
+        let at = repo.at(&patterned(line));
+        let channel = Audience::Channel(id(None, "alpha/x"));
+        let refused = repo.policy().policy_for(&at, &channel);
+        let Err(SeamError::Unreadable(not)) = refused else {
+            panic!("{key}: answered {refused:?}")
+        };
+        let said = not.said.unwrap();
+        let named = format!("[channels.\"alpha/*\"] names {key}");
+        assert!(said.contains(&named), "{said}");
+        assert_eq!(repo.policy().channels(&at).unwrap().patterns.len(), 1);
+    }
+}
+
 // The installations' words
 
 /// The installation `name` of `component`, following `channel`, waiting

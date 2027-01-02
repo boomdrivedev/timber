@@ -164,8 +164,6 @@ fn answered(json: &Value) -> Vec<(String, Value)> {
 fn a_landing_pushed_on_its_host_replays_on_another_host() {
     let scratch = Scratch::new();
     let repo = &scratch.repo;
-    repo.git(&["config", "branch.main.remote", "origin"]);
-    repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
     // Another host counts the result by the address that it names.
     scratch.named("acme/site");
     let recorder = Recorder::new(repo, true, &scratch.path().join("keys"));

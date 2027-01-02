@@ -4,14 +4,17 @@
 // - docker-credential-timber is built and installed with `timber` always, so it lies
 //   in that box. So do the two kinds and the policy of plugins/boomdrive, which start
 //   `timber` and nothing else, and timber-verify, which `timber` runs and the flake
-//   gives as WebAssembly too.
+//   gives as WebAssembly too. timber-starts, the rule of when an apply starts, goes
+//   out beside `timber` as a WebAssembly file, which the cloud and the page run.
 // - timber-fakes and timber-conformance run in tests alone, and the skills of the
 //   Claude Code plugin are text for an agent.
 // - The layouts that `timber sync` writes into a checkout are copies of what the
 //   versions hold, and the computer's list of its repositories is written again as
 //   each one is named.
 // - Moon, Jira, Dash0, attic and clan, which `timber` calls too, and herdr, which the
-//   pane runs in, have no shared box.
+//   pane runs in, have no shared box. Nor has 1Password, where `timber init` makes a
+//   vault and what opens it. It reaches 1Password and Cloudflare through the programs
+//   that a definition of timber's own names, `op` and `cf`, and by no code for either.
 model {
   extend boomdrive.timber {
     command = container 'timber' {
@@ -21,6 +24,7 @@ model {
           'crates/timber/**',
           'crates/timber-core/**',
           'crates/timber-seams/**',
+          'crates/timber-starts/**',
           'crates/timber-verify/**',
           'crates/timber-command/src/*.rs',
           'crates/timber-command/src/bindings/**',
@@ -42,6 +46,7 @@ model {
           'crates/timber-command/src/profiles/policy/**',
           'crates/timber-command/src/profiles/projection/**',
           'crates/timber-command/src/profiles/repository_address/**',
+          'crates/timber-command/src/profiles/run/**',
           'crates/timber-command/src/profiles/setup/**',
           'crates/timber-command/src/profiles/signer/**',
           'crates/timber-command/src/profiles/target/**',
@@ -107,7 +112,7 @@ model {
     command -[calls]-> registries 'takes public packages from'
     command -[calls]-> sigstore 'signs through'
     command -[calls]-> aws 'signs with a key in'
-    command -[calls]-> cloudflare 'deploys sites to'
+    command -[calls]-> cloudflare 'deploys sites to, sets up keys at'
     command -[calls]-> cachix 'pushes builds to'
     command -[calls]-> boomdrive.sluice 'asks for checks'
     command -[calls]-> boomdrive.weir 'builds in'

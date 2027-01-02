@@ -263,6 +263,121 @@ variable of any other program (`timber-keeps-no-credential@9f1fbdd83602`).
 - **WHEN** a host's apply reads the sign-in of `docs/live` from weir's store
 - **THEN** no run of the target's tool sees it, and no argument of any program holds it
 
+### Requirement: No answer and no record repeats a key that timber read
+
+Each answer, each record of the store and each signed report SHALL hold `<secret>` in
+the place of each key, sign-in and job's token that timber read, in a job and on a
+computer alike (`no-tool-repeats-a-secret-or-a-private-name`): the whole, each of its
+lines, and each of these as JSON, Base64 and an address write it, where it has four
+characters or more. What a place's store says of a failed read SHALL hold none either.
+What a program shows by itself at a person's terminal stays its own.
+
+#### Scenario: A tool that repeats its key in its error
+
+- **WHEN** the target's tool is handed the key `00aa11bb22cc33dd44ee55ff66778899` and fails with `the key 00aa11bb22cc33dd44ee55ff66778899 is not taken`
+- **THEN** the answer, as text and as JSON, says `the key <secret> is not taken`, and the drive's store holds no part of the key
+
+#### Scenario: A store that repeats a sign-in
+
+- **WHEN** the place's store fails at the second of two keys, and its words hold the first key and the place's sign-in
+- **THEN** the answer and the run's end hold `<secret>` in the place of each
+
+### Requirement: A tool's facts are read before a key is taken out
+
+timber SHALL read a fact from what a tool printed before it takes a key out of it: the
+time that an installation converged, and that nothing is there yet. A time of RFC 3339
+SHALL stay as the tool gave it, whatever key stands in it.
+
+#### Scenario: A key that stands in the tool's time
+
+- **WHEN** a credential is `2026`, and the target's tool says that the version converged at `2026-11-05T09:00:00Z`
+- **THEN** the report is signed with that time, and the exit is 0
+
+#### Scenario: A key that stands in the words for an empty place
+
+- **WHEN** a credential is `1000`, and wrangler fails with `[code: 10007]`
+- **THEN** nothing is live there yet, and the first deploy goes on
+
+### Requirement: A key of fewer than four characters is not hidden
+
+A key, a sign-in or a job's token of fewer than four characters, such as `1` or `443`,
+is in too many words: timber SHALL leave it in each answer and record, and ask for no
+mask of it. Where timber reads one for an apply, it SHALL say once, on standard error
+and with the key's name: `This key is shorter than four characters. Timber can't keep
+it out of its words.`
+
+#### Scenario: A port
+
+- **WHEN** the credential `PORT` is `443`, and the target's tool fails with `no route to port 443`
+- **THEN** the answer holds the tool's words as they are, and standard error holds one line that names `PORT` and never its value
+
+### Requirement: A job has each key masked before a program has it
+
+In a GitHub Actions job, timber SHALL have its action mask each line, of four characters
+or more, of each key of the installation's place before it hands a key to any program.
+Where the action does not answer `masked` within ten seconds, the apply SHALL be
+unreadable and hand on no key. timber SHALL print no key
+(`no-tool-repeats-a-secret-or-a-private-name`). It leaves the job's own token, which
+GitHub masks. On a computer it SHALL ask for nothing.
+
+#### Scenario: No answer
+
+- **WHEN** the action closes the socket, answers another word or says nothing for ten seconds
+- **THEN** the apply names the key and what went wrong, never its value, and no program of the target runs
+
+#### Scenario: The same key on a computer
+
+- **WHEN** a kind applies the same installation on a computer
+- **THEN** timber asks for no mask, and the tool runs
+
+### Requirement: A key of more lines is masked whole in Base64 too
+
+Of a key of more lines than one, timber SHALL have masked the Base64 of the whole too,
+which is that of no line: with the line's end that the key ends with, and without. A
+line of fewer than four characters SHALL get no mask of its own there.
+
+#### Scenario: A key of two lines
+
+- **WHEN** a job reads a key whose value is `made` and `up-b` on two lines, with no line's end after them
+- **THEN** timber asks for a mask of `made`, of `up-b` and of `bWFkZQp1cC1i`, and the target's tool runs only after each is answered
+
+#### Scenario: A key in JSON
+
+- **WHEN** a job reads a key that is JSON over several lines, the first of them `{`
+- **THEN** timber asks for no mask of `{`, which would put `***` all over the log
+
+### Requirement: timber and its action speak of a mask over a socket of their own
+
+The action SHALL start timber with an open stream socket and give its number, in
+decimal, in the variable `TIMBER_MASKS_FD`. For each text to mask timber SHALL write `mask `,
+the text in Base64 with its padding, and a newline, one at a time. The action SHALL
+answer `masked` and a newline once it gave GitHub the mask. timber SHALL take the
+variable out of its own variables and close the socket for every program it starts.
+
+#### Scenario: A mask asked for
+
+- **WHEN** a key is `made-up`
+- **THEN** timber writes `mask bWFkZS11cA==` and a newline, and goes on once it read `masked` and a newline
+
+#### Scenario: A program that timber starts
+
+- **WHEN** the target's tool runs
+- **THEN** it has neither the variable nor the socket
+
+### Requirement: A job whose action can mask no key reads none
+
+Where a job has no `TIMBER_MASKS_FD`, or one that names no open socket, an apply of an
+installation with a key SHALL be absent before the place is asked, and SHALL say
+how to update the action and how to ask for the deploy once more. No timer tries its
+start again, since no wait makes an older action newer
+(`a-refused-apply-starts-again-only-on-a-new-fact`). A key that a log showed can't be
+taken back. An apply with no key of a place SHALL go on.
+
+#### Scenario: An older action
+
+- **WHEN** a job's action sets no `TIMBER_MASKS_FD`, and the policy names a key for `live`
+- **THEN** the apply names `TIMBER_MASKS_FD` and `timber init actions --force`, exits 4, its start ends `absent`, and neither the place nor the target's tool is asked anything
+
 ### Requirement: A GitHub release's credential in a job is the job's own token
 
 The credential of a `github_release` target that `github-actions` runs

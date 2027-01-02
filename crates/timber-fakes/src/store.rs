@@ -50,6 +50,9 @@ pub struct StoreState {
     pub pushed: BTreeMap<Name, u64>,
     /// The moment a test set the store's clock to, [`NOW`] where none.
     pub clock: Option<u64>,
+    /// The most characters that a name has here, as a registry's tag has a
+    /// most; any where none.
+    pub longest_name: Option<usize>,
 }
 
 impl StoreState {
@@ -123,6 +126,11 @@ impl FakeStore {
         self.state().clock = Some(seconds);
     }
 
+    /// Every name longer than `most` characters refused from now on.
+    pub fn longest_name(&self, most: usize) {
+        self.state().longest_name = Some(most);
+    }
+
     /// The cache entry of `build` stamped with `at`, or with no moment,
     /// as an entry pushed before moments were written lists
     /// (prune-removes-each-cache-entry-once-its-keeping-time-has-passed).
@@ -148,6 +156,21 @@ impl FakeStore {
 }
 
 impl Store for FakeStore {
+    fn takes_name(&self, name: &Name) -> SeamResult<()> {
+        let length = name.as_str().len();
+        let longest = self.state().longest_name;
+        match longest {
+            Some(most) if length > most => Err(SeamError::refused(
+                &self.source(),
+                Why::Said,
+                Some(format!(
+                    "the name {name} is {length} characters, past the {most} a name holds"
+                )),
+            )),
+            _ => Ok(()),
+        }
+    }
+
     fn put_bytes(&self, bytes: &[u8]) -> SeamResult<Put> {
         let digest = Digest::of(bytes);
         self.ask(

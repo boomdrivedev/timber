@@ -88,6 +88,20 @@ no signer claim one of it (58).
 - **WHEN** `mac`, which names `production`, reported `production` at 0.3.0, and `job`, which names `staging` alone, later reported `production` at 0.4.0
 - **THEN** `production` runs 0.3.0, by `mac`
 
+### Requirement: An installation that has not reported is shown as no fault
+
+Where the drive store, read from its source, holds no report of an
+installation that a signer may report, what it runs SHALL be absent on one
+line, saying that there is no report yet. Status and the page SHALL show its
+state as `no report yet`, or `nothing is live yet` where its channel is empty,
+and never as `unreadable`. A version may be live with no report, so only an
+empty channel SHALL say that nothing is.
+
+#### Scenario: Before the first deploy
+
+- **WHEN** `beta` holds 0.1.0, and no report of `srv`, which follows it, is held
+- **THEN** status shows `srv` as `no report yet on lib/beta`, and beneath it one line, that the store holds no report yet of what `srv` runs
+
 ### Requirement: A report counts without reaching a signer
 
 A report SHALL count only through a signer the policy's answer for a
@@ -135,15 +149,16 @@ at another index than its own; and running what it should otherwise
 
 ### Requirement: An empty channel is unread and an after is never waiting
 
-An installation whose channel is empty SHALL be unread, saying no
-counted report names it and its channel is empty, and one that comes
+An installation whose channel is empty SHALL be unread, saying that its
+channel is empty, and that nothing is live yet where no report of it is held;
+and one that comes
 after others SHALL never be waiting on a person, since its channel
 moves on reports (37, 98).
 
 #### Scenario: An empty channel
 
 - **WHEN** `srv` follows a channel whose chain holds no promotion
-- **THEN** `srv` is unread, saying no counted report names it and its channel is empty, and is counted among those that cannot be read
+- **THEN** `srv` is unread, saying on one line that nothing is live yet and its channel is empty, and is counted among those that cannot be read
 
 #### Scenario: After another, its channel apart from the one it is bound to
 
@@ -390,3 +405,55 @@ list of its names in that order, and no `setup` for one that names none
 
 - **WHEN** `timber status` is asked as text and with `--json`, and the policy declares `srv` applied by the CI service `github-actions` with the setup `mise` and then `proto`, and `desk` naming no setup
 - **THEN** the text prints `applied by ci github-actions; setup mise, proto` at the end of `srv`'s line and nothing of a setup on `desk`'s, and the JSON carries `srv`'s `setup` as `["mise", "proto"]` and no `setup` for `desk`
+
+### Requirement: The status shows each installation's newest start
+
+`timber status` SHALL give, beneath each installation that has one, its newest start
+that counts: its version, its try, and that it waits for a run, runs since a moment,
+lapsed, or ended, with the answer and the source's words
+(`each-run-of-an-apply-records-its-begin-and-its-end-under-its-start`). `--json`
+SHALL carry the same as the installation's `start`. A start that converged on the
+version that runs SHALL give no line.
+
+#### Scenario: A deploy that runs
+
+- **WHEN** a run of `live`'s start of `0.4.0` began at 14:00 and has no end
+- **THEN** the line beneath `live` gives `0.4.0`, the try and that it runs since 14:00, and the JSON's `start` holds the same
+
+#### Scenario: An installation with no start
+
+- **WHEN** no start of `live` is held
+- **THEN** its lines are as without this requirement, and the JSON's `start` is null
+
+### Requirement: The status of a pattern shows the newest start of its channels
+
+For an installation that follows a pattern of channels, `timber status` SHALL give
+the newest start that counts of them all, with the channel that it was made for.
+
+#### Scenario: An installation that follows a pattern
+
+- **WHEN** `preview` follows `alpha/*`, and the cloud made a start for `alpha/x` and then one for `alpha/y`
+- **THEN** the line beneath `preview` gives the start for `alpha/y` and names `alpha/y`
+
+### Requirement: The status says what a stopped deploy waits for
+
+For a newest start that lapsed or ended other than converged, `timber status` SHALL
+give when the rule of when tries again, or, where only a new fact starts it, name
+`timber apply <installation> --again`. Once a new fact came, it SHALL say that the
+next try is due now. For an installation that follows a pattern, which no computer
+starts, it SHALL name the next move of the start's channel in place of `--again`.
+
+#### Scenario: A deploy that could not read its key
+
+- **WHEN** the newest start of `live` ended `unreadable` at 14:02 with the words of its keys' store, and its wait ends at 14:15
+- **THEN** the line gives `unreadable`, 14:02, those words and the next try at 14:15
+
+#### Scenario: A deploy that was refused
+
+- **WHEN** the newest start of `live` ended `refused`
+- **THEN** the line gives the refusal's words and `timber apply live --again`, and no next try
+
+#### Scenario: A move after a refusal
+
+- **WHEN** the newest start of `live` ended `refused`, and its channel moved since
+- **THEN** the line says that the next try is due now, and does not name `--again`

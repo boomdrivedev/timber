@@ -52,9 +52,9 @@ paths SHALL not version it (22, 123).
 When commits since a component's last release tag touch its paths, and
 the landed revision holds every file its paths match as the revision of
 its newest tag holds it, the component SHALL get no version, derived
-unchanged since that tag: the highest by precedence of its tags below
-the landed revision, a release or a prerelease. No name a tag holds is
-derived again at another revision
+unchanged since that tag: the highest by precedence of the default branch's
+below the landed revision, or a bolt's own highest where its revision holds
+that one. No name a tag holds is derived again at another revision
 (`a-components-paths-hold-every-file-its-release-is-built-from`).
 
 #### Scenario: A landing after a prerelease that changes none of its paths
@@ -102,6 +102,108 @@ last release tag (section 9, 21).
 - **WHEN** no release tag carries the component's prefix
 - **THEN** the version is derived from the rule's initial version
 
+### Requirement: A bolt's version is a prerelease of the coming one
+
+On a bolt, a branch under `bolt/`, a version SHALL be
+`<X.Y.Z>-bolt.<bolt>.<N>`: the number that the default branch would give, the
+branch's name after `bolt/`, and one more than the highest count that a tag of
+that bolt and number holds, from 1. A character that a version cannot hold
+SHALL be a `-` in the name
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Three landings of one bolt
+
+- **WHEN** a component's last release tag is at 1.2.3, and `bolt/x` lands a housekeeping commit, a fix and a feature that touch its paths, each published
+- **THEN** the versions are 1.2.4-bolt.x.1, 1.2.4-bolt.x.2 and 1.3.0-bolt.x.1
+
+#### Scenario: Main's release merged into a bolt
+
+- **WHEN** `bolt/x` holds a feature and the version 1.3.0-bolt.x.1, and takes `main`'s release 1.3.0
+- **THEN** its next version is 1.4.0-bolt.x.1
+
+#### Scenario: A bolt cut again
+
+- **WHEN** `bolt/x` published 1.2.4-bolt.x.1 and was dropped, and another `bolt/x` that does not reach that tag lands a fix
+- **THEN** its version is 1.2.4-bolt.x.2
+
+### Requirement: A plain number held outside the branch's history is passed by a merge
+
+A version whose name a tag of another commit holds SHALL be refused, and the
+tag SHALL stay. Once the branch's history reaches that commit, the tag SHALL
+count as its last release, so the next version comes after it.
+
+#### Scenario: A bolt's tag of a plain number
+
+- **WHEN** the tag 1.3.0 names a commit of a bolt that `main` does not hold, and `main` lands a feature
+- **THEN** its version is refused, naming 1.3.0 and both commits; and after a merge that takes that commit in with none of its files, `main`'s next version is 1.4.0
+
+### Requirement: A version too long for its store claims no tag
+
+A publish SHALL ask its store whether it can hold the version's name before
+any build, tag or write, and refuse with the store's words where it cannot.
+A bolt's name SHALL never be shortened in its version, so a refusal of a
+bolt's version SHALL name the bolt and say to land its work on a bolt with a
+shorter name
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: A bolt's name past a registry's tag
+
+- **WHEN** a publish of a bolt whose name is 125 characters runs, and its store is a registry, whose tag holds 128 characters
+- **THEN** it is refused naming the version, its length, 128 and the bolt, and no history holds a tag of the version
+
+#### Scenario: A version that fills a registry's tag
+
+- **WHEN** a version of the component `web` is 128 characters, and the store is a registry, which holds it as a tag of `web`'s own repository
+- **THEN** the store can hold it, since the component's name is no part of the tag
+
+### Requirement: The default branch's next version is free whatever a bolt published
+
+A version of the default branch SHALL be derived with no bolt's tag read, one
+at the landed revision itself among them, and a bolt's with no other bolt's
+read. A bolt SHALL claim no version that a tag of the default branch names. The
+version that a version's changes are counted from SHALL be none of another
+bolt, and for the default branch none of any
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: A bolt's merge with the same files
+
+- **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` merges it with the same files
+- **THEN** `main`'s version is 1.3.0
+
+#### Scenario: A squash of a bolt
+
+- **WHEN** `bolt/x` published a feature as 1.3.0-bolt.x.1, and `main` takes its files as one commit of its own
+- **THEN** `main`'s version is 1.3.0
+
+#### Scenario: Two bolts of one spelling
+
+- **WHEN** `bolt/a_b` published 1.2.4-bolt.a-b.1, and `bolt/a-b` lands a fix
+- **THEN** the version of `bolt/a-b` is 1.2.4-bolt.a-b.2
+
+#### Scenario: Main at the bolt's own commit
+
+- **WHEN** `main` lands the commit that the tag 1.3.0-bolt.x.1 names
+- **THEN** `main`'s version there is 1.3.0, and the bolt's is still 1.3.0-bolt.x.1
+
+#### Scenario: A bolt at main's version
+
+- **WHEN** `bolt/x` is cut at the commit that the tag 1.2.3 names, and a version is derived for it there
+- **THEN** it gets none, unchanged since 1.2.3
+
+### Requirement: A bolt's version sorts before the default branch's of its number
+
+Where timber itself picks the newest version, it SHALL order a bolt's version
+before each of the default branch's of the same number, whatever word the
+policy gives the default branch's prereleases, and otherwise by semantic
+version precedence. npm, Cargo and the layouts for them go by that precedence
+alone, so `timber check` refuses a word that it puts before `bolt`
+(`a-bolts-version-is-the-coming-version-the-bolts-name-and-a-count@84c9893f6c6c`).
+
+#### Scenario: Prereleases named alpha
+
+- **WHEN** the policy names prereleases `alpha`, and 1.4.0-alpha.1 and 1.4.0-bolt.x.3 are published
+- **THEN** 1.4.0-alpha.1 is the newer
+
 ### Requirement: Tags are ordered by the version rules, never by time
 
 The component's last release tag SHALL be the highest by semantic
@@ -116,8 +218,8 @@ order git lists them (23).
 
 ### Requirement: A revision already claimed keeps its version
 
-When a tag carrying the component's prefix already names the landed
-revision, the version SHALL be that tag's, so a second publish of the
+When a tag of the branch's own versions with the component's prefix already
+names the landed revision, the version SHALL be that tag's, so a second publish of the
 revision derives the version the first claimed (18, 21).
 
 #### Scenario: Deriving after the claim
@@ -170,6 +272,72 @@ in its own history alone (22).
 
 - **WHEN** the branch has no shared history beyond the local repository
 - **THEN** the name is claimed as a tag in the local history alone
+
+### Requirement: A version's tag is claimed at the landing's remote
+
+The remote whose history every publisher shares SHALL be the one that the
+landing reads, as `[landing]` names it or as given. git's own
+`branch.<name>.remote` SHALL count only where the landing reads none, since a
+bare clone has no such setting.
+
+#### Scenario: A runner's bare clone
+
+- **WHEN** `[landing]` names `origin`, a publish runs in a bare clone with no `branch.main.remote`, and a second such clone then publishes the same landing
+- **THEN** `origin` holds the version's tag after the first publish, and the second makes no version and answers the same index
+
+#### Scenario: Two names
+
+- **WHEN** `[landing]` names `origin` and git's `branch.main.remote` names `fork`
+- **THEN** the tag is claimed at `origin`, and `fork` holds none
+
+#### Scenario: A remote that refuses the tag
+
+- **WHEN** the remote refuses the push of the version's tag
+- **THEN** the component is refused with git's words, the publish does not exit 0, and the clone keeps no tag of that version
+
+### Requirement: A publish needs a remote for its tag
+
+Where the repository has a remote, and neither the landing nor git names one
+that it has for the branch, `timber publish` SHALL be refused before anything is
+made. Where none is named, it SHALL say that the tag would stay in this clone,
+that another clone would make the version again, and which line to add to
+`[landing]`. Where one is named that the repository lacks, it SHALL give the
+line that adds it.
+
+#### Scenario: No remote named anywhere
+
+- **WHEN** the repository has the remote `origin`, `[landing]` names none, git has no `branch.main.remote`, and `timber publish` runs, with a revision or with none
+- **THEN** it exits 1 with those words, and no tag, version or record is made
+
+#### Scenario: A remote that the repository lacks
+
+- **WHEN** the repository has the remote `origin` alone, `[landing]` names `upstream`, and `timber publish` runs
+- **THEN** it exits 1 with `git remote add upstream <host>:<owner>/<name>.git`, and no tag, version or record is made
+
+### Requirement: A publish needs a repository with a remote
+
+`timber publish` in a repository that has no remote SHALL be refused before
+anything is made, also where `[landing]` names a remote. It SHALL say that
+timber can't tell its versions from another repository's without one, and SHALL
+give each line that adds it: a first commit where there is none, the branch
+where the commits are on another, the remote, at the address that `[landing]`
+gives where it gives one, the push, and the bindings file's line where its
+`[landing]` gives no remote's name.
+
+#### Scenario: A repository with no remote
+
+- **WHEN** the repository has no remote, and `timber publish` runs, with a revision or with none
+- **THEN** it exits 1 with those words and `git remote add origin <host>:<owner>/<name>.git`, and no tag, version or record is made
+
+#### Scenario: Commits on master
+
+- **WHEN** the repository has no remote, its commits are on `master`, it has no `main`, and `timber publish` runs
+- **THEN** the lines to run hold `git branch main` before the push
+
+#### Scenario: The lines are followed
+
+- **WHEN** a person runs each line that the refusal gives, with their remote's address, and then `timber publish`
+- **THEN** the version is published, and the remote holds its tag
 
 ### Requirement: A name another revision holds refuses the publish
 

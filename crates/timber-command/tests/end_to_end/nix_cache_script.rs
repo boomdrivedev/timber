@@ -6,7 +6,7 @@
 //! commits a scratch repository of its own, under the scratch home,
 //! publishes into a layout of its own a version of that commit whose file
 //! output is the list the test writes, and applies it through the target
-//! over timber's own definition, the checkout at the revision, as the
+//! over timber's own definition, in a folder of that commit, as the
 //! attic proof (`nix_cache.rs`) applies it. So the script's refusals of
 //! the settings and of the list, its one make, its check of the paths
 //! made and its push are each proven here, and what timber does around
@@ -51,8 +51,8 @@ const LAUNCHER: &str = "/nix/store/bbb-launcher";
 const STAND_INS: [&str; 3] = ["nix", "attic", "cachix"];
 
 /// A stand-in: its run recorded under `$ran/<n>/`, `n` counting every
-/// stand-in's runs, as its name, its arguments one to a line, its folder
-/// and its variables, and, where its first argument is `--config`, whether
+/// stand-in's runs, as its name, its arguments one to a line, its folder,
+/// the commit that git finds there and its variables, and, where its first argument is `--config`, whether
 /// the file it names, that file's folder, and the script's `made` in that
 /// folder are there; then the answer
 /// the test set for its kind of run, under `$answers/<kind>.`: `out` on
@@ -66,6 +66,7 @@ mkdir "$ran/$n"
 printf '%s\n' "$program" > "$ran/$n/program"
 for arg in "$@"; do printf '%s\n' "$arg"; done > "$ran/$n/args"
 pwd > "$ran/$n/dir"
+"$git" rev-parse HEAD > "$ran/$n/head"
 env > "$ran/$n/env"
 if [ "${1-}" = --config ]; then
   if [ -e "$2" ]; then echo file > "$ran/$n/config"; else echo absent > "$ran/$n/config"; fi
@@ -92,6 +93,8 @@ struct Ran {
     program: String,
     args: Vec<String>,
     dir: PathBuf,
+    /// The commit that its folder was at.
+    head: String,
     env: Vec<(String, String)>,
     /// Where its first argument is `--config`: what was there of `file`,
     /// the file it names, `folder`, that file's folder, and `made`, the
@@ -147,7 +150,8 @@ impl World {
                 STAND_IN.replacen(
                     "#!/bin/sh\n",
                     &format!(
-                        "#!/bin/sh\nprogram='{program}'\nran='{}'\nanswers='{}'\n",
+                        "#!/bin/sh\nprogram='{program}'\ngit='{}'\nran='{}'\nanswers='{}'\n",
+                        on_path("git").display(),
                         ran.display(),
                         answers.display()
                     ),
@@ -183,7 +187,7 @@ impl World {
     }
 
     /// The installation of `table` applied with `version` through the
-    /// target over timber's own definition, in the checkout, handed the
+    /// target over timber's own definition, from the checkout, handed the
     /// credential the table names with a newline after the token, as a
     /// file ends.
     fn apply(&self, table: Value, version: &Verified) -> SeamResult<()> {
@@ -256,6 +260,7 @@ impl World {
                     program: read("program").trim().to_string(),
                     args: read("args").lines().map(str::to_string).collect(),
                     dir: PathBuf::from(read("dir").trim()),
+                    head: read("head").trim().to_string(),
                     env: read("env")
                         .lines()
                         .filter_map(|line| line.split_once('='))
@@ -278,12 +283,16 @@ impl World {
     }
 }
 
-/// The words of an unreadable answer from the `nix_cache` adapter.
+/// The program's words of an unreadable answer from the `nix_cache` adapter, which
+/// timber's one line on `pass_env` follows.
 fn unread(answer: SeamResult<()>) -> String {
     match answer {
         Err(SeamError::Unreadable(u)) => {
             assert_eq!(u.source, Source::new(Seam::Target, "nix_cache"), "{u:?}");
-            u.said.unwrap_or_default()
+            let said = u.said.unwrap_or_default();
+            let (words, timbers) = said.rsplit_once('\n').unwrap();
+            assert!(timbers.contains("pass_env"), "{said}");
+            words.to_string()
         }
         other => panic!("answered {other:?}, not unreadable"),
     }
@@ -430,19 +439,6 @@ fn applied_with_list(list: &str) -> (SeamResult<()>, World) {
     (world.apply_any_list(table, &version), world)
 }
 
-/// Every file named `name` under `dir`, links unfollowed.
-fn named(dir: &std::path::Path, name: &str, into: &mut Vec<PathBuf>) {
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.file_name().is_some_and(|file| file == name) {
-            into.push(path.clone());
-        }
-        if fs::symlink_metadata(&path).unwrap().is_dir() {
-            named(&path, name, into);
-        }
-    }
-}
-
 // Requirement: Apply reads the version's list from its files
 
 #[test]
@@ -469,19 +465,16 @@ fn a_list_outside_the_folder_of_files_is_refused() {
 // Requirement: Apply is one run of a script that takes its settings as arguments
 
 /// A setting's words reach the script as one argument's value, never as
-/// its code: a list naming a shell's command is refused naming it, and
-/// the command never runs.
+/// its code: a list naming a shell's command, here a stand-in, which records
+/// each run wherever it is made, is refused naming it, and never runs.
 #[test]
 fn a_list_holding_a_shells_words_runs_none_of_them() {
-    let (answer, world) = applied_with_list("set; touch owned");
+    let (answer, world) = applied_with_list("set; attic push");
     assert_eq!(
         unread(answer),
-        "nix_cache: version 0.4.0 holds no file of the output set; touch owned, which list names"
+        "nix_cache: version 0.4.0 holds no file of the output set; attic push, which list names"
     );
-    assert_eq!(world.runs(), 0, "a stand-in ran");
-    let mut owned = Vec::new();
-    named(&world.at, "owned", &mut owned);
-    assert!(owned.is_empty(), "the setting's words ran: {owned:?}");
+    assert_eq!(world.runs(), 0, "the setting's words ran");
 }
 
 /// The same of a build, which timber hands the script as the table gives
@@ -489,19 +482,16 @@ fn a_list_holding_a_shells_words_runs_none_of_them() {
 #[test]
 fn a_build_holding_a_shells_words_runs_none_of_them() {
     let (answer, world) = applied(
-        with(on_attic(), "build", json!("packages; touch owned")),
+        with(on_attic(), "build", json!("packages; attic push")),
         &format!("{FLUME}\n"),
         |_| {},
     );
     assert_eq!(
         unread(answer),
-        "nix_cache: build is packages; touch owned, which is no name: build is the name of one \
+        "nix_cache: build is packages; attic push, which is no name: build is the name of one \
          attribute of the flake, such as packages"
     );
-    assert_eq!(world.runs(), 0, "a stand-in ran");
-    let mut owned = Vec::new();
-    named(&world.at, "owned", &mut owned);
-    assert!(owned.is_empty(), "the setting's words ran: {owned:?}");
+    assert_eq!(world.runs(), 0, "the setting's words ran");
 }
 
 // Requirement: The list's form is checked before Nix runs
@@ -530,16 +520,17 @@ fn an_empty_list_is_refused() {
 // Requirement: Apply makes every package of the attribute for the machine's system
 
 /// The machine's system read, the names of `packages.<system>` listed,
-/// and every package made by one `nix build` of the checkout's own flake,
-/// `.`, each run in the checkout, with the flake's own configuration and
-/// its lock as it is.
+/// and every package made by one `nix build` of the version's own flake,
+/// `.`, each run in the one folder of the version's commit, though the checkout
+/// is at a later one, with the flake's own configuration and its lock as it is.
 #[test]
-fn every_package_is_made_in_one_nix_build_of_the_checkouts_flake() {
-    let (answer, world) = applied(
-        on_attic(),
-        &format!("{FLUME}\n{LAUNCHER}\n"),
-        World::makes_both,
-    );
+fn every_package_is_made_in_one_nix_build_of_the_versions_flake() {
+    let (answer, world) = applied(on_attic(), &format!("{FLUME}\n{LAUNCHER}\n"), |world| {
+        world.makes_both();
+        world.checkout.write("flake.nix", "{ outputs = _: { }; }\n");
+        let later = world.checkout.commit("feat: another flake");
+        assert_ne!(later, world.revision);
+    });
     answer.unwrap();
     let nix = world.runs_of("nix");
     let asked: Vec<Vec<&str>> = nix
@@ -588,7 +579,9 @@ fn every_package_is_made_in_one_nix_build_of_the_checkouts_flake() {
     ];
     assert_eq!(asked, expected);
     for ran in &nix {
-        assert_eq!(ran.dir, world.checkout.path, "nix ran outside the checkout");
+        assert_eq!(ran.head, world.revision, "nix ran at another commit");
+        assert_eq!(ran.dir, nix[0].dir, "nix ran in two folders");
+        assert_ne!(ran.dir, world.checkout.path, "nix ran in the checkout");
     }
 }
 

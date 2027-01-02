@@ -5,14 +5,18 @@
 //! a run of an adapter's apply, where timber runs in a terminal, has that
 //! terminal instead, so a person sees what it shows and answers what it
 //! asks. A run that tells a tool of a deploy has a limit, at which it is
-//! ended with each process it started.
+//! ended with each process it started, and each run that an apply makes after
+//! its begin is ended at that run's hour ([`hour`]).
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use timber_seams::{Ended, SeamError, SeamResult, Source};
+use timber_core::GitRan;
+use timber_seams::{without_keys, without_keys_in, Ended, SeamError, SeamResult, Source};
+
+pub(crate) mod hour;
 
 /// The variables that point git at another repository, work tree or
 /// index than the one a profile names, as a hook or a gate running
@@ -28,12 +32,72 @@ pub(crate) const GIT_REPOSITORY_ENV: &[&str] = &[
     "GIT_PREFIX",
 ];
 
+/// The variables of the host's that each program of an adapter sees, whoever
+/// wrote the adapter and whichever branch the version is of; one that ends `*`
+/// is each variable that it begins. The page on targets says for each why it is
+/// here, and `pass_env` names any other
+/// (an-adapter-definitions-runs-run-in-the-checkout-and-its-read-knows-no-version@bebb593f4dac).
+pub(crate) const SEEN: [&str; 25] = [
+    // Where programs, the person's files and a program's own files are.
+    "PATH",
+    "HOME",
+    "TMPDIR",
+    // The folder of proto's tools, which a setup of timber's action makes for its run:
+    // a program that proto starts is found by it alone. And the registry that proto's
+    // plugins were fetched from, by whose name it finds each in that folder. The setups
+    // nix and devenv give theirs on PATH, and what else they set names the checkout or a
+    // person's settings.
+    "PROTO_HOME",
+    "PROTO_BUILTIN_REGISTRY_NAMESPACE",
+    // The locale: how text is read, sorted and shown.
+    "LANG",
+    "LANGUAGE",
+    "LC_*",
+    "LOCALE_ARCHIVE",
+    // The certificates that a program trusts a server by.
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "NIX_SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+    "CURL_CA_BUNDLE",
+    "REQUESTS_CA_BUNDLE",
+    "GIT_SSL_CAINFO",
+    "AWS_CA_BUNDLE",
+    // The proxy that a network is reached through.
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+];
+
+/// Those that each terminal or login sets and that no deploy turns on: how a program
+/// shows its words, and whose session it is. A run sees one that somebody named, and
+/// timber says nothing of one that it held back.
+pub(crate) const SESSIONS: [&str; 9] = [
+    "TERM",
+    "COLORTERM",
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "NO_COLOR",
+    "FORCE_COLOR",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+];
+
 /// A program a profile runs, and the source its answers name: the seam
 /// and the profile that ran it.
 #[derive(Clone, Debug)]
 pub(crate) struct Tool {
     program: PathBuf,
     source: Source,
+    /// The variables of timber's own environment that its runs see, none
+    /// where they see all but those that a run removes.
+    seen: Option<Vec<String>>,
 }
 
 /// Variables set for one run alone, each a name and its value, set after
@@ -49,6 +113,40 @@ pub(crate) struct Ran {
     pub status: String,
     pub stdout: Vec<u8>,
     pub stderr: Vec<u8>,
+    /// Its stderr before a key was taken out of it.
+    pub facts: Facts,
+}
+
+impl Ran {
+    /// A run that ended with `status`, having printed `stdout` and said `stderr`.
+    fn of(status: ExitStatus, stdout: Vec<u8>, stderr: Vec<u8>) -> Ran {
+        Ran {
+            code: status.code(),
+            status: status.to_string(),
+            stdout,
+            facts: Facts(stderr.clone().into()),
+            stderr,
+        }
+    }
+}
+
+/// What a program said, a key that it repeated in it. It answers only whether it
+/// says a thing, so a fact is read as the program told it, and no word of it gets
+/// into an answer.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct Facts(zeroize::Zeroizing<Vec<u8>>);
+
+impl Facts {
+    /// Whether `says` finds it in what the program said.
+    pub fn say(&self, says: impl FnOnce(&str) -> bool) -> bool {
+        says(&String::from_utf8_lossy(&self.0))
+    }
+}
+
+impl std::fmt::Debug for Facts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Facts")
+    }
 }
 
 /// One run of a program as the runner starts it: the program, its
@@ -67,10 +165,15 @@ pub(crate) struct Call {
     pub input: Option<Vec<u8>>,
     pub terminal: bool,
     pub limit: Option<Duration>,
+    /// The path of another terminal than timber's, which the run has as its
+    /// controlling terminal, its output still kept; only a run with a limit
+    /// that is fed its stdin has one.
+    pub apart: Option<PathBuf>,
 }
 
-/// Whether timber runs in a terminal: its stdin is one, so a person is
-/// there to answer what a run asks, as boomdrive's setup asks only there.
+/// Whether timber's stdin is a terminal. It says nothing of who is there:
+/// whether an apply may ask a person is the command's question alone
+/// (`commands::apply::question::person_there`).
 #[cfg(not(test))]
 pub(crate) fn in_terminal() -> bool {
     std::io::IsTerminal::is_terminal(&std::io::stdin())
@@ -83,17 +186,29 @@ pub(crate) fn in_terminal() -> bool {
     stand_in::TERMINAL.with(std::cell::Cell::get)
 }
 
-/// The environment a run starts with: timber's own, less each variable
-/// `env_drop` names, a name ending `*` naming every variable it begins,
-/// and then each of `env_set`, so one set under a dropped prefix is seen.
-fn environment(env_drop: &[&str], env_set: EnvSet<'_>) -> Vec<(OsString, OsString)> {
+/// Whether `pattern` names the variable `name`: by its whole name, or, where
+/// it ends `*`, by what the name begins with.
+pub(crate) fn names(pattern: &str, name: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => name.starts_with(prefix),
+        None => name == pattern,
+    }
+}
+
+/// The environment a run starts with: timber's own, or those of it that
+/// `seen` names where it names some, less each variable `env_drop` names, a
+/// name ending `*` naming every variable it begins, and then each of
+/// `env_set`, so one set under a dropped prefix is seen.
+fn environment(
+    seen: Option<&[String]>,
+    env_drop: &[&str],
+    env_set: EnvSet<'_>,
+) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os()
         .filter(|(name, _)| {
             let name = name.to_string_lossy();
-            !env_drop.iter().any(|drop| match drop.strip_suffix('*') {
-                Some(prefix) => name.starts_with(prefix),
-                None => name == *drop,
-            })
+            seen.is_none_or(|seen| seen.iter().any(|one| names(one, &name)))
+                && !env_drop.iter().any(|drop| names(drop, &name))
         })
         .collect();
     for (name, value) in env_set {
@@ -125,70 +240,63 @@ const LOOK: Duration = Duration::from_millis(20);
 /// `TimedOut` with the last line it said, where it had not ended by then.
 /// The child leads a process group of its own, which is ended whole at the
 /// limit, and its output goes to files, so neither the child nor a process
-/// it left holding its output keeps timber past the limit.
+/// it left holding its output keeps timber past the limit. In a run that
+/// group ends with timber too ([`hour::Leads`]).
 fn within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
     let (stdout, stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
-    let mut child = command(call)
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::null())
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
-        .process_group(0)
-        .spawn()?;
-    let Some(status) = ended(&mut child, until)? else {
-        end_group(&mut child)?;
+        .process_group(0);
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let Some(status) = leads.exited(until)? else {
+        leads.end()?;
         let mut said = OVER.to_string();
         if let Some(line) = last_line(&printed(&stderr)?) {
             said = format!("{said}; its last words: {line}");
         }
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, said));
     };
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: printed(&stdout)?,
-        stderr: printed(&stderr)?,
-    })
+    Ok(Ran::of(status, printed(&stdout)?, printed(&stderr)?))
 }
+
+/// What an answer shows for an argument of more than one line.
+const SCRIPT: &str = "<script>";
 
 /// What is said of a run that was ended at its limit.
 const OVER: &str = "it had not ended when its time was over, and timber ended it";
-
-/// How `child` exited, once it did; none where it still runs at `until`.
-fn ended(
-    child: &mut std::process::Child,
-    until: std::time::Instant,
-) -> std::io::Result<Option<std::process::ExitStatus>> {
-    loop {
-        if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
-        }
-        let left = until.saturating_duration_since(std::time::Instant::now());
-        if left.is_zero() {
-            return Ok(None);
-        }
-        std::thread::sleep(LOOK.min(left));
-    }
-}
 
 /// `call` run as [`within`] runs it, but fed its input, and with its output
 /// read from pipes and written to no file, since it can be a secret
 /// (timber-keeps-no-credential). The run is over once its output is closed
 /// and it has exited, and its group is ended whole where that is not so at
-/// the limit.
-fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
+/// the limit. A run with a terminal apart from timber's leads a session of
+/// its own there, and so a group too.
+pub(crate) fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
     use std::io::{Read, Write};
     use std::os::unix::process::CommandExt;
 
     let until = std::time::Instant::now() + limit;
-    let mut child = command(call)
+    let mut watched = command(call);
+    watched
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()?;
+        .stderr(Stdio::piped());
+    // Held until the run is over.
+    let _terminal = match &call.apart {
+        Some(terminal) => Some(on_a_terminal_apart(&mut watched, terminal)?),
+        None => {
+            watched.process_group(0);
+            None
+        }
+    };
+    let mut leads = hour::Leads::start(&mut watched)?;
+    let child = &mut leads.child;
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), call.input.clone()) {
         // A program that exits before it read this says why itself.
         std::thread::spawn(move || stdin.write_all(&input));
@@ -210,33 +318,56 @@ fn fed_within(call: &Call, limit: Duration) -> std::io::Result<Ran> {
         .recv_timeout(left())
         .and_then(|stdout| Ok((stdout, stderr.recv_timeout(left())?)));
     let status = match &said {
-        Ok(_) => ended(&mut child, until)?,
+        Ok(_) => leads.exited(until)?,
         Err(_) => None,
     };
     let (Ok((stdout, stderr)), Some(status)) = (said, status) else {
-        end_group(&mut child)?;
+        leads.end()?;
         return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, OVER));
     };
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: stdout?,
-        stderr: stderr?,
-    })
+    Ok(Ran::of(status, stdout?, stderr?))
 }
 
-/// Ends each process of the group that `child`, not yet waited for, leads,
-/// and waits for `child`.
-fn end_group(child: &mut std::process::Child) -> std::io::Result<()> {
-    signal_group(child)?;
-    child.wait().map(|_| ())
+/// Has `command` begin a session of its own whose controlling terminal is
+/// the one at `terminal`: that terminal, to be held while the command runs. On
+/// macOS an earlier run's end closed every hold on it, and a terminal that
+/// nothing holds open is no run's.
+fn on_a_terminal_apart(command: &mut Command, terminal: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::process::CommandExt;
+
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOCTTY)
+        .open(terminal)?;
+
+    let path = std::ffi::CString::new(terminal.as_os_str().as_bytes())?;
+    let done = |answered: libc::c_int| match answered {
+        -1 => Err(std::io::Error::last_os_error()),
+        answered => Ok(answered),
+    };
+    // SAFETY: between the fork and the exec the closure calls `setsid`,
+    // `open`, `ioctl` and `close` alone, each of which a forked child may
+    // call, over a path made before the fork.
+    unsafe {
+        command.pre_exec(move || {
+            done(libc::setsid())?;
+            let side = done(libc::open(path.as_ptr(), libc::O_RDWR))?;
+            done(libc::ioctl(side, libc::TIOCSCTTY as _, 0))?;
+            done(libc::close(side))?;
+            Ok(())
+        });
+    }
+    Ok(held)
 }
 
-fn signal_group(child: &std::process::Child) -> std::io::Result<()> {
+fn signal_group(child: &std::process::Child, signal: libc::c_int) -> std::io::Result<()> {
     let group = libc::pid_t::try_from(child.id()).map_err(std::io::Error::other)?;
     // SAFETY: `kill` takes two integers and touches no memory. The child is
     // not reaped, so its id names no other process's group.
-    if unsafe { libc::kill(-group, libc::SIGKILL) } == 0 {
+    if unsafe { libc::kill(-group, signal) } == 0 {
         return Ok(());
     }
     match std::io::Error::last_os_error() {
@@ -272,14 +403,33 @@ pub(crate) fn last_line(said: &[u8]) -> Option<String> {
     line.map(str::to_string)
 }
 
-/// `call` run as a child process, what it printed and how it exited; the
-/// operating system's error where it cannot start.
-#[cfg(not(test))]
+/// `call` run, what it printed and how it exited; the operating system's error
+/// where it cannot start. Its stderr and its last words hold no key that timber
+/// read (no-tool-repeats-a-secret-or-a-private-name), and its facts are of its
+/// stderr as it came. Its stdout is as it was
+/// printed, since it is what a caller reads, as the keys themselves are.
 fn started(call: &Call) -> std::io::Result<Ran> {
+    match child(call) {
+        Ok(ran) => Ok(Ran {
+            stderr: without_keys_in(ran.stderr),
+            ..ran
+        }),
+        // The system's own words are of no program.
+        Err(e) if e.raw_os_error().is_some() => Err(e),
+        Err(e) => Err(std::io::Error::new(e.kind(), without_keys(e.to_string()))),
+    }
+}
+
+/// `call` run as a child process, its words as they came.
+#[cfg(not(test))]
+fn child(call: &Call) -> std::io::Result<Ran> {
     match call.limit {
         Some(limit) if call.input.is_some() => return fed_within(call, limit),
         Some(limit) => return within(call, limit),
         None => {}
+    }
+    if let Some(hour) = hour::of_the_run() {
+        return hour::within_the_hour(call, hour);
     }
     let mut command = command(call);
     if call.terminal {
@@ -303,12 +453,7 @@ fn started(call: &Call) -> std::io::Result<Ran> {
         }
         child.wait_with_output()
     })?;
-    Ok(Ran {
-        code: out.status.code(),
-        status: out.status.to_string(),
-        stdout: out.stdout,
-        stderr: out.stderr,
-    })
+    Ok(Ran::of(out.status, out.stdout, out.stderr))
 }
 
 /// `command` run with timber's own stdin and stdout, so the person at the
@@ -342,12 +487,7 @@ fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
     };
     let status = child.wait()?;
     read?;
-    Ok(Ran {
-        code: status.code(),
-        status: status.to_string(),
-        stdout: Vec::new(),
-        stderr: kept,
-    })
+    Ok(Ran::of(status, Vec::new(), kept))
 }
 
 /// `call` answered by the stand-in this thread holds for its program, in
@@ -355,7 +495,7 @@ fn on_terminal(mut command: Command) -> std::io::Result<Ran> {
 /// naming it (logic-is-tested-as-units-and-few-tests-run-the-binary,
 /// timbers-unit-tests-answer-each-program-with-a-stand-in).
 #[cfg(test)]
-fn started(call: &Call) -> std::io::Result<Ran> {
+fn child(call: &Call) -> std::io::Result<Ran> {
     stand_in::answer(call).unwrap_or_else(|| {
         panic!(
             "a unit test starts no program, and {} has no stand-in on this thread",
@@ -364,12 +504,48 @@ fn started(call: &Call) -> std::io::Result<Ran> {
     })
 }
 
+/// The run of git that the core's own git command asks for
+/// ([`timber_core::GitCommand`]), with `env` beside timber's environment.
+fn git_call(args: &[&OsStr], env: EnvSet<'_>) -> Call {
+    Tool::new("git", Source::history(timber_core::LOCAL)).call(None, args, &[], env)
+}
+
+/// The core's own git run as each program here is, so in a run of an apply it
+/// ends at the run's hour, and with timber.
+pub(crate) fn git(args: &[&OsStr], env: EnvSet<'_>) -> std::io::Result<GitRan> {
+    started(&git_call(args, env)).map(GitRan::from)
+}
+
+impl From<Ran> for GitRan {
+    fn from(ran: Ran) -> GitRan {
+        GitRan {
+            code: ran.code,
+            stdout: ran.stdout,
+            stderr: ran.stderr,
+        }
+    }
+}
+
 impl Tool {
     /// `program`, a path or a name found on `PATH`, answering as `source`.
     pub fn new(program: impl Into<PathBuf>, source: Source) -> Tool {
         Tool {
             program: program.into(),
             source,
+            seen: None,
+        }
+    }
+
+    /// The tool whose runs see, of timber's own environment, the variables of
+    /// [`SEEN`] and those that `named` names, each by its whole name, and no
+    /// other: a program of an adapter sees what it needs and what somebody
+    /// named for it.
+    pub fn seeing<S: AsRef<str>>(self, named: impl IntoIterator<Item = S>) -> Tool {
+        let named = named.into_iter().map(|name| name.as_ref().to_string());
+        let few = SEEN.into_iter().map(str::to_string);
+        Tool {
+            seen: Some(few.chain(named).collect()),
+            ..self
         }
     }
 
@@ -440,9 +616,24 @@ impl Tool {
         env_drop: &[&str],
         env_set: EnvSet<'_>,
     ) -> Result<Ran, String> {
+        let ran = self.limited(limit, dir, args, env_drop, env_set);
+        ran.map_err(|e| e.to_string())
+    }
+
+    /// [`within`](Tool::within), whose error keeps its kind: `TimedOut` where the
+    /// run was ended at the limit, and else the operating system's.
+    pub fn limited<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+    ) -> std::io::Result<Ran> {
         let mut call = self.call(Some(dir), args, env_drop, env_set);
         call.limit = Some(limit);
-        started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
+        started(&call)
+            .map_err(|e| std::io::Error::new(e.kind(), format!("{}: {e}", self.program.display())))
     }
 
     /// The tool run where timber runs for at most `limit`, as
@@ -458,6 +649,25 @@ impl Tool {
         call.input = Some(input.to_vec());
         call.limit = Some(limit);
         started(&call).map_err(|e| format!("{}: {e}", self.program.display()))
+    }
+
+    /// The tool run in `dir` for at most `limit`, fed nothing, and with what it
+    /// printed held in memory alone, since it can be a secret; its controlling
+    /// terminal is the one at `apart` where one is given.
+    pub fn unseen_within<S: AsRef<OsStr>>(
+        &self,
+        limit: Duration,
+        dir: &Path,
+        args: &[S],
+        env_drop: &[&str],
+        env_set: EnvSet<'_>,
+        apart: Option<&Path>,
+    ) -> std::io::Result<Ran> {
+        let mut call = self.call(Some(dir), args, env_drop, env_set);
+        call.input = Some(Vec::new());
+        call.limit = Some(limit);
+        call.apart = apart.map(Path::to_path_buf);
+        started(&call)
     }
 
     /// The tool run as [`output`](Tool::output) runs it, but with timber's
@@ -494,10 +704,11 @@ impl Tool {
             program: self.program.clone(),
             args: args.iter().map(|a| a.as_ref().to_os_string()).collect(),
             dir: dir.map(Path::to_path_buf),
-            env: environment(env_drop, env_set),
+            env: environment(self.seen.as_deref(), env_drop, env_set),
             input: None,
             terminal: false,
             limit: None,
+            apart: None,
         }
     }
 
@@ -508,7 +719,14 @@ impl Tool {
         if let Some(input) = &mut call.input {
             zeroize::Zeroize::zeroize(input);
         }
-        ran.map_err(|e| self.unreadable(args, e.to_string()))
+        ran.map_err(|e| {
+            let not = self.unreadable(args, e.to_string());
+            // One that was ended at its time can say the program's last words.
+            match e.kind() {
+                std::io::ErrorKind::TimedOut => not,
+                _ => not.by_the_system(),
+            }
+        })
     }
 
     /// Unreadable naming the command `ran` came from, carrying its
@@ -527,12 +745,14 @@ impl Tool {
         .ended(ran.code.map(Ended::Code))
     }
 
-    /// Unreadable naming the command run and carrying `said`.
+    /// Unreadable naming the command run and carrying `said`; an argument of
+    /// more than one line, which is a script or a text, is named and not shown.
     pub fn unreadable<S: AsRef<OsStr>>(&self, args: &[S], said: String) -> SeamError {
         let mut what = self.program.display().to_string();
         for arg in args {
             what.push(' ');
-            what.push_str(&arg.as_ref().to_string_lossy());
+            let arg = arg.as_ref().to_string_lossy();
+            what.push_str(if arg.contains('\n') { SCRIPT } else { &arg });
         }
         SeamError::unreadable(&self.source, what, Some(said))
     }
@@ -692,12 +912,11 @@ pub(crate) mod stand_in {
             stdout: impl Into<Vec<u8>>,
             stderr: impl Into<Vec<u8>>,
         ) -> Ran {
-            Ran {
-                code: Some(code),
-                status: ExitStatus::from_raw(code << 8).to_string(),
-                stdout: stdout.into(),
-                stderr: stderr.into(),
-            }
+            Ran::of(
+                ExitStatus::from_raw(code << 8),
+                stdout.into(),
+                stderr.into(),
+            )
         }
     }
 
@@ -946,6 +1165,35 @@ mod tests {
             call.var("PATH").is_some(),
             "the rest of timber's own is kept"
         );
+    }
+
+    #[test]
+    fn a_tool_that_sees_a_few_sees_those_named_and_no_other() {
+        let sh = StandIn::quiet("sh");
+        let host = [
+            ("LC_TIME", "C"),
+            ("https_proxy", "http://proxy.example:3128"),
+            ("TIMBER_RUN_NAMED", "a"),
+            ("TIMBER_RUN_NAMED_TOO", "b"),
+            ("TIMBER_RUN_OTHER", "c"),
+        ];
+        let run = tool(sh.program()).seeing(["TIMBER_RUN_NAMED"]);
+        under_env(&host, || {
+            run.ran::<&str>(None, &[], &["LC_*"], &[]).unwrap();
+            run.ran::<&str>(None, &[], &[], &[("TIMBER_RUN_OTHER", OsStr::new("set"))])
+                .unwrap();
+        });
+        let [less, set] = sh.calls().try_into().unwrap();
+        for call in [&less, &set] {
+            assert!(call.var("PATH").is_some());
+            assert_eq!(call.var("TIMBER_RUN_NAMED"), Some(OsStr::new("a")));
+            assert_eq!(call.var("TIMBER_RUN_NAMED_TOO"), None);
+            assert!(call.var("https_proxy").is_some());
+        }
+        assert_eq!(less.var("LC_TIME"), None);
+        assert_eq!(less.var("TIMBER_RUN_OTHER"), None);
+        assert_eq!(set.var("LC_TIME"), Some(OsStr::new("C")));
+        assert_eq!(set.var("TIMBER_RUN_OTHER"), Some(OsStr::new("set")));
     }
 
     #[test]

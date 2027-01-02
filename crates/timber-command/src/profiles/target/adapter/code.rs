@@ -46,6 +46,9 @@ pub struct Role {
     /// Whether the role runs in an apply alone, where it may name the
     /// version's placeholders.
     pub applies: bool,
+    /// Whether the role changes what is there, so that its failure is a deploy's
+    /// and no read's.
+    pub writes: bool,
 }
 
 /// What a code declares: its name, each role it asks for, each setting it

@@ -20,7 +20,8 @@
 //! scratch directory, the state holding the drive's store. Needs moon.
 //!
 //! The definition's apply names `{{asking}}`, which stands for `--yes` in
-//! a job: `deploy.sh` given `--yes` deploys unasked, and given none shows
+//! a run that asks nobody, as in a job or one given its yes: `deploy.sh`
+//! given `--yes` deploys unasked, and given none shows
 //! its plan and asks on its terminal, and deploys only on `y`. Run under a
 //! pseudo-terminal, as a person runs it, `timber apply` hands the run its
 //! terminal, so the test sees the plan and the question and its answer
@@ -34,20 +35,20 @@
 //! (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person).
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use timber_command::commands::serve::{serve_on, Served, Started};
 use timber_command::profiles::drive_store::drive::client::Client;
-use timber_command::profiles::drive_store::drive::open;
 use timber_command::profiles::store::layout::Layout;
 use timber_seams::{
-    catalogue, ChannelId, ChannelName, Claim, ClaimKind, Digest, DriveStore as _, Held, Manifest,
-    NamedRepository, Store as _,
+    catalogue, AgentRules, Branch, ChannelId, ChannelName, Claim, ClaimKind, ComponentName,
+    DeclaredPolicy, Digest, DriveStore as _, Held, InstallationName, Manifest, NamedRepository,
+    PolicyInstallation, Record, Revision, Store as _,
 };
 
 use crate::keyless::StandIn;
 use crate::scratch;
+use crate::starts;
 use crate::terminal::Terminal;
 
 use std::fs;
@@ -91,6 +92,10 @@ const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
                     { read -r index; read -r at; } < \"$1\"\n\
                     printf '{\"timber\": {\"index\": \"%s\", \"at\": \"%s\"}}\\n' \"$index\" \"$at\"\n";
 
+/// timber's own question at a terminal, and then `deploy.sh`'s.
+const LIVE: &str = "live? [y/N] ";
+const DEPLOYS: &str = "Deploy? [y/n] ";
+
 /// The host: a scratch repository on a plain branch with moon's task and
 /// the scripts, its remote naming `agentplot/adapter`, a policy naming
 /// main's workflow identity among the given `beta`'s promoters, the
@@ -119,10 +124,6 @@ impl Host {
         let scratch = Scratch::new();
         scratch.named(owner_name);
         let repo = &scratch.repo;
-        // The shared history the version's name is claimed in
-        // (the-version-is-derived-and-claimed-before-anything-is-packed).
-        repo.git(&["config", "branch.main.remote", "origin"]);
-        repo.git(&["config", "branch.main.merge", "refs/heads/main"]);
 
         let home = scratch.path().join("home");
         let config = scratch.path().join("config");
@@ -231,16 +232,18 @@ impl Host {
         self.answered(args, self.command(args))
     }
 
-    /// `production` applied in a job, whose variable is the address that
-    /// the setup kept for it.
+    /// `production` applied in a job, under a start that the job's dispatch
+    /// names, whose variable is the address that the setup kept for it.
     fn applied_in_a_job(&self) -> (Option<i32>, Value) {
-        let args = ["apply", "production", "--json"];
+        let start = starts::started(&self.drive_store(), "repository", "production");
+        let args = ["apply", "production", "--start", &start, "--json"];
         let place = self.state.with_file_name("repository-production.env");
         let mut command = self.command(&args);
         command.env("GITHUB_ACTIONS", "true").env(
             "SECRETSPEC_PROVIDER",
             format!("dotenv://{}", place.display()),
         );
+        crate::masks::answered(&mut command);
         self.answered(&args, command)
     }
 
@@ -260,23 +263,28 @@ impl Host {
 
     /// The built binary run in the repository with `args` under a
     /// pseudo-terminal of the test's own, its stdin, stdout and stderr, as
-    /// a person runs it: once the terminal shows `asked`, the test does
-    /// `meanwhile`, then types `answer` and a newline there. Its exit, and
-    /// all the terminal showed.
+    /// a person runs it: once the terminal shows each question of `asked`, the
+    /// test types the answer beside it and a newline there, and does `meanwhile`
+    /// before the last. Its exit, and all the terminal showed.
     fn at_terminal(
         &self,
         args: &[&str],
-        asked: &str,
+        asked: &[(&str, &str)],
         meanwhile: impl FnOnce(),
-        answer: &str,
     ) -> (Option<i32>, String) {
         let mut command = self.command(args);
         // A person's terminal, though a job runs this test.
         command.env_remove("GITHUB_ACTIONS");
         let mut terminal = Terminal::run(command);
-        terminal.waits_for(asked);
-        meanwhile();
-        terminal.types(answer);
+        if let Some(((last, answer), before)) = asked.split_last() {
+            for (question, answer) in before {
+                terminal.waits_for(question);
+                terminal.types(answer);
+            }
+            terminal.waits_for(last);
+            meanwhile();
+            terminal.types(answer);
+        }
         terminal.ended()
     }
 
@@ -316,6 +324,7 @@ impl Host {
             config: self.config.join("timber/config.toml"),
             home: Some(self.home.clone()),
             data: None,
+            cloud: None,
         };
         let socket = host.state.join("drive-store.sock");
         let served =
@@ -434,26 +443,26 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let plan = format!("plan: deploy {version} to {}", state.display());
 
     // timber's own question comes first, and a no there runs nothing.
-    let (code, shown) = host.at_terminal(&["apply", "asked"], "live? [y/N] ", || {}, "n");
+    let (code, shown) = host.at_terminal(&["apply", "asked"], &[(LIVE, "n")], || {});
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains("built by"), "{shown}");
     assert!(!shown.contains(&plan), "{shown}");
     assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
 
-    let args = ["apply", "asked", "--yes"];
-    let (code, shown) = host.at_terminal(&args, "Deploy? [y/n] ", || {}, "n");
+    let answers = [(LIVE, "y"), (DEPLOYS, "n")];
+    let (code, shown) = host.at_terminal(&["apply", "asked"], &answers, || {});
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
     assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
 
-    // With no serving process, the apply held the store alone until it
+    // The run ended `unreadable`, so a person asks for one more at once. With
+    // no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked", "--yes"],
-        "Deploy? [y/n] ",
+        &["apply", "asked", "--again"],
+        &[(LIVE, "y"), (DEPLOYS, "y")],
         || host.status_answers_at_once(),
-        "y",
     );
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
@@ -467,6 +476,17 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
 }
 
 #[test]
+fn an_apply_given_its_yes_in_a_terminal_asks_nobody() {
+    let host = Host::new();
+    host.offered();
+    let (code, shown) = host.at_terminal(&["apply", "unasked", "--yes"], &[], || {});
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!shown.contains(LIVE), "{shown}");
+    assert!(!shown.contains(DEPLOYS), "{shown}");
+    assert_eq!(host.runs(&host.state_of("unasked")), ["--yes"], "{shown}");
+}
+
+#[test]
 fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     let host = Host::new();
     host.offered();
@@ -475,16 +495,12 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // The apply asks the serving process, lets its socket go to wait, and
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
-    let (code, shown) = host.at_terminal(
-        &["apply", "asked", "--yes"],
-        "Deploy? [y/n] ",
-        || {
+    let (code, shown) =
+        host.at_terminal(&["apply", "asked"], &[(LIVE, "y"), (DEPLOYS, "y")], || {
             host.status_answers_at_once();
             let ended = served.join().expect("the serving process ran");
             assert!(matches!(ended, Ok(Served::Idle)), "{ended:?}");
-        },
-        "y",
-    );
+        });
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
     assert_eq!(host.runs(&host.state_of("asked")), ["asked"], "{shown}");
@@ -497,15 +513,7 @@ impl Host {
     /// The drive store of the repository's records, as the binary's binding
     /// keeps them; it holds the store until it is dropped.
     fn drive_store(&self) -> Client {
-        Client::of(
-            &self.drive.join("timber"),
-            &open::local(),
-            timber_command::bindings::repository_named(&self.repo().path, Some("origin")),
-            &[],
-            None,
-            None,
-            Arc::new(|| panic!("a test's read started a serving process")),
-        )
+        starts::store(&self.drive.join("timber"), None, &self.repo().path)
     }
 
     /// Each claim held on the version at `index`, on it and on each artifact
@@ -523,6 +531,27 @@ impl Host {
             .filter_map(|envelope| Claim::from_envelope(&envelope))
             .collect()
     }
+}
+
+/// The record of a landed policy of `host` in which `installation` follows
+/// `beta`, as a publish writes it.
+fn policy_of(installation: &str, host: &Host) -> Record {
+    Record::Policy(DeclaredPolicy {
+        branch: Branch::new("main"),
+        revision: Revision::new(host.repo().head()),
+        installations: vec![PolicyInstallation {
+            component: ComponentName::new("repository"),
+            installation: InstallationName::new(installation),
+            channel: ChannelName::new("beta"),
+            applied_by: None,
+            machine: None,
+            address: None,
+            agents: AgentRules::default(),
+        }],
+        channels: vec![],
+        publish: None,
+        waits: vec![],
+    })
 }
 
 /// Two repositories whose policies list one key, `acme/shop` and `acme/site`:
@@ -573,7 +602,10 @@ fn names_of_one_repositorys_claims_count_for_nothing_in_another() {
     let site = Host::of("acme/site", Rc::clone(&shop.stand_in));
     site.repo().commit("feat: the site and its adapter");
     site.repo().push();
-    site.drive_store().append(&beta, moved, None).unwrap();
+    let store = site.drive_store();
+    store.append(&beta, moved, None).unwrap();
+    store.record(&policy_of("unasked", &site)).unwrap();
+    drop(store);
     // An apply reads a layout and makes none, and this host published nothing.
     Layout::create(site.home.join(".local/share/timber/layout")).unwrap();
     let (code, refused) = site.timber(&["apply", "unasked", "--json"]);

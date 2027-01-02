@@ -12,9 +12,12 @@
 //! install runs where the lockfile is, so the one timber found is the one
 //! it reads.
 //!
-//! The installer is handed no credential of the installation, neither in
+//! The installer runs before any credential is held for the operation's runs
+//! ([`begin_installed`](super::runs::Runs::begin_installed)).
+//! It is handed no credential of the installation, neither in
 //! the variable that the definition's runs read it in nor under its own
-//! name, and nothing of the version
+//! name, and nothing of the version. Of the host's variables it sees what a run
+//! sees, so a private registry's token is named in the installation's `pass_env`
 //! (an-agent-never-holds-a-key-and-a-tool-holds-one-for-one-run). Its
 //! failure answers in its own last lines, with each secret that timber
 //! knows of hidden.
@@ -23,13 +26,13 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use timber_seams::{Ended, SeamError, SeamResult, Why};
+use timber_seams::{Ended, SeamError, SeamResult, Tried, Why};
 
 use super::runs::Operation;
 use super::table::Named;
 use crate::credentials::file;
 use crate::credentials::sign_in::trimmed;
-use crate::profiles::run::{Ran, Tool};
+use crate::profiles::run::Ran;
 
 /// What installs a program's packages, as a definition's `packages` names
 /// it.
@@ -87,14 +90,14 @@ impl Operation<'_> {
     /// `packages`; nothing otherwise. Refused, saying what to do, where no
     /// lockfile fixes them or the lockfile does not fit the program's list;
     /// unreadable in the installer's last lines where it fails otherwise.
-    pub fn install(&self) -> SeamResult<()> {
+    pub(super) fn install(&self) -> SeamResult<()> {
         let runs = self.runs;
         let Some(Installer::Bun) = runs.definition.packages else {
             return Ok(());
         };
         let values = self.values(None);
         let folder = normal(&self.folder(&values)?);
-        let checkout = normal(runs.checkout);
+        let checkout = normal(&runs.checkout);
         let refused = |said: String| SeamError::refused(runs.source, Why::Said, Some(said));
         let locked = locked(&checkout, &folder).map_err(|(lockfile, e)| {
             SeamError::unreadable(
@@ -103,12 +106,19 @@ impl Operation<'_> {
                 Some(e.to_string()),
             )
         })?;
+        // By its place in the repository, since the version's own worktree is gone
+        // once the person reads this.
+        let shown = |at: &Path| match at.strip_prefix(&checkout) {
+            Ok(within) if within.as_os_str().is_empty() => "the repository's root".to_string(),
+            Ok(within) => format!("the repository's {}", within.display()),
+            Err(_) => at.display().to_string(),
+        };
         let Some(locked) = locked else {
             return Err(refused(format!(
                 "no {LOCKFILE} fixes the packages of the program in {}, which the {} adapter \
                  installs as they are locked and never otherwise: run bun install there, commit \
                  the {LOCKFILE} that it writes, and publish a version of that commit",
-                folder.display(),
+                shown(&folder),
                 runs.definition.name,
             )));
         };
@@ -121,23 +131,25 @@ impl Operation<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
-        let tool = Tool::new("bun", runs.source.clone());
-        let ran = tool.ran(Some(&locked), &INSTALL, &drop, &set)?;
+        let tool = self.tool("bun");
+        let ran = tool.ran(Some(&locked), &INSTALL, &drop, &set);
+        let ran = ran.map_err(|not| not.tried(Tried::Install))?;
         if ran.code == Some(0) {
             return Ok(());
         }
         let said = last_words(&ran, &self.secrets()?);
-        if String::from_utf8_lossy(&ran.stderr).contains(MISFIT) {
+        if ran.facts.say(|said| said.contains(MISFIT)) {
             return Err(refused(format!(
                 "the lockfile in {} does not fit the packages that package.json names: run bun \
                  install there, commit the lockfile that it writes, and publish a version of that \
                  commit; bun said: {said}",
-                locked.display()
+                shown(&locked)
             )));
         }
         Err(tool
             .unreadable(&INSTALL, said)
-            .ended(ran.code.map(Ended::Code)))
+            .ended(ran.code.map(Ended::Code))
+            .tried(Tried::Install))
     }
 
     /// Each secret that timber knows of, the longest first, so one that
@@ -168,7 +180,7 @@ impl Operation<'_> {
 }
 
 /// `path` with no `.` and no `..`, by its text alone.
-fn normal(path: &Path) -> PathBuf {
+pub(super) fn normal(path: &Path) -> PathBuf {
     let mut normal = PathBuf::new();
     for part in path.components() {
         match part {
@@ -266,15 +278,15 @@ mod tests {
     use tempfile::TempDir;
     use timber_fakes::FakeStore;
     use timber_seams::{
-        ChannelId, ChannelName, ComponentName, Installation, InstallationName, RepositoryName,
-        Target,
+        ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
+        RepositoryName, Target,
     };
 
-    use super::super::tests::{git_at, publish, refused};
+    use super::super::tests::{git_at, in_a_tree_of_its_own, publish, refused};
     use super::super::{definition, Adapter};
     use super::*;
     use crate::credentials::file::stand_in::given;
-    use crate::profiles::run::stand_in::{at_terminal, StandIn};
+    use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call};
     use crate::profiles::target::one_store;
 
@@ -282,7 +294,7 @@ mod tests {
 
     /// A definition that installs packages, applies and reads.
     const TOOL: &str = "at_revision = true\nfolder = \"{{folder}}\"\npackages = \"bun\"\n\
-                        credentials = \"value\"\ndrop = [\"CLOUDFLARE_*\"]\n\
+                        credentials = \"value\"\n\
                         env = { TOOL_HOME = \"{{scratch}}\", TOOL_VERSION = \"{{version}}\" }\n\
                         apply = [[\"tool\", \"deploy\"]]\n\
                         [settings]\nfolder = { default = \".\" }\n\
@@ -306,6 +318,7 @@ mod tests {
             waits: false,
             settings: json!({
                 "folder": folder,
+                "pass_env": ["ACME_NPM_TOKEN"],
                 "credentials": { "CLOUDFLARE_API_TOKEN": "CF_PRODUCTION" },
             }),
         }
@@ -313,6 +326,25 @@ mod tests {
 
     /// What an apply of the program in `folder` of `checkout` answers.
     fn apply(checkout: &TempDir, folder: &str) -> SeamResult<()> {
+        apply_given(checkout, folder, &holding())
+    }
+
+    /// The installation's one key.
+    fn holding() -> Given {
+        given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))])
+    }
+
+    fn apply_given(checkout: &TempDir, folder: &str, given: &Given) -> SeamResult<()> {
+        apply_asking(checkout, folder, given, false)
+    }
+
+    /// The same, where `person` says whether one is there to ask.
+    fn apply_asking(
+        checkout: &TempDir,
+        folder: &str,
+        given: &Given,
+        person: bool,
+    ) -> SeamResult<()> {
         let store = FakeStore::new();
         let _git = git_at("r2", "");
         let target = Adapter::new(
@@ -325,8 +357,8 @@ mod tests {
             one_store(store.clone()),
         );
         let version = publish(&store, Some("r2"), &[], &[]);
-        let given = given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))]);
-        target.apply(&installation(folder), &version, &given)
+        target.asks(person);
+        target.apply(&installation(folder), &version, given)
     }
 
     /// A stand-in `bun` that fails, saying `said`.
@@ -351,14 +383,13 @@ mod tests {
             ("CLOUDFLARE_API_TOKEN", "the host's token"),
             ("CF_PRODUCTION", TOKEN),
             ("TIMBER_INDEX", "a host's own"),
+            ("ACME_NPM_TOKEN", "npm_9f8e7d"),
+            ("ACME_OTHER", "the host's"),
         ];
         under_env(&host, || apply(&checkout, "app")).unwrap();
         let [install] = bun.calls().try_into().unwrap();
         assert_eq!(install.args_text(), INSTALL);
-        assert_eq!(
-            install.dir.as_deref(),
-            Some(checkout.path().join("app").as_path())
-        );
+        in_a_tree_of_its_own(install.dir.as_deref(), "app");
         for (name, value) in &install.env {
             assert_ne!(value, TOKEN, "{name:?} holds the key");
         }
@@ -368,14 +399,40 @@ mod tests {
             "TIMBER_INDEX",
             "TIMBER_VERSION",
             "TOOL_VERSION",
+            "ACME_OTHER",
         ] {
             assert_eq!(install.var(variable), None, "the installer saw {variable}");
         }
         assert!(install.var("TOOL_HOME").is_some());
+        assert!(
+            install.var("ACME_NPM_TOKEN").is_some(),
+            "its registry's token"
+        );
         assert_eq!(
             tool.calls()[0].var("CLOUDFLARE_API_TOKEN"),
             Some(OsStr::new(TOKEN))
         );
+    }
+
+    /// A credential that cannot be held for the runs stops the apply, and by then
+    /// the packages are installed: the installer ran while none was held.
+    #[test]
+    fn the_packages_are_installed_before_a_credential_is_held() {
+        let bun = StandIn::quiet("bun");
+        let tool = StandIn::quiet("tool");
+        let checkout = checkout(&[("bun.lock", "{}")]);
+        apply_given(&checkout, ".", &Given::none()).unwrap_err();
+        assert_eq!(bun.calls().len(), 1);
+        assert!(tool.calls().is_empty());
+    }
+
+    #[test]
+    fn an_install_that_fails_says_that_it_could_not_install() {
+        let _bun = failing("no such package");
+        let checkout = checkout(&[("bun.lock", "{}")]);
+        let not = apply(&checkout, ".").unwrap_err().to_string();
+        assert!(not.contains("could not install packages with bun"), "{not}");
+        assert!(not.contains("no such package"), "{not}");
     }
 
     #[test]
@@ -383,7 +440,7 @@ mod tests {
         let bun = StandIn::quiet("bun");
         let tool = StandIn::quiet("tool");
         let checkout = checkout(&[("bun.lock", "{}")]);
-        at_terminal(|| apply(&checkout, ".")).unwrap();
+        apply_asking(&checkout, ".", &holding(), true).unwrap();
         assert!(!bun.calls()[0].terminal);
         assert!(tool.calls()[0].terminal);
     }
@@ -403,8 +460,12 @@ mod tests {
         ] {
             let checkout = checkout(files);
             let said = refused(apply(&checkout, "app"));
-            let folder = checkout.path().join("app").display().to_string();
-            for words in ["no bun.lock", folder.as_str(), "run bun install", "commit"] {
+            for words in [
+                "no bun.lock",
+                "in the repository's app,",
+                "run bun install",
+                "commit",
+            ] {
                 assert!(said.contains(words), "no {words:?} in {said}");
             }
         }
@@ -420,7 +481,7 @@ mod tests {
                         \"workers/app\": {\n      \"name\": \"app\",\n    },\n  },\n}\n";
         let checkout = checkout(&[("bun.lock", lockfile), ("workers/app/package.json", "{}")]);
         apply(&checkout, "./workers/../workers/app").unwrap();
-        assert_eq!(bun.calls()[0].dir.as_deref(), Some(checkout.path()));
+        in_a_tree_of_its_own(bun.calls()[0].dir.as_deref(), ".");
     }
 
     #[test]
@@ -446,7 +507,8 @@ mod tests {
         let (what, said) = unread(apply(&checkout(&[("bun.lock", "{}")]), "."));
         assert_eq!(what, "bun install --frozen-lockfile --ignore-scripts");
         let lines: Vec<&str> = said.lines().collect();
-        assert_eq!(lines.len(), LINES);
+        assert_eq!(lines.len(), LINES + 1);
+        assert!(lines[LINES].contains("pass_env"), "{said}");
         assert_eq!((lines[0], lines[LINES - 1]), ("line 11", "line 30"));
         assert!(tool.calls().is_empty());
     }
@@ -461,8 +523,9 @@ mod tests {
         let checkout = checkout(&[("bun.lock", "{}")]);
         let host = [("ACME_NPM_TOKEN", "npm_9f8e7d")];
         let (_, said) = unread(under_env(&host, || apply(&checkout, ".")));
+        let (buns, _) = said.rsplit_once('\n').unwrap();
         assert_eq!(
-            said,
+            buns,
             "error: GET https://[hidden]@npm.example.com/a - 401, [hidden]\n\
              at https://npm.example.com/a@1.0.0 with [hidden]"
         );
