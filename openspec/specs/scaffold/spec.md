@@ -43,15 +43,15 @@ library again
 the program's as `cli`, whose moon file declares the language `rust`. Each SHALL have a `lint` task,
 Clippy, which is its type check too, tagged `check-static`, and the
 one `test` task each Rust project inherits, tagged `check-unit`, and no
-`cargo check` task. `core`, `conformance` and `command` SHALL tag theirs
-`check-subcutaneous` too, and `cli` its own `check-e2e` alone.
+`cargo check` task.
 `root:format` formats their files with the rest of the tree
 (`each-part-is-a-moon-project`, `one-task-per-check`).
 
 #### Scenario: Each crate's project
 
 - **WHEN** moon gives the projects `seams`, `verify`, `starts`, `core`, `fakes`, `conformance`, `command` and `cli`
-- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static`, and `test`, tagged with its layers, and no `typecheck`
+- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static`, and `test`, and no `typecheck`
+- **AND** `test` is tagged `check-unit`, that of `core`, `conformance` and `command` `check-subcutaneous` too, and that of `cli` `check-e2e` in its place
 
 ### Requirement: The crates' dependencies run one way
 

@@ -245,9 +245,8 @@ license is read from
 
 timber's `.config/sluice.toml` SHALL require `#check-static` of `bolt/*`
 and of `main`, and of `main` alone `#check-unit`, `#check-subcutaneous`,
-`#check-contract`, `#check-e2e` and each output's task: a bolt's tests run
-elsewhere, before it goes to main. `main` SHALL require `#check-contract`
-and `#check-e2e` until GitHub runs them after each merge.
+`#check-contract`, `#check-e2e` and each output's task, the
+contract and end-to-end layers until GitHub runs them after each merge.
 No gate SHALL require `nix:build`, `#check-timber` or a live check's tag,
 which are run by hand. The tasks tagged `check-static` SHALL read
 files alone and run no test (core.25).
