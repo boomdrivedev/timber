@@ -1787,6 +1787,9 @@ pub(crate) mod on_publish {
             &SignerId::new(signer),
         )
         .unwrap();
+        // The version's revision landed before the head did.
+        world.fakes.landing.land(&world.main, &world.start);
+        world.fakes.landing.land(&world.main, &world.head);
         world.fakes.store.attach(&before, &envelope).unwrap();
         world
             .fakes

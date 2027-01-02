@@ -387,6 +387,30 @@ move naming it.
 - **WHEN** `stable` names no approvers and lets `ops` alone among members sign a person's move of it, and the walk meets an attached person's move of `stable` signed by `ci`, one of its promoters
 - **THEN** the move is refused naming that claim and `ci`, and the drive store appends nothing
 
+### Requirement: A walked move is held to the checks that its channel required
+
+The walk of a channel's attached chain SHALL hold each move to every
+check that the policy it names required of its version, a result it
+counted still counting. One not met SHALL refuse the walk, naming the
+claim and each check. A person's move to a version that an earlier
+walked claim moved to SHALL be asked no check
+(`timber-asks-for-the-checks-that-a-channel-requires-of-a-version`).
+
+#### Scenario: A walked move whose version lacks a check
+
+- **WHEN** `stable` requires `cli:test-tools`, the drive store lacks `stable`'s chain, its attached claim moved it to `0.1.0`, at whose revision no result of that check is recorded, and a person promotes `stable` to `0.2.0`
+- **THEN** the move is refused naming that claim, `0.1.0` and the missing check, and the drive store appends nothing
+
+#### Scenario: A check required since
+
+- **WHEN** the walked claim names a policy that required no check of `stable`, and the head's policy requires `cli:test-tools`
+- **THEN** the walk asks no check of that claim, and the move brings it
+
+#### Scenario: A walked move back
+
+- **WHEN** the attached claims moved `stable` to `0.1.0`, to `0.2.0` and back to `0.1.0`, the last a person's, and the first two met each check
+- **THEN** the last is asked no check, and the move brings all three
+
 ### Requirement: A walked chain is appended only with the move's own promotion
 
 A move, the policy's or a person's, SHALL append a chain it walked from

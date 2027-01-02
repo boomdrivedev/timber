@@ -15,9 +15,10 @@ use std::cell::OnceCell;
 
 use timber_seams::{
     Asker, Audience, ChannelId, ClaimKind, Component, DeclaredChannel, Digest, DriveStore,
-    Envelope, NamedSigner, Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams,
-    SignerId, Source, UnknownKey, Version, Why,
+    Envelope, NamedSigner, Promotion, Required, RequiredClaim, Revision, Seam, SeamError,
+    SeamResult, Seams, SignerId, Source, UnknownKey, Version, Why,
 };
+use timber_verify::check::{names_revision, Judging, Reading};
 use timber_verify::checking::{Bound, Checking, HeldBefore};
 use timber_verify::landed::as_of;
 use timber_verify::profiles::signer::workflow::means_workflow;
@@ -401,6 +402,74 @@ impl<'a> Counting<'a> {
             found: &|| gathered.found(),
         };
         check::first(&checking, &head).map(drop)
+    }
+
+    /// The move in `envelope` of `channel`, holding `promotion` and naming
+    /// `revision`, met each check that the channel required of its version by
+    /// the policy that the move names, a result that it counted counting
+    /// still; refused naming each not met. It answers each key that a policy
+    /// was read without. Nothing of the version is read where that policy
+    /// required no check. It asks no soak and no report, which a drive store
+    /// that lost the chain has lost too
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version,
+    /// a-move-brings-a-channels-attached-chain-before-its-first-append).
+    pub(crate) fn met_its_checks(
+        &self,
+        channel: &ChannelId,
+        envelope: &Envelope,
+        (promotion, revision): (&Promotion, &Revision),
+    ) -> SeamResult<Vec<UnknownKey>> {
+        let (seams, at_head) = (self.seams, self.at_head);
+        let named = &promotion.policy.revision;
+        let there = check::policy_of_move(seams, self.history, at_head, named, revision)?;
+        let (_, required) = self.policy_at(&there, channel)?;
+        let checks = |claim: &RequiredClaim| claim.kind == ClaimKind::Check;
+        if !required.claims().iter().any(checks) {
+            return Ok(Vec::new());
+        }
+        let declared = crate::declared(seams.policy.as_ref(), at_head)?;
+        let of = channel.component_name();
+        let component = crate::chosen(&declared, Some(&of), at_head.revision())?;
+        let subject = check::Subject::At(promotion.to.clone());
+        let gathered = check::Gathered::of(
+            seams,
+            self.history,
+            &check::Asked {
+                branch: at_head.branch(),
+                at_head,
+                component,
+                subject: &subject,
+                counted: Some(&promotion.policy),
+                at: promotion.at,
+                acted: false,
+            },
+        );
+        let found = gathered.found()?;
+        names_revision(revision, &found.revision)?;
+        let policy = as_of(seams.policy.as_ref(), at_head.revision(), there.revision());
+        // By the results of the address that the move names, as an apply of it
+        // judges them.
+        let beside = names::Beside::claim(gathered.checking().repository, envelope);
+        let checking = Checking {
+            policy: policy.as_ref(),
+            repository: &beside,
+            ..gathered.checking()
+        };
+        let judging = Judging::read(
+            &checking,
+            Reading {
+                at_head: &there,
+                component: &of,
+                version: &promotion.to.version,
+                index: &promotion.to.index,
+                found,
+                counted: Some(&promotion.policy),
+                at: promotion.at,
+                acted: false,
+            },
+        )?;
+        judging.met_its_checks(&checking, (channel, &required))?;
+        Ok(judging.unknown_keys)
     }
 
     /// Beside the refusal of a new move: what lists again the signer of

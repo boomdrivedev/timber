@@ -1669,6 +1669,138 @@ fn a_promotion_refused_or_absent_after_the_walk_brings_nothing_into_the_drive_st
     ));
 }
 
+// Requirement: A walked move is held to the checks that its channel required
+
+/// `stable`'s name in the store at 0.1.0, which the attached claims moved it
+/// to, the first counting `counted`, then to 0.2.0 and then back, the two
+/// counting nothing; the drive store holds none of them.
+fn attached_back_at_first(
+    world: &World,
+    (first, second): (&Digest, &Digest),
+    counted: &Digest,
+) -> Vec<Envelope> {
+    let chuck = (world::CHUCK, Asker::Person);
+    let (one, two) = (("0.1.0", first), ("0.2.0", second));
+    let mut claims: Vec<Envelope> = Vec::new();
+    for (to, from) in [(one, None), (two, Some(one)), (one, Some(two))] {
+        let last = claims.last().map(Envelope::digest);
+        let mut claim = attached_promotion(world, &chucks_device(), chuck, to, from, last);
+        if claims.is_empty() {
+            let mut moved = Promotion::of(&Claim::from_envelope(&claim).unwrap()).unwrap();
+            moved.policy.claims = vec![counted.clone()];
+            claim = chucks_device()
+                .sign(
+                    &moved.claim(world.start.clone()),
+                    &SignerId::new(world::CHUCK),
+                )
+                .unwrap();
+        }
+        world.fakes.store.attach(to.1, &claim).unwrap();
+        claims.push(claim);
+    }
+    let name = channel_name(&stable());
+    world.fakes.store.name(&name, first, None).unwrap();
+    claims
+}
+
+/// A walked move whose version lacks a check, or failed it, refuses the move
+/// that walked, and the refusal names the claim and the check.
+#[test]
+fn a_walked_move_whose_version_wants_a_check_refuses_the_move_and_brings_nothing() {
+    for (failed, stands) in [
+        (false, "check cli:test-tools missing (counted from forge)"),
+        (true, "check cli:test-tools failed by forge"),
+    ] {
+        let Two { world, first, .. } = two();
+        stable_requires_checks(&world, &[TOOLS]);
+        world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+        if failed {
+            world.checked(&world.start, TOOLS, Outcome::Fail, FORGE);
+        }
+        let attached = attached_at_first(&world, &first);
+        let Err(SeamError::Refused(r)) = promoted(&world, &ask(to("0.2.0"))) else {
+            panic!("a walked move that wants a check was counted")
+        };
+        let Why::ChecksWanting {
+            version, checks, ..
+        } = &r.why
+        else {
+            panic!("{:?}", r.why)
+        };
+        assert_eq!(version, &Version::new("0.1.0"));
+        let each: Vec<String> = checks.iter().map(ToString::to_string).collect();
+        assert_eq!(each, [stands]);
+        let said = r.said.unwrap_or_default();
+        assert!(said.contains(attached.digest().as_str()), "{said}");
+        assert_eq!(appended(&world), 0, "the drive store was appended to");
+    }
+}
+
+#[test]
+fn a_walked_move_whose_version_passed_each_check_is_brought() {
+    let Two { world, first, .. } = two();
+    stable_requires_checks(&world, &[TOOLS]);
+    for revision in [&world.start, &world.head] {
+        world.checked(revision, TOOLS, Outcome::Pass, FORGE);
+    }
+    let attached = attached_at_first(&world, &first);
+    let claim = claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let held: Vec<Digest> = chain.iter().map(Envelope::digest).collect();
+    assert_eq!(held, [attached.digest(), claim]);
+}
+
+/// The walked move names the policy at the head, so a check that a later
+/// policy requires asks nothing of it.
+#[test]
+fn a_walked_move_is_asked_no_check_that_the_policy_it_names_did_not_require() {
+    let Two { world, first, .. } = two();
+    stable_requires_checks(&world, &[]);
+    let attached = attached_at_first(&world, &first);
+    let later = world.next("feat: lib grows again");
+    world.fakes.landing.land(&world.main, &later);
+    let Required::Channel {
+        promotes_from,
+        promoted_by,
+        approvers,
+        ..
+    } = stable_policy(None)
+    else {
+        unreachable!("stable's policy is a channel's")
+    };
+    let of = Audience::Channel(stable());
+    let required = Required::Channel {
+        claims: vec![required_check(TOOLS)],
+        promotes_from,
+        promoted_by,
+        approvers,
+    };
+    world.fakes.policy.require_at(&later, of, required);
+    world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    assert_eq!(chain.first(), Some(&attached));
+}
+
+/// 0.1.0 passed by a result that the first move counted and failed since: the
+/// move back to it is walked on its approval alone.
+#[test]
+fn a_walked_move_back_is_asked_no_check_again() {
+    let Two {
+        world,
+        first,
+        second,
+    } = two();
+    stable_requires_checks(&world, &[TOOLS]);
+    let counted = world.checked(&world.start, TOOLS, Outcome::Pass, FORGE);
+    world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
+    world.checked(&world.start, TOOLS, Outcome::Fail, FORGE);
+    let walked = attached_back_at_first(&world, (&first, &second), &counted);
+    claim_of(promoted(&world, &ask(to("0.2.0"))));
+    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    assert_eq!(chain[..walked.len()], walked[..]);
+}
+
 // Requirement: A move is told before it is appended
 
 /// What `stable`'s refused promotion to 0.2.0 left: nothing appended,
