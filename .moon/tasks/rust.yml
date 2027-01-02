@@ -39,7 +39,7 @@ tasks:
       - '/Cargo.toml'
       - '/Cargo.lock'
       - '/rust-toolchain.toml'
-    tags: [cargo-test, check-fast]
+    tags: [cargo-test, check-contract]
   # `test` narrowed to what follows `--`: `moon run core:test-files --
   # <filter>`.
   test-files:

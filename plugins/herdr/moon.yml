@@ -17,11 +17,11 @@ tasks:
   test-sh:
     script: 'sh tests/run.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-contract]
   test-dash:
     script: 'sh tests/dash.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-contract]
   # Against a real timber serve, which binds the host's own port, so it runs
   # by hand.
   host:

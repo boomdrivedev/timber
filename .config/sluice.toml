@@ -25,15 +25,15 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 github = { workflow = ".github/workflows/sluice.yml", action = "4e71149c7988746430c95e2d45870e3775527e7b" } # sluice-f06eab7
 signer = "forge"
 runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
-setup = "proto"
+setup = ["devenv", "proto"]
 
 # A key names a check as a branch requires it, a tag or a task. The pool's
 # machines have no Nix, nor the tools that only devenv.nix pins.
 [place]
 "#check-static" = ["hosts"]
+"#check-contract" = ["forge"]
 "#check-fast" = ["hosts"]
 "#check-timber" = ["hosts"]
-"#check-tools" = ["hosts"]
 "cli:dist-*" = ["forge"]
 "starts:dist-wasm" = ["forge"]
 "site:release" = ["forge"]
@@ -69,6 +69,7 @@ trust = ["sessions", "forge"]
 
 # Only the pool has a runner for these systems.
 [branches."bolt/*".systems_for]
+"#check-contract" = ["linux-x64"]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
 # "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
@@ -79,7 +80,7 @@ trust = ["sessions", "forge"]
 require = [
   "#check-static",
   "#check-fast",
-  "#check-tools",
+  "#check-contract",
   # "cli:dist-aarch64-darwin",
   # "starts:dist-wasm",
   # "site:release",
@@ -99,6 +100,7 @@ trust = ["sessions", "forge"]
 reviews = 0
 
 [branches.main.systems_for]
+"#check-contract" = ["linux-x64"]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
 # "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]

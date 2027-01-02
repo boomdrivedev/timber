@@ -63,7 +63,7 @@ tasks:
     script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
     inputs: ['project://plugin-herdr?group=documents', 'project://plugin-boomdrive?group=kinds', '/.prototools', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: 'target/tools', SSL_CERT_FILE: '${TIMBER_TEST_CERTIFICATES}'}
-    tags: [check-tools]
+    tags: [check-contract]
   # Each task from here to `cachix` runs against a live service that the host
   # names in devenv.local.nix, and refuses to run on a host that names none.
   # It needs a person's credential, so it runs by hand, by its tag. This one:
