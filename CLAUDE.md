@@ -69,7 +69,8 @@ system, a context or this repository) is proposed to Boom as a claim,
 with `boom propose` and its provenance; what one change builds stays in
 its OpenSpec change
 (`boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work`).
-A change to one is a new version of
+The skill `boom:proposing-claims` says what Boom holds. A change
+to a rule or a decision is a new version of
 the claim that covers it. A claim cites another claim by its name, never
 by a number (`claims-cite-claims-by-name`). The claim stays proposed
 until the person accepts it in Boom. No one writes a rule or a decision
