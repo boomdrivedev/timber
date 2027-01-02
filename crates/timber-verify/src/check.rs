@@ -1638,6 +1638,22 @@ impl Judging {
         Ok((Count::Counted { claims }, met))
     }
 
+    /// The checks among `channel`'s own requirements alone, held to by a move
+    /// already made; refused naming each not met, as every check of a move
+    /// refuses one ([`Lacks::refused`]). Nothing else that the channel or each
+    /// version requires is asked
+    /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
+    pub fn met_its_checks(
+        &self,
+        checking: &Checking<'_>,
+        (id, channel): (&ChannelId, &Required),
+    ) -> SeamResult<()> {
+        match self.checked(checking, (id, channel))? {
+            Ok(_) => Ok(()),
+            Err(wanting) => wanting.counted(id).map(drop),
+        }
+    }
+
     /// The checks among `channel`'s own requirements judged at the
     /// version's revision, with the claims its move counted: each one's
     /// place there and the signed result that passed it, or

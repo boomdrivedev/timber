@@ -1577,7 +1577,11 @@ impl Kept {
 /// approvers, `counted` where given and worked out where not
 /// ([`counted::signed`]), made as its kind is on the branch of
 /// `at_head` ([`check::ran`]) and, a person's, standing for good or waiting
-/// ([`check::Signed::counts`]): a claim that names no asker's kind or does not count
+/// ([`check::Signed::counts`]), and its version held to each check that the
+/// channel required by the policy that the move names
+/// ([`Counting::met_its_checks`]), but for a person's move to a version that
+/// an earlier claim of the walk moved to, which asks for their approval alone:
+/// a claim that names no asker's kind or does not count
 /// refuses the move naming it and its signer, and a fork among them naming
 /// both; nothing is appended either way, and the walk is appended only
 /// with the move's own promotion ([`Kept::bring`])
@@ -1610,7 +1614,9 @@ pub(crate) fn kept(
         });
     };
     let moves = Moves::of(seams, history, at_head, listed, required).through(counted);
-    for link in &attached {
+    let counting = Counting::of(seams, history, at_head);
+    let mut unknown_keys = Vec::new();
+    for (place, link) in attached.iter().enumerate() {
         let said = Some(format!(
             "the promotion {} attached to {} does not count",
             link.envelope.digest(),
@@ -1619,16 +1625,37 @@ pub(crate) fn kept(
         let signed = moves.told(&link.envelope, &link.promotion, said.clone())?;
         signed.counts().map_err(|not| match not {
             SeamError::Refused(mut refused) => {
-                refused.said = said;
+                refused.said = said.clone();
                 SeamError::Refused(refused)
             }
             not => not,
         })?;
+        // Each claim before this one counted, or the walk was refused there.
+        let to = &link.promotion.to.index;
+        let held_before = attached[..place]
+            .iter()
+            .any(|earlier| earlier.promotion.to.index == *to);
+        if link.promotion.asker == Asker::Person && held_before {
+            continue;
+        }
+        let named = check::move_of(channel, &link.envelope)?;
+        let left_out = counting
+            .met_its_checks(channel, &link.envelope, (&named.0, &named.1))
+            .map_err(|not| match not {
+                SeamError::Refused(mut refused) => {
+                    let words = said.into_iter().chain(refused.said.take());
+                    refused.said = Some(words.collect::<Vec<_>>().join("; "));
+                    SeamError::Refused(refused)
+                }
+                not => not,
+            })?;
+        also(&mut unknown_keys, left_out);
     }
+    also(&mut unknown_keys, moves.unknown_keys());
     Ok(Kept {
         chain: attached.iter().map(|link| link.envelope.clone()).collect(),
         attached,
-        unknown_keys: moves.unknown_keys(),
+        unknown_keys,
     })
 }
 
