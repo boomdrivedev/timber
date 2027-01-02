@@ -1030,8 +1030,9 @@ back, revoke again each key that you revoked since that backup was made.
 
 A machine signs with a key no person touches: an `ssh-ed25519` key, or
 a P-256 key in AWS KMS, whose public half timber reads with the host's
-credentials and takes only where its spec is `ECC_NIST_P256` and its
-usage `SIGN_VERIFY`. Only an owner's key registers one:
+credentials and takes only where its spec is `ECC_NIST_P256`, its
+usage `SIGN_VERIFY`, and its key material made in KMS. Those credentials
+need `kms:GetPublicKey` and `kms:DescribeKey` on the key. Only an owner's key registers one:
 
 ```console
 $ timber keys add --machine sigma --ssh-key ~/.ssh/sigma.pub --key ~/.ssh/id_ed25519_sk
@@ -1195,7 +1196,9 @@ host's copy of the domain's ledger for the one machine that the roster
 gives the installation, and only for that installation. A report signed
 by another machine's key, an owner's key, or a key that an owner has
 revoked counts for nothing, and it stays attached. A machine's key in KMS is told by the public half the
-ledger holds, so no key service is reached. A host whose copy of the
+ledger holds, so `timber status` reaches no key service. A command that does
+reach KMS also asks where the key was made, and a key that was ever outside
+KMS counts for nothing. A host whose copy of the
 ledger holds no entry, holds a key entry that fails a check, or is of
 another domain, answers such a count
 unreadable, naming the signer, the root and the domain.

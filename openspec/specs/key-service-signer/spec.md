@@ -279,9 +279,8 @@ text to another profile. It SHALL reach no key service to answer
 Where a listing of a KMS key ARN carries the key's public half, as the
 listing of a machine's key that the trust domain's ledger holds does,
 verify SHALL check the envelope's signatures with that half on this
-machine, and SHALL reach no key service for that listing, whether the
-profile is bound to sign, to verify only or to reach no service
-(`a-read-of-what-timber-holds-reaches-no-signer-and-no-target`).
+machine, and SHALL never read the half from KMS
+(`verify-reads-a-key-service-signers-public-half-from-the-policy`).
 
 #### Scenario: Told with no service
 
@@ -297,3 +296,39 @@ profile is bound to sign, to verify only or to reach no service
 
 - **WHEN** the profile verifies against a listing of a key ARN that carries an `ssh-ed25519` line as its public half
 - **THEN** the answer is unreadable naming the listing's signer and its key, and no request reaches KMS
+
+### Requirement: A key that was ever outside KMS tells no signature
+
+Where verify reaches KMS, it SHALL read the origin of the key that made the
+signature, whether its public half came from KMS or from the listing. It SHALL
+answer unreadable, naming the key and its origin, where the key's material was
+imported or is held in an external key store
+(`a-key-service-signer-signs-only-with-a-key-that-never-left-it`).
+
+#### Scenario: An imported key listed by its ARN alone
+
+- **WHEN** a listing of a key ARN carries no public half, the key made the signature, and KMS gives its origin as `EXTERNAL`
+- **THEN** verify answers unreadable naming the signer, the key and `EXTERNAL`
+
+#### Scenario: An imported key whose public half the listing carries
+
+- **WHEN** a listing carries the public half of the key that made the signature, and KMS gives its origin as `EXTERNAL` or `EXTERNAL_KEY_STORE`
+- **THEN** verify answers unreadable naming the signer, the key and that origin
+
+### Requirement: A carried half outlasts its key
+
+Where a listing carries the public half of the key that made the signature,
+verify SHALL answer a key that is disabled, pending deletion or deleted as made
+by its signer and expired. Where KMS otherwise gives no answer on the key,
+verify SHALL be unreadable, carrying the SDK's or KMS's words
+(`verify-reads-a-key-service-signers-public-half-from-the-policy`).
+
+#### Scenario: A deleted key
+
+- **WHEN** KMS answers that no key has the ARN of a listing whose carried half made the signature
+- **THEN** verify names the listing's signer and says it has expired
+
+#### Scenario: A key the host may not describe
+
+- **WHEN** KMS answers the description of such a key with `AccessDeniedException`
+- **THEN** verify answers unreadable naming the signer and the key, carrying KMS's message

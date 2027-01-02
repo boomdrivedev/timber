@@ -1546,6 +1546,41 @@ mod tests {
         assert_eq!(keys.asked(), [], "a key was asked to sign");
     }
 
+    /// A key whose material was imported, or is held in an external key
+    /// store, was outside KMS, so it is registered for no machine
+    /// (a-key-service-signer-signs-only-with-a-key-that-never-left-it).
+    #[test]
+    fn a_kms_key_made_outside_kms_is_refused_naming_its_origin() {
+        use crate::profiles::signer::kms::tests::public_keys_from;
+        for origin in ["EXTERNAL", "EXTERNAL_KEY_STORE"] {
+            let (reach, _) = public_keys_from(7, "ECC_NIST_P256", "SIGN_VERIFY", origin);
+            let outside =
+                move |arn: &KeyArn| Kms::verifying().reaching(reach.clone()).public_key(arn);
+            let (ledger, keys) = (made(), soft_keys());
+            let before = ledger.held();
+            let ran = ran_with(
+                &ledger,
+                &keys,
+                &outside,
+                &[
+                    "timber",
+                    "keys",
+                    "add",
+                    "--machine",
+                    "deploy",
+                    "--kms",
+                    ARN,
+                    "--key",
+                    "owner",
+                ],
+                false,
+            );
+            assert!(ran.1.contains(ARN), "{}", ran.1);
+            let named = format!("has the origin {origin}:");
+            refused_writing_nothing(&ledger, &keys, &before, ran, &named);
+        }
+    }
+
     // Requirement: A machine's key is a key with no touch
 
     #[test]

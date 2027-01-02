@@ -147,13 +147,23 @@ fn listings_that_are_no_kms_key_arn_are_not_read() {
 // Requirement (principal-keys): An owner adds a machine's key in a cloud
 // key service
 
-/// A stand-in for KMS that answers GetPublicKey for every key with the
-/// P-256 key made from `seed`, of `spec` and `usage`, and the count of the
-/// requests it was sent.
+/// [`public_keys_from`] of a key whose material KMS made.
 pub(crate) fn public_keys(
     seed: u8,
     spec: &'static str,
     usage: &'static str,
+) -> (Reach, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    public_keys_from(seed, spec, usage, "AWS_KMS")
+}
+
+/// A stand-in for KMS that answers GetPublicKey for every key with the
+/// P-256 key made from `seed`, and DescribeKey with that key enabled, of
+/// `spec`, `usage` and `origin`, and the count of the requests it was sent.
+pub(crate) fn public_keys_from(
+    seed: u8,
+    spec: &'static str,
+    usage: &'static str,
+    origin: &'static str,
 ) -> (Reach, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
@@ -188,6 +198,16 @@ pub(crate) fn public_keys(
                 "CustomerMasterKeySpec": spec,
                 "KeyUsage": usage,
             })
+        } else if asked == "TrentService.DescribeKey" {
+            json!({"KeyMetadata": {
+                "KeyId": ARN,
+                "Arn": ARN,
+                "KeySpec": spec,
+                "CustomerMasterKeySpec": spec,
+                "KeyUsage": usage,
+                "KeyState": "Enabled",
+                "Origin": origin,
+            }})
         } else {
             json!({})
         };
@@ -225,7 +245,11 @@ fn a_p256_keys_public_half_is_read_as_an_openssh_ecdsa_key() {
         line.starts_with("ecdsa-sha2-nistp256 AAAAE2VjZHNh"),
         "{line}"
     );
-    assert_eq!(sent(&count), 1, "the read asked KMS more than once");
+    assert_eq!(
+        sent(&count),
+        2,
+        "the read asked KMS for more than the key's metadata and its half"
+    );
 }
 
 #[test]
@@ -326,13 +350,13 @@ fn carrying(seed: u8) -> NamedSigner {
 
 /// The signing, the verify-only and the unreaching profile each tell an
 /// envelope by the public half a listing carries, before the key listed
-/// ahead of it whose half KMS would give, and the stand-in for KMS is
-/// sent no request.
+/// ahead of it whose half KMS would give. The two that reach KMS ask it
+/// once, where the key was made, and the unreaching one asks nothing.
 #[test]
-fn a_carried_public_half_reaches_no_kms() {
-    let (reach, count) = counting();
+fn a_carried_public_half_is_told_asking_kms_only_where_the_key_was_made() {
+    let (reach, count) = public_keys(7, "ECC_NIST_P256", "SIGN_VERIFY");
     let signers = [listed("fleet", ARN), carrying(7)];
-    for profile in every_kind(|| reach.clone()) {
+    for (profile, asked) in every_kind(|| reach.clone()).into_iter().zip([1, 2, 2]) {
         assert_eq!(
             profile.verify(&p256_signed(&report()), &signers, SignedAs::Claim),
             Ok(Made {
@@ -342,8 +366,8 @@ fn a_carried_public_half_reaches_no_kms() {
                 member: None,
             })
         );
+        assert_eq!(sent(&count), asked, "{profile:?}");
     }
-    assert_eq!(sent(&count), 0, "a request reached the stand-in");
 }
 
 /// A listing's public half, which a ledger holds a revocation by: the one
