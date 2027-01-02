@@ -19,7 +19,7 @@ tasks:
   # Reads the bun on PATH, so it never replays.
   toolchain:
     command: 'sh check-toolchain.sh'
-    tags: [check-fast]
+    tags: [check-static]
     options: {cache: false}
   # Reaches the registry, so it never replays.
   install:
@@ -32,7 +32,7 @@ tasks:
     deps: ['~:install']
     inputs: ['@group(build)']
     outputs: ['dist']
-    tags: [check-fast]
+    tags: [check-static]
   # Its inputs are the paths of the component `site` in .config/timber.toml.
   release:
     command: 'tar -czf timber-site.tar.gz -C dist .'
@@ -50,7 +50,7 @@ tasks:
       - 'scripts/pages.mjs'
       - 'scripts/pages.test.mjs'
       - 'scripts/routes.test.mjs'
-    tags: [check-fast]
+    tags: [check-unit]
   # https://timber.dev as a reader gets it, by hand.
   live:
     command: 'bun test live/'

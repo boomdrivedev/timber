@@ -13,15 +13,15 @@ tasks:
   manifest:
     command: 'sh tests/manifest.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'tests/manifest.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-static]
   test-sh:
     script: 'sh tests/run.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-subcutaneous]
   test-dash:
     script: 'sh tests/dash.sh'
     inputs: ['herdr-plugin.toml', 'bin/**/*', 'lib/**/*', 'tests/**/*', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-subcutaneous]
   # Against a real timber serve, which binds the host's own port, so it runs
   # by hand.
   host:

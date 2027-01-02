@@ -320,7 +320,7 @@ identity, saying no identity is at hand, and reaches nothing (79, 80).
 ### Requirement: The signer group passes against a stand-in instance and in a job
 
 The profile SHALL pass the conformance suite's signer group in its own
-tests twice: in `check-fast` against an in-process stand-in instance,
+tests twice: in `check-subcutaneous` against an in-process stand-in instance,
 its token endpoint, certificate authority, certificate log and log made
 with keys of the test's own under a trusted root naming them; and by
 hand in a GitHub Actions job against Sigstore's public-good instance

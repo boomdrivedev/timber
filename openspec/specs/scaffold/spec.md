@@ -4,7 +4,7 @@
 The shape timber's code takes from sluice: the eight crates of its
 workspace, each a moon project with a task for each check, the one way
 their dependencies run, and CI's public build of the flake and run of
-the fast layer
+the static and unit layers
 (`the-scaffold-is-sluices-and-the-binary-names-its-revision`).
 
 ## Requirements
@@ -41,16 +41,17 @@ library again
 
 `.moon/workspace.yml` SHALL list each crate as a project of its own,
 the program's as `cli`, whose moon file declares the language `rust`. Each SHALL have a `lint` task,
-Clippy, which is its type check too, tagged `check-static` and
-`check-fast`, and the one `test` task each Rust project inherits, tagged
-`check-fast`, and no `cargo check` task.
+Clippy, which is its type check too, tagged `check-static`, and the
+one `test` task each Rust project inherits, tagged `check-unit`, and no
+`cargo check` task. `core`, `conformance` and `command` SHALL tag theirs
+`check-subcutaneous` too, and `cli` its own `check-e2e` alone.
 `root:format` formats their files with the rest of the tree
 (`each-part-is-a-moon-project`, `one-task-per-check`).
 
 #### Scenario: Each crate's project
 
 - **WHEN** moon gives the projects `seams`, `verify`, `starts`, `core`, `fakes`, `conformance`, `command` and `cli`
-- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static` and `check-fast`, and `test`, tagged `check-fast`, and no `typecheck`
+- **THEN** each one's source is its crate's folder and its language `rust`, and it has `lint`, tagged `check-static`, and `test`, tagged with its layers, and no `typecheck`
 
 ### Requirement: The crates' dependencies run one way
 
@@ -95,4 +96,4 @@ layer of checks or a commit check
 #### Scenario: The gate requires no job of CI's
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** each branch it names requires moon's tasks by the tag `#check-static`, `main` by `#check-fast` and `#check-tools` too, and by each output's task once those are on (off since 28 December 2026), and no branch requires a job of a workflow
+- **THEN** each branch it names requires moon's tasks by the tag `#check-static`, `main` by `#check-unit`, `#check-subcutaneous`, `#check-contract` and `#check-e2e` too, and by each output's task once those are on (off since 28 December 2026), and no branch requires a job of a workflow

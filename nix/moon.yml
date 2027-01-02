@@ -10,19 +10,19 @@ tasks:
   lint:
     script: 'statix check flake.nix && statix check nix'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/.gitignore', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Also each git crate's hash in nix/git-crates.nix, against its tree at the
   # revision Cargo.lock names.
   typecheck:
     command: 'sh nix/check.sh typecheck'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/**/*']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   test:
     script: 'sh nix/check.sh test'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/*/Cargo.toml', '/crates/*/build.rs', '/crates/*/src/lib.rs', '/crates/*/src/main.rs']
-    tags: [check-fast]
+    tags: [check-unit, check-subcutaneous]
     options: {runFromWorkspaceRoot: true}
   # The binary names the tree of the files it was built from, as git names the
   # commit's. It needs Nix and a clean tree, so no workflow runs it. It builds

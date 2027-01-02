@@ -29,6 +29,9 @@ tasks:
   # computer's key store to a check. rustls-native-certs, which the AWS SDK
   # takes its roots from, reads that store only where SSL_CERT_FILE and
   # SSL_CERT_DIR are unset (`load_native_certs`, src/lib.rs:118-124 of 0.8.5).
+  #
+  # A crate whose tests also run its parts together over stand-ins adds
+  # check-subcutaneous in its own moon.yml.
   test:
     script: 'cargo test'
     env: &certificates {SSL_CERT_FILE: '${TIMBER_TEST_CERTIFICATES}'}
@@ -39,7 +42,7 @@ tasks:
       - '/Cargo.toml'
       - '/Cargo.lock'
       - '/rust-toolchain.toml'
-    tags: [cargo-test, check-fast]
+    tags: [cargo-test, check-unit]
   # `test` narrowed to what follows `--`: `moon run core:test-files --
   # <filter>`.
   test-files:

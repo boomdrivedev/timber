@@ -288,7 +288,7 @@ SHALL call another (rule core.2).
 The Dash0 target SHALL pass the conformance suite's target group,
 declaring that it holds a marker, in its own tests against a scripted
 Dash0 that answers each operation of the profile as the CLI would, in
-`check-fast` (93, rule core.33).
+`check-subcutaneous` (93, rule core.33).
 
 #### Scenario: The target group over a scripted Dash0
 

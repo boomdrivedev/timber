@@ -88,12 +88,12 @@ No page SHALL hold a price, a plan of the cloud's, or a limit of a plan. The sit
 
 ### Requirement: The site's check is a task of its own
 
-The site's moon project SHALL hold the task `test`, tagged `check-fast` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests and every input of `site:build` (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
+The site's moon project SHALL hold the task `test`, tagged `check-unit` alone, which depends on `site:build` and runs the site's tests of its built pages. Its inputs SHALL name its tests and every input of `site:build` (`one-task-per-check`, `a-test-tasks-key-changes-only-with-what-its-tests-read`).
 
 #### Scenario: The task and its layer
 
 - **WHEN** `moon query tasks` lists the project `site`'s tasks
-- **THEN** `site:test` is tagged `check-fast` and no other tag, and depends on `site:build`
+- **THEN** `site:test` is tagged `check-unit` and no other tag, and depends on `site:build`
 
 ### Requirement: timber.dev serves the site
 

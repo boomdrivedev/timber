@@ -9,7 +9,7 @@ tasks:
   lint:
     script: 'cargo clippy -p timber-starts --all-targets --all-features -- -D warnings && cargo clippy -p timber-starts --target wasm32-unknown-unknown -- -D warnings'
     inputs: ['/crates/timber-starts/**/*', '!/crates/timber-starts/dist/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the program that writes the case
   # files, which cargo builds with the tests.
@@ -37,7 +37,7 @@ tasks:
       - '/devenv.lock'
       - '/flake.lock'
       - '/nix/inputs.nix'
-    tags: [check-fast]
+    tags: [check-unit]
     options: {runFromWorkspaceRoot: true}
   # The module's archive, which a version of timber carries. It has no layer: a
   # gate requires it by name and sends it to the pool, on one system, since a

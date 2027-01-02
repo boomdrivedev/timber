@@ -152,13 +152,13 @@ the register (rule core.33).
 ### Requirement: Coverage is one of the suite's tests
 
 The coverage check SHALL be a test of the conformance crate's one test
-program, which `conformance:test` runs in the fast layer, and SHALL fail
+program, which `conformance:test` runs in the unit layer, and SHALL fail
 on any finding (core.25). The program `coverage`, run by hand, SHALL
 make the same check and exit non-zero on any finding.
 
-#### Scenario: The fast layer runs coverage
+#### Scenario: The unit layer runs coverage
 
-- **WHEN** the check-fast tasks run
+- **WHEN** the tasks tagged `check-unit` run
 - **THEN** `conformance:test` runs the coverage check, and a finding fails the run
 
 ### Requirement: Clause 143 is cited by the member's scenarios

@@ -117,13 +117,14 @@ read a store, a drive store, a policy or git, or run any timber command but
 ### Requirement: The plugin is kept outside the core
 
 The plugin SHALL live in `plugins/herdr/`, a moon project of its own
-whose check-fast tasks check the manifest and test the scripts. No crate
+whose tasks check the manifest, tagged `check-static`, and test the
+scripts, tagged `check-subcutaneous`. No crate
 SHALL import, name or start anything of the plugin (section 9, core.1,
 core.25).
 
 #### Scenario: The gate checks the plugin
 
-- **WHEN** `moon run ':#check-fast'` runs
+- **WHEN** `moon run ':#check-static' ':#check-subcutaneous'` runs
 - **THEN** the plugin's manifest check and its tests under sh and dash run as tasks of `plugin-herdr`, and its scripts are formatted and linted by the tree's formatter
 
 ### Requirement: The pane shows what status prints on a machine that never published

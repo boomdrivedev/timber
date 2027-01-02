@@ -9,12 +9,12 @@ the real thing is proven on every landing to main.
 
 ### Requirement: Main's gate requires the tools layer
 
-The repository SHALL have a `check-tools` layer, the binary tier: each
+The repository SHALL have a tools layer, the binary tier: each
 crate's `end_to_end` program, behind its `tools` feature, run but for
-its `live` module by a moon task of its project tagged `check-tools`
-(core.25). `main`'s gate SHALL require `#check-tools`, on a host, since
-the pool's machines hold neither the devenv shell nor Nix. A bolt's gate
-SHALL NOT require it. A test whose tool the computer lacks SHALL fail
+its `live` module by a moon task of its project tagged `check-contract`
+and `check-e2e` (core.25). `main`'s gate SHALL require both, on a host,
+since the pool's machines hold neither the devenv shell nor Nix. A bolt's
+gate SHALL NOT require them. A test whose tool the computer lacks SHALL fail
 naming the tool, and no test SHALL pass by being left out.
 
 #### Scenario: A landing to main
@@ -24,27 +24,27 @@ naming the tool, and no test SHALL pass by being left out.
 
 #### Scenario: A computer without a tool
 
-- **WHEN** `moon run ':#check-tools'` runs where `TIMBER_TOOLS_SLUICE` is unset
+- **WHEN** `moon run command:tools` runs where `TIMBER_TOOLS_SLUICE` is unset
 - **THEN** each test that runs sluice fails, naming sluice and the variable
 
 #### Scenario: A landing to a bolt
 
 - **WHEN** a unit is submitted to a bolt
-- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no output's task and no task tagged `check-tools`, `check-ecr` or `check-kms`
+- **THEN** the gate runs only the tasks tagged `check-static` that the unit affects, and no output's task and no task tagged `check-contract`, `check-e2e`, `check-ecr` or `check-kms`
 
-#### Scenario: The fast layer alone
+#### Scenario: The unit and subcutaneous layers alone
 
-- **WHEN** `moon run ':#check-fast'` runs
+- **WHEN** `moon run ':#check-unit' ':#check-subcutaneous'` runs
 - **THEN** no test of an `end_to_end` program runs, no test that needs moon or sluice to run a scratch repository, npm, or a registry, runs, and nothing reaches AWS
 
 #### Scenario: The registry store in the layer
 
-- **WHEN** `moon run ':#check-tools'` runs
+- **WHEN** `moon run command:tools` runs
 - **THEN** the registry store's tests run against a zot and a reference distribution each started for the test, and nothing reaches ECR or KMS
 
 #### Scenario: npm in the layer
 
-- **WHEN** `moon run ':#check-tools'` runs
+- **WHEN** `moon run command:tools` runs
 - **THEN** the npm projection's pack scenarios and its `npm install` against a served layout, a first install with no lockfile among them, run with the npm the tree pins, under a home and an npm configuration of the test's own, and no registry but the served layout is asked for a family package
 
 #### Scenario: The ECR check outside the gate

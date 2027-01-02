@@ -12,8 +12,12 @@ tasks:
   lint:
     command: 'cargo clippy -p timber --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber/**/*', '!/crates/timber/dist/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
+  # Its one test runs the program from outside, so no tag of the unit layer.
+  test:
+    tags: [cargo-test, check-e2e]
+    options: {mergeTags: 'replace'}
   test-files:
     env: {CARGO_TARGET_DIR: '$workspaceRoot/target/test-files'}
   # timber's own policy, workflows and gates, by the `timber check` of the

@@ -31,9 +31,11 @@ setup = "proto"
 # machines have no Nix, nor the tools that only devenv.nix pins.
 [place]
 "#check-static" = ["hosts"]
-"#check-fast" = ["hosts"]
+"#check-unit" = ["hosts"]
+"#check-subcutaneous" = ["hosts"]
+"#check-contract" = ["hosts"]
+"#check-e2e" = ["hosts"]
 "#check-timber" = ["hosts"]
-"#check-tools" = ["hosts"]
 "cli:dist-*" = ["forge"]
 "starts:dist-wasm" = ["forge"]
 "site:release" = ["forge"]
@@ -45,10 +47,8 @@ setup = "proto"
 [branches."bolt/*"]
 require = [
   "#check-static",
-  # A bolt's slow tests run elsewhere, before the bolt goes to main, and main
-  # still asks for them.
-  # "#check-fast",
-  # "#check-tools",
+  # A bolt's tests run elsewhere, before the bolt goes to main, and main asks
+  # for them.
   # Off since 29 December 2026, until deneb's Sluice is the one that checks after
   # a merge: a merge into a bolt waits for no archive, and main builds them. Then
   # they come back here, all together, as checks that run after the merge
@@ -78,8 +78,12 @@ trust = ["sessions", "forge"]
 [branches.main]
 require = [
   "#check-static",
-  "#check-fast",
-  "#check-tools",
+  "#check-unit",
+  "#check-subcutaneous",
+  # The preset asks these two of stable. Main asks for them until GitHub runs
+  # them after each merge.
+  "#check-contract",
+  "#check-e2e",
   # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
   # runs. Then they come back here, all together.
   # "cli:dist-x86_64-linux",
