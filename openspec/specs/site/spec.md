@@ -26,7 +26,8 @@ No page of the site SHALL name an address at `boomdrivedev.github.io` or
 (`a-family-site-links-another-only-at-site-themes-address-for-it@566502be506b`).
 The type of a claim that timber or sluice signs, such as
 `https://agentplot.github.io/sluice/run/v1`, is a name: a page MAY hold
-it, and no page SHALL link to it.
+it, and no page SHALL link to it. While eddy's site does not answer, each
+page SHALL name eddy with no link.
 
 #### Scenario: The built pages
 
@@ -41,6 +42,11 @@ it, and no page SHALL link to it.
 #### Scenario: A claim's type
 
 - **WHEN** `site:test` runs its check on a page whose code holds `https://agentplot.github.io/timber/claim/policy_change/v1`, and on one that links to it
+- **THEN** the first has no fault, and the second a fault of the kind `address`
+
+#### Scenario: eddy has no link
+
+- **WHEN** `site:test` runs its check on a page that names eddy with no link, and on one that links to `https://eddy.boomdrive.dev/`
 - **THEN** the first has no fault, and the second a fault of the kind `address`
 
 ### Requirement: The custom domains are the Worker's, named in the site's Wrangler configuration

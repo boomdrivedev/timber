@@ -182,6 +182,12 @@ describe("faults", () => {
     }
   });
 
+  test("eddy is named with no link", () => {
+    expect(faults("index.html", page({ body: "<span>eddy</span>" }))).toEqual([]);
+    const body = '<a href="https://eddy.boomdrive.dev/">eddy</a>';
+    expect(kinds(faults("index.html", page({ body })))).toEqual(["address"]);
+  });
+
   test("a header without Pricing is a header", () => {
     const found = faults("design/index.html", page({ header: `${signUp}${github}` }));
     expect(kinds(found)).toEqual(["header"]);

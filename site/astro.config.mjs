@@ -33,12 +33,13 @@ export default defineConfig({
       },
       favicon: "/favicon.svg",
       // The family's header, status banner and footer from
-      // @agentplot/site-theme, which find timber by the title above; the
+      // @agentplot/site-theme, which find timber by the title above, the
+      // header through a file that leaves eddy unlinked; the
       // start page's hero, with the pipeline drawn under it, where every
       // other page keeps Starlight's; and the header's links to timber's
       // pricing and sign-up in the cloud, before the GitHub icon.
       components: {
-        Header: "@agentplot/site-theme/starlight/Header.astro",
+        Header: "./src/components/Header.astro",
         Banner: "@agentplot/site-theme/starlight/Banner.astro",
         Footer: "@agentplot/site-theme/starlight/Footer.astro",
         Hero: "./src/components/Hero.astro",
