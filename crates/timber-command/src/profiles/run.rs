@@ -137,8 +137,9 @@ pub(crate) struct Call {
     pub apart: Option<PathBuf>,
 }
 
-/// Whether timber runs in a terminal: its stdin is one, so a person is
-/// there to answer what a run asks, as boomdrive's setup asks only there.
+/// Whether timber's stdin is a terminal. It says nothing of who is there:
+/// whether an apply may ask a person is the command's question alone
+/// (`commands::apply::question::person_there`).
 #[cfg(not(test))]
 pub(crate) fn in_terminal() -> bool {
     std::io::IsTerminal::is_terminal(&std::io::stdin())

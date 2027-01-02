@@ -90,16 +90,23 @@ Alchemy writes under `.alchemy`, such as its log, SHALL keep no worktree.
 
 ### Requirement: The alchemy adapter's deploy asks in a terminal and is given yes in a job
 
-Where timber runs in a terminal, the deploy SHALL have it and SHALL be
-given no `--yes`, so Alchemy shows its plan and asks the person there,
-and their answer decides. Where timber runs with no terminal, as in a
-job, the deploy SHALL be given `--yes`, since no one is there to ask:
-the definition names `asking = { job = ["--yes"] }`.
+Where a person is at timber's terminal and the run carries no yes, the
+deploy SHALL have the terminal and SHALL be given no `--yes`, so Alchemy
+shows its plan and asks the person there, and their answer decides. In
+every other run the deploy SHALL be given `--yes` and no terminal: in a
+job, with no terminal, with `timber apply --yes`, and under a start that
+`--params` gives, whatever its standard input is. The definition names
+`asking = { job = ["--yes"] }`.
 
 #### Scenario: A stage deployed from a terminal
 
-- **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, and timber runs in a terminal
+- **WHEN** the version `1.2.0` of `control-plane` is applied to an installation naming `stage = "production"`, and a person runs `timber apply` in a terminal without `--yes`
 - **THEN** the program's own `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage` and `production`, with the terminal as its standard input and output, so Alchemy shows its plan and asks the person there
+
+#### Scenario: A stage deployed by a start of the drive, in a terminal
+
+- **WHEN** a computer runs `timber apply --yes --params <file>` for a start that it took from its drive, and its standard input and output are a terminal
+- **THEN** the program's own `alchemy` is run once with `deploy`, `alchemy.run.ts`, `--stage`, `production` and `--yes`, and nobody is asked
 
 ### Requirement: No run of alchemy reads the host's own Alchemy or Cloudflare settings
 

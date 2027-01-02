@@ -386,7 +386,7 @@ at = "/timber/at"
 | key | what |
 |---|---|
 | `apply` | required where it names no `code`: the runs of the apply, in order, each a list of the program, found on `PATH`, and its arguments |
-| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where timber runs in a terminal, and `job`, where it runs with none, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
+| `asking` | the arguments `{{asking}}` stands for in an apply's run: `terminal`, where a person is asked at timber's terminal, and `job`, in every other run, such as `job = ["--yes"]`; see [in a terminal and in a job](#in-a-terminal-and-in-a-job) |
 | `settings` | each setting an installation gives, `{}` where it is required, `{ default = … }` where it may be left out, and its `type` where it is no string |
 | `credentials` | `path`, each credential handed as the path of a file in memory that holds it, or `value`, as its text |
 | `credential` | beside `credentials`, the variable the definition's one credential is handed in, where it takes one alone |
@@ -1454,18 +1454,19 @@ packages.
 
 ### In a terminal and in a job
 
-Where `timber apply` runs in a terminal, its standard input one, each run
+Where a person runs `timber apply` in a terminal, without `--yes`, each run
 of the apply has that terminal: the run's standard input and output are
 the person's, so it shows its plan and asks, and their answer decides,
-and its standard error is shown there as timber keeps it. Where timber
-runs with no terminal, as in a job, each run's standard input is
+and its standard error is shown there as timber keeps it. With
+`--yes`, under a start that `--params` gives, in a job, and where timber's
+standard input or output is no terminal, each run's standard input is
 `/dev/null` and its output is kept. The read's runs never have the
 terminal, since timber reads what they print.
 
 A run of the apply names `{{asking}}` as a whole argument for what it
 is given in each case: one argument for each item of `asking.terminal`
-in a terminal, and of `asking.job` with none. So one apply runs the same
-runs in both places, and only the asking differs:
+where the run has the terminal, and of `asking.job` in every other run.
+So one apply runs the same runs in both places, and only the asking differs:
 
 ```toml
 [adapters.pulumi]
@@ -1741,8 +1742,9 @@ alone deploys `alchemy.run.ts` in the checkout's root and reads the stack
 ### Apply
 
 The apply runs `alchemy deploy <program> --stage <stage>`, once, in the
-program's folder. In a terminal, Alchemy shows its plan and asks the
-person there, and their answer decides. With no terminal, as in a job,
+program's folder. Where a person runs `timber apply` in a terminal without
+`--yes`, Alchemy shows its plan and asks them there, and their answer
+decides. In every other run, as in a job or one that a drive started,
 the signed move is the yes, and the deploy is given `--yes`. Either way,
 each apply checks the move and the claims the channel requires before it
 runs anything (42).

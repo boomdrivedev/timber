@@ -46,7 +46,7 @@ mod wrangler;
 #[cfg(test)]
 mod tests;
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -150,6 +150,9 @@ pub struct Adapter {
     definition: Definition,
     code: Option<Box<dyn Code>>,
     checkout: Checkout,
+    /// Whether an apply's runs may ask the person at timber's terminal, as the
+    /// command says ([`Target::asks`]).
+    asks: Rc<Cell<bool>>,
     /// The worktree at the version's revision that the apply made, for its runs
     /// and the reads before and after them, until it ended.
     own: RefCell<Option<Worktree>>,
@@ -182,6 +185,7 @@ impl Adapter {
             code: definition.code.as_deref().and_then(code::made),
             definition,
             checkout: Checkout::of(checkout),
+            asks: Rc::default(),
             own: RefCell::default(),
             repository,
             reaching,
@@ -625,6 +629,10 @@ impl Target for Adapter {
         self.checkout.run_in(checkout);
     }
 
+    fn asks(&self, person: bool) {
+        self.asks.set(person);
+    }
+
     /// The head the core handed, once the installation's table is read;
     /// no program is run.
     fn desired(&self, installation: &Installation, head: Head<'_>) -> SeamResult<Digest> {
@@ -821,6 +829,7 @@ impl Target for Adapter {
             files: files.path(),
             notes: notes.as_ref().map(|(_, file)| file.as_path()),
             proof: proof.file(),
+            asks: self.asks.get(),
         };
         let held_back = runs.held_back();
         let applied = self.applied(&runs, &applying, &index);
@@ -880,6 +889,7 @@ impl Target for Adapter {
             files: files.path(),
             notes: None,
             proof: proof.file(),
+            asks: false,
         };
         let handed = Handed {
             table: &table,
@@ -969,6 +979,7 @@ pub type Binder = Box<dyn Fn() -> SeamResult<Reaching>>;
 pub struct Made {
     reaching: Binder,
     checkout: Checkout,
+    asks: Rc<Cell<bool>>,
     repository: SeamResult<RepositoryName>,
 }
 
@@ -977,6 +988,7 @@ impl Made {
         Made {
             reaching,
             checkout: Checkout::of(checkout),
+            asks: Rc::default(),
             repository,
         }
     }
@@ -985,6 +997,10 @@ impl Made {
 impl Adapters for Made {
     fn run_in(&self, checkout: Option<&Path>) {
         self.checkout.run_in(checkout);
+    }
+
+    fn asks(&self, person: bool) {
+        self.asks.set(person);
     }
 
     /// The adapter over `definition`, or unreadable naming
@@ -1012,6 +1028,7 @@ impl Adapters for Made {
         );
         Ok(Box::new(Adapter {
             checkout: self.checkout.clone(),
+            asks: self.asks.clone(),
             repositorys: true,
             ..adapter
         }))
