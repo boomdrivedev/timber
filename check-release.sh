@@ -230,6 +230,8 @@ printf '%s\n' "$outputs" | while read -r component output task system; do
   # back with them.
   # [ "$(of "$sluice" '.branches.main.require // [] | index($v) != null' "$task")" = true ] ||
   #   echo "release: main: requires no $task, so a merge into it builds no $output"
+  # Off: no Mac builds at GitHub, and packages go to registry.timber.dev.
+  [ "$system" != pool-macos-arm64 ] || continue
   for branch in main 'bolt/*'; do
     on=$(of "$sluice" ".branches[\"$branch\"].systems_for[\$v] // [] | join(\" \")" "$task")
     [ "$on" = "$system" ] ||
@@ -356,22 +358,24 @@ steps() {
 checks=$(steps "$(job "$pool" checks)")
 sluice_step=$(printf '%s\n' "$checks" | awk -F '\t' '$2 ~ /^boomdrivedev\/sluice-action@./ { print; exit }')
 sluice_id=$(printf '%s\n' "$sluice_step" | awk -F '\t' '{ print $3 }')
-push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
-checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
+# Off: no Mac builds at GitHub, and packages go to registry.timber.dev.
+# push=$(printf '%s\n' "$checks" | awk -F '\t' '$1 == 1 && $2 ~ /^boomdrivedev\/timber-action\/push@./ { print; exit }')
+# checkout=$(printf '%s\n' "$push" | awk -F '\t' '{ print $4 }')
 if [ -z "$sluice_step" ]; then
   fail "sluice.yml: the checks job has no step of boomdrivedev/sluice-action, whose checkout the push takes"
 elif [ -z "$sluice_id" ]; then
   fail "sluice.yml: the checks job's step of boomdrivedev/sluice-action has no id, so no step takes its checkout"
 fi
-want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
-if [ -z "$push" ]; then
-  fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
-elif [ -z "$checkout" ]; then
-  fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
-elif [ -n "$sluice_id" ] &&
-  [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
-  fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
-fi
+# Off: no Mac builds at GitHub, and packages go to registry.timber.dev.
+# want="\${{ steps.${sluice_id:-<the sluice step>}.outputs.checkout }}"
+# if [ -z "$push" ]; then
+#   fail "sluice.yml: the checks job's own steps run no boomdrivedev/timber-action/push"
+# elif [ -z "$checkout" ]; then
+#   fail "sluice.yml: the checks job's push names no checkout, where it takes the sluice step's $want"
+# elif [ -n "$sluice_id" ] &&
+#   [ "$(printf '%s' "$checkout" | tr -d ' ')" != "$(printf '%s' "$want" | tr -d ' ')" ]; then
+#   fail "sluice.yml: the checks job's push takes the checkout $checkout, where it takes the sluice step's $want"
+# fi
 
 # timber.yml: its one job, timber, on a push of main and the cloud's
 # dispatch.
