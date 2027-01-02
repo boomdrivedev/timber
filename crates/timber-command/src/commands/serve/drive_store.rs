@@ -863,7 +863,10 @@ impl Connection {
             return Ok(());
         }
         let mut writer = self.stream.try_clone()?;
-        let hello = Hello::of(resident.version(), resident.managed());
+        let hello = Hello {
+            address_taken: resident.address_taken(),
+            ..Hello::of(resident.version(), resident.managed())
+        };
         put(&mut writer, &line(&hello)?)?;
         let mut reader = BufReader::new(self.stream.try_clone()?);
         let ending = resident.ending();

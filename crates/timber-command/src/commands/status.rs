@@ -100,7 +100,11 @@ pub fn run(
     }
     let (answer, drive) = ask(args, binding, at);
     let drive = drive.as_ref();
-    let warnings = render::warnings_of(binding);
+    let mut warnings = render::warnings_of(binding);
+    // Where another has the address of this home's pages and packages, status
+    // says so, as no command that needs no address does.
+    let state = binding.as_ref().ok().and_then(|b| b.state.as_deref());
+    warnings.extend(state.and_then(host::address_warning));
     let _ = match (&answer, args.json) {
         (_, true) => {
             let mut value = document(&answer, drive);

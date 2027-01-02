@@ -183,6 +183,7 @@ impl World {
     /// The fakes as the one binding the checkout is bound to.
     fn binding(&self) -> Binding {
         Binding {
+            state: None,
             drive: crate::profiles::drive_store::drive::open::local(),
             seams: self.fakes.seams(),
             store: Source::new(Seam::Store, "fake"),
@@ -1327,6 +1328,7 @@ fn a_public_package_missed_through_the_process_is_fetched_and_served() {
         timber_seams::Checksum::Sha256(Digest::of(bytes).hex().to_string()),
     );
     let binding = || Binding {
+        state: None,
         signer: Some(host.clone()),
         trust: vec![NamedSigner {
             id: host.clone(),
@@ -1466,6 +1468,12 @@ fn a_repository_none_named_and_a_checkout_that_cannot_be_bound_are_their_own_ans
     assert_eq!(response.status, 404);
     assert!(
         text(&response).contains("has named it"),
+        "{}",
+        text(&response)
+    );
+    // A package manager of another home on the computer is told where it is.
+    assert!(
+        text(&response).contains("another user or home"),
         "{}",
         text(&response)
     );

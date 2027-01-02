@@ -685,6 +685,19 @@ starts it detached from the asker's terminal where none answers, and it
 ends once nothing has asked it for ten minutes. A second one finds the
 first holding the lock, says where it answers, and ends.
 
+### Two users on one computer
+
+Each user has a `timber serve` of their own, and one of them has the address:
+the one that came first. The other user's goes on without it. It syncs their
+stores, and every command that needs no address, a publish or an apply
+among them, works as before. `timber status` warns that another holds the
+address. `timber status --page` and the end of a `timber sync` that serves a
+layout to npm or Cargo say so too, and exit 3.
+
+Install no package through the address meanwhile, since the other user's
+timber answers there. Once that one has ended, yours takes the address by
+itself within seconds. The same holds where another program has the port.
+
 ### Keep it running as a service
 
 A process that ends when it is idle hears nothing that comes later. To

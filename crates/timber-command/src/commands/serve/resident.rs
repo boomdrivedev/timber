@@ -23,7 +23,7 @@ use timber_seams::{Seam, SeamError, SeamResult, Source, Why as Refusal};
 use weir_resident::run::{Ask, Run, Why};
 use weir_resident::tasks::Clock;
 
-use crate::profiles::drive_store::drive::protocol::TakeOver;
+use crate::profiles::drive_store::drive::protocol::{Holder, TakeOver};
 
 /// The process's log in timber's state folder.
 pub const LOG: &str = "serve.log";
@@ -58,6 +58,9 @@ pub struct Resident {
     managed: bool,
     run: Mutex<Option<Run>>,
     ending: Ending,
+    /// Who holds the core's address in the process's place, none where the
+    /// process has it.
+    address_taken: Mutex<Option<Holder>>,
 }
 
 impl Resident {
@@ -82,6 +85,7 @@ impl Resident {
             managed,
             run: Mutex::new(Some(run)),
             ending: Ending::new(),
+            address_taken: Mutex::new(None),
         })
     }
 
@@ -93,6 +97,7 @@ impl Resident {
             managed: false,
             run: Mutex::new(None),
             ending: Ending::new(),
+            address_taken: Mutex::new(None),
         }
     }
 
@@ -104,6 +109,24 @@ impl Resident {
     /// Whether a service manager started the process.
     pub fn managed(&self) -> bool {
         self.managed
+    }
+
+    /// Who holds the core's address in the process's place, none where the
+    /// process has it.
+    pub fn address_taken(&self) -> Option<Holder> {
+        *self.taken()
+    }
+
+    /// The address held by `holder` from now on, or, for none, by the
+    /// process.
+    pub fn set_address_taken(&self, holder: Option<Holder>) {
+        *self.taken() = holder;
+    }
+
+    fn taken(&self) -> MutexGuard<'_, Option<Holder>> {
+        self.address_taken
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn ending(&self) -> &Ending {

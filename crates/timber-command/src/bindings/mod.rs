@@ -1826,6 +1826,7 @@ pub fn bind_in(
     signers.push(Box::new(PersonKey::new(Box::new(keys.clone()))));
     Ok(Binding {
         drive: drive.clone(),
+        state: Some(place.state.clone()),
         seams: Seams {
             store: bound,
             build: profiles::build::bind(repository),
