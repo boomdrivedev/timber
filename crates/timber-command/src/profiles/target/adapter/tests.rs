@@ -1100,6 +1100,7 @@ fn a_roles_run_fills_a_list_as_arguments_and_answers_any_exit() {
         files: Path::new("/tmp/the-files"),
         notes: None,
         proof: Path::new("/tmp/the-proof/proof.json"),
+        asks: false,
     };
     let each = |items: &[&str]| Fill::Each(items.iter().map(|i| i.to_string()).collect());
 

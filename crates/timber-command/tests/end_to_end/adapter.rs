@@ -20,7 +20,8 @@
 //! scratch directory, the state holding the drive's store. Needs moon.
 //!
 //! The definition's apply names `{{asking}}`, which stands for `--yes` in
-//! a job: `deploy.sh` given `--yes` deploys unasked, and given none shows
+//! a run that asks nobody, as in a job or one given its yes: `deploy.sh`
+//! given `--yes` deploys unasked, and given none shows
 //! its plan and asks on its terminal, and deploys only on `y`. Run under a
 //! pseudo-terminal, as a person runs it, `timber apply` hands the run its
 //! terminal, so the test sees the plan and the question and its answer
@@ -90,6 +91,10 @@ const DEPLOY: &str = "way=\"$2\"\n\
 const READ: &str = "[ -f \"$1\" ] || { echo \"no state at $1\" >&2; exit 1; }\n\
                     { read -r index; read -r at; } < \"$1\"\n\
                     printf '{\"timber\": {\"index\": \"%s\", \"at\": \"%s\"}}\\n' \"$index\" \"$at\"\n";
+
+/// timber's own question at a terminal, and then `deploy.sh`'s.
+const LIVE: &str = "live? [y/N] ";
+const DEPLOYS: &str = "Deploy? [y/n] ";
 
 /// The host: a scratch repository on a plain branch with moon's task and
 /// the scripts, its remote naming `agentplot/adapter`, a policy naming
@@ -258,23 +263,28 @@ impl Host {
 
     /// The built binary run in the repository with `args` under a
     /// pseudo-terminal of the test's own, its stdin, stdout and stderr, as
-    /// a person runs it: once the terminal shows `asked`, the test does
-    /// `meanwhile`, then types `answer` and a newline there. Its exit, and
-    /// all the terminal showed.
+    /// a person runs it: once the terminal shows each question of `asked`, the
+    /// test types the answer beside it and a newline there, and does `meanwhile`
+    /// before the last. Its exit, and all the terminal showed.
     fn at_terminal(
         &self,
         args: &[&str],
-        asked: &str,
+        asked: &[(&str, &str)],
         meanwhile: impl FnOnce(),
-        answer: &str,
     ) -> (Option<i32>, String) {
         let mut command = self.command(args);
         // A person's terminal, though a job runs this test.
         command.env_remove("GITHUB_ACTIONS");
         let mut terminal = Terminal::run(command);
-        terminal.waits_for(asked);
-        meanwhile();
-        terminal.types(answer);
+        if let Some(((last, answer), before)) = asked.split_last() {
+            for (question, answer) in before {
+                terminal.waits_for(question);
+                terminal.types(answer);
+            }
+            terminal.waits_for(last);
+            meanwhile();
+            terminal.types(answer);
+        }
         terminal.ended()
     }
 
@@ -433,14 +443,14 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     let plan = format!("plan: deploy {version} to {}", state.display());
 
     // timber's own question comes first, and a no there runs nothing.
-    let (code, shown) = host.at_terminal(&["apply", "asked"], "live? [y/N] ", || {}, "n");
+    let (code, shown) = host.at_terminal(&["apply", "asked"], &[(LIVE, "n")], || {});
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains("built by"), "{shown}");
     assert!(!shown.contains(&plan), "{shown}");
     assert!(host.runs(&state).is_empty(), "a no deployed: {shown}");
 
-    let args = ["apply", "asked", "--yes"];
-    let (code, shown) = host.at_terminal(&args, "Deploy? [y/n] ", || {}, "n");
+    let answers = [(LIVE, "y"), (DEPLOYS, "n")];
+    let (code, shown) = host.at_terminal(&["apply", "asked"], &answers, || {});
     assert_ne!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
     assert!(shown.contains("not deployed"), "{shown}");
@@ -450,10 +460,9 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
     // no serving process, the apply held the store alone until it
     // let it go to wait; the report it writes after opens it again.
     let (code, shown) = host.at_terminal(
-        &["apply", "asked", "--again", "--yes"],
-        "Deploy? [y/n] ",
+        &["apply", "asked", "--again"],
+        &[(LIVE, "y"), (DEPLOYS, "y")],
         || host.status_answers_at_once(),
-        "y",
     );
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains(&plan), "{shown}");
@@ -467,6 +476,17 @@ fn an_apply_in_a_terminal_asks_there_and_with_none_runs_the_jobs_way() {
 }
 
 #[test]
+fn an_apply_given_its_yes_in_a_terminal_asks_nobody() {
+    let host = Host::new();
+    host.offered();
+    let (code, shown) = host.at_terminal(&["apply", "unasked", "--yes"], &[], || {});
+    assert_eq!(code, Some(0), "{shown}");
+    assert!(!shown.contains(LIVE), "{shown}");
+    assert!(!shown.contains(DEPLOYS), "{shown}");
+    assert_eq!(host.runs(&host.state_of("unasked")), ["--yes"], "{shown}");
+}
+
+#[test]
 fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     let host = Host::new();
     host.offered();
@@ -475,16 +495,12 @@ fn the_serving_process_ending_while_an_apply_waits_loses_no_report() {
     // The apply asks the serving process, lets its socket go to wait, and
     // the serving process ends idle meanwhile; the report it writes after
     // takes a way to the store again.
-    let (code, shown) = host.at_terminal(
-        &["apply", "asked", "--yes"],
-        "Deploy? [y/n] ",
-        || {
+    let (code, shown) =
+        host.at_terminal(&["apply", "asked"], &[(LIVE, "y"), (DEPLOYS, "y")], || {
             host.status_answers_at_once();
             let ended = served.join().expect("the serving process ran");
             assert!(matches!(ended, Ok(Served::Idle)), "{ended:?}");
-        },
-        "y",
-    );
+        });
     assert_eq!(code, Some(0), "{shown}");
     assert!(shown.contains("report: sha256:"), "{shown}");
     assert_eq!(host.runs(&host.state_of("asked")), ["asked"], "{shown}");

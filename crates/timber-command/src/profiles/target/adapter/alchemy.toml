@@ -12,9 +12,9 @@
 # stage. A deploy whose state is there is refused, since it runs in a
 # worktree that goes away. `.alchemy` alone says nothing: Alchemy writes its
 # log there, whatever store the program has.
-# In a terminal, Alchemy shows its plan and asks the person there; with
-# none, as in a job, the deploy is given `--yes`, since no one is there to
-# ask.
+# Where a person is at the terminal and gave no yes, Alchemy shows its plan
+# and asks there. In every other run, as in a job or one that carries its
+# yes, the deploy is given `--yes`.
 # Its program is the repository's: `pass_env` here says what Alchemy may need of the
 # host's variables, and passes none. The installation names in its own `pass_env`
 # each that its program reads. No run sees the host's own

@@ -286,7 +286,7 @@ mod tests {
     use super::super::{definition, Adapter};
     use super::*;
     use crate::credentials::file::stand_in::given;
-    use crate::profiles::run::stand_in::{at_terminal, StandIn};
+    use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call};
     use crate::profiles::target::one_store;
 
@@ -326,11 +326,25 @@ mod tests {
 
     /// What an apply of the program in `folder` of `checkout` answers.
     fn apply(checkout: &TempDir, folder: &str) -> SeamResult<()> {
-        let given = given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))]);
-        apply_given(checkout, folder, &given)
+        apply_given(checkout, folder, &holding())
+    }
+
+    /// The installation's one key.
+    fn holding() -> Given {
+        given(&[("CF_PRODUCTION", &format!("{TOKEN}\n"))])
     }
 
     fn apply_given(checkout: &TempDir, folder: &str, given: &Given) -> SeamResult<()> {
+        apply_asking(checkout, folder, given, false)
+    }
+
+    /// The same, where `person` says whether one is there to ask.
+    fn apply_asking(
+        checkout: &TempDir,
+        folder: &str,
+        given: &Given,
+        person: bool,
+    ) -> SeamResult<()> {
         let store = FakeStore::new();
         let _git = git_at("r2", "");
         let target = Adapter::new(
@@ -343,6 +357,7 @@ mod tests {
             one_store(store.clone()),
         );
         let version = publish(&store, Some("r2"), &[], &[]);
+        target.asks(person);
         target.apply(&installation(folder), &version, given)
     }
 
@@ -425,7 +440,7 @@ mod tests {
         let bun = StandIn::quiet("bun");
         let tool = StandIn::quiet("tool");
         let checkout = checkout(&[("bun.lock", "{}")]);
-        at_terminal(|| apply(&checkout, ".")).unwrap();
+        apply_asking(&checkout, ".", &holding(), true).unwrap();
         assert!(!bun.calls()[0].terminal);
         assert!(tool.calls()[0].terminal);
     }

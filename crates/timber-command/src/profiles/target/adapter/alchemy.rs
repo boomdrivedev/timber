@@ -3,8 +3,9 @@
 //! its name: a stage of an Alchemy program, deployed with `alchemy deploy
 //! <program> --stage <stage>` in the program's folder of a worktree at
 //! the version's revision, once the program's packages are installed from
-//! its own lockfile ([`super::packages`]), by the Alchemy among them, which in a
-//! terminal shows its plan and asks the person there, and with no terminal, as in a job, is given `--yes`; and
+//! its own lockfile ([`super::packages`]), by the Alchemy among them, which
+//! shows its plan and asks where a person is at the terminal and gave no yes, and is
+//! given `--yes` in every other run ([`Target::asks`](timber_seams::Target::asks)); and
 //! read with `alchemy state read
 //! <stack>/<stage>/output`. The program returns `timber`, holding
 //! `TIMBER_INDEX` as `index` and `TIMBER_AT` as `at`, among its stack's
@@ -354,8 +355,10 @@ mod tests {
         assert_eq!(alchemy.calls().len(), 1, "a run after the install");
     }
 
+    /// What the command says decides, and never timber's own stdin, which is a
+    /// terminal in each case.
     #[test]
-    fn in_a_terminal_the_deploy_asks_the_person_there_and_in_a_job_is_given_yes() {
+    fn the_deploy_asks_a_person_who_is_there_and_is_given_yes_where_none_is() {
         let store = FakeStore::new();
         let alchemy = alchemy();
         let _git = git_at("r2", "");
@@ -363,9 +366,14 @@ mod tests {
         let target = target(&store, checkout.path());
         let installation = production(json!({ "stage": "production" }));
         let version = publish(&store, Some("r2"), &[], &[]);
-        at_terminal(|| target.apply(&installation, &version, &given())).unwrap();
-        at_terminal(|| target.current(&installation, &given())).unwrap();
-        target.apply(&installation, &version, &given()).unwrap();
+        at_terminal(|| {
+            target.apply(&installation, &version, &given()).unwrap();
+            target.asks(true);
+            target.apply(&installation, &version, &given()).unwrap();
+            target.current(&installation, &given()).unwrap();
+            target.asks(false);
+            target.apply(&installation, &version, &given()).unwrap();
+        });
         let ran: Vec<(Vec<String>, bool)> = ran(&alchemy)
             .into_iter()
             .map(|(call, args)| (args, call.terminal))
@@ -389,6 +397,7 @@ mod tests {
         assert_eq!(
             ran,
             [
+                (deploy(&["--yes"]), false),
                 (deploy(&[]), true),
                 (read, false),
                 (deploy(&["--yes"]), false),

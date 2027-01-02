@@ -29,9 +29,9 @@
 //! ```
 //!
 //! An apply's run may name `{{asking}}` as a whole argument, which stands
-//! for the definition's `asking.terminal` where timber runs in a terminal,
-//! whose person the run asks, and for its `asking.job` where it runs with
-//! none, as in a job, such as `--yes`: the same runs in both places, and
+//! for the definition's `asking.terminal` where a person is at timber's
+//! terminal, whom the run asks, and for its `asking.job` in every other
+//! apply, as in a job or one given its yes, such as `--yes`: the same runs in both places, and
 //! only the asking differs.
 //!
 //! A definition may name `packages`, what installs the packages of the
@@ -108,7 +108,7 @@ pub const REPOSITORY: [&str; 3] = ["repository", "repository_owner", "repository
 pub const VERSION: [&str; 6] = ["index", "version", "tag", "files", "notes", "at"];
 
 /// What an apply's run may name as a whole argument: the arguments
-/// `asking` gives for a run in a terminal or for one with none.
+/// `asking` gives for a run that asks a person or for one that asks nobody.
 pub const ASKING: &str = "asking";
 
 /// What a setting's default may name.
@@ -292,8 +292,8 @@ pub struct Read {
 }
 
 /// The arguments `{{asking}}` stands for in an apply's run: `terminal`
-/// where timber runs in a terminal, so the run asks the person there, and
-/// `job` where it runs with none, as in a job; each none where the
+/// where a person is at timber's terminal and gave no yes, so the run asks
+/// them, and `job` in every other apply, as in a job; each none where the
 /// definition names none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Asking {

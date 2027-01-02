@@ -32,10 +32,10 @@
 //! with it, is the moment the apply's first run starts, read once from the
 //! host's clock, so every run of one apply sees the same.
 //!
-//! Where timber runs in a terminal, each run of an apply has that
-//! terminal, so the person there sees what it shows and answers what it
-//! asks, and `{{asking}}` stands for the definition's `asking.terminal`;
-//! where it runs with none, as in a job, each run's stdin is `/dev/null`
+//! Where the command says that a person is at the terminal and gave no yes
+//! ([`Applying::asks`]), each run of an apply has that terminal, so the
+//! person there sees what it shows and answers what it asks, and `{{asking}}` stands for the definition's `asking.terminal`;
+//! in every other apply, as in a job, each run's stdin is `/dev/null`
 //! and its output is kept, and `{{asking}}` stands for `asking.job`. A
 //! read, and a role its code runs, never has the terminal, since timber
 //! reads what it prints.
@@ -63,7 +63,7 @@ use super::table::{Named, Table, TIMBER};
 use super::REPOSITORY;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
-use crate::profiles::run::{in_terminal, Facts, Ran, Tool};
+use crate::profiles::run::{Facts, Ran, Tool};
 use crate::profiles::worktree;
 
 /// The part of the reference that says where a run runs.
@@ -106,13 +106,15 @@ pub(super) struct StateAt {
 
 /// What an apply hands its runs beside the operation's own: the verified
 /// version, the folder that holds its files, the file that holds its
-/// notes, where the definition names them, and the file that holds its
-/// proof.
+/// notes, where the definition names them, the file that holds its
+/// proof, and whether its runs may ask the person at timber's terminal,
+/// which the command says and no run finds out for itself.
 pub struct Applying<'a> {
     pub version: &'a Verified,
     pub files: &'a Path,
     pub notes: Option<&'a Path>,
     pub proof: &'a Path,
+    pub asks: bool,
 }
 
 /// One credential as an operation hands it to its runs.
@@ -514,8 +516,8 @@ impl Operation<'_> {
 
     /// Each of `runs` run in order, in the operation's folder, and what
     /// the last one printed on its standard output; for an apply,
-    /// `applying` handed to each, with one moment for all, and, where
-    /// timber runs in a terminal, the terminal, so what it printed there
+    /// `applying` handed to each, with one moment for all, and, where it
+    /// says that a person is asked, timber's terminal, so what it printed there
     /// is the person's and none is answered. The first run that exits
     /// other than zero, or cannot start, answers unreadable naming its
     /// command, whether it was to read or to deploy, and carrying its words, and no later run is run.
@@ -528,7 +530,7 @@ impl Operation<'_> {
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
             .collect();
-        let terminal = applying.is_some() && in_terminal();
+        let terminal = applying.is_some_and(|applying| applying.asks);
         let asking = &self.runs.definition.asking;
         let asking = if terminal {
             &asking.terminal
@@ -689,7 +691,7 @@ mod tests {
     use super::super::definition;
     use super::*;
     use crate::credentials::file::stand_in::{given, held, refusing};
-    use crate::profiles::run::stand_in::{at_terminal, StandIn};
+    use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::under_env;
 
     const TOKEN: &str = "cf-token-9a8b7c";
@@ -786,7 +788,7 @@ mod tests {
     }
 
     #[test]
-    fn an_apply_in_a_terminal_has_it_and_asking_stands_for_each_case() {
+    fn an_apply_that_asks_has_the_terminal_and_asking_stands_for_each_case() {
         let tool = StandIn::quiet("tool");
         let definition = read(
             "apply = [[\"tool\", \"plan\"], [\"tool\", \"deploy\", \"{{asking}}\", \"{{stage}}\"]]\n\
@@ -795,13 +797,14 @@ mod tests {
              [read]\nrun = [[\"tool\", \"status\"]]\nindex = \"/index\"\nat = \"/at\"\n",
         );
         let version = version();
-        let applying = Applying {
-            version: &version,
-            files: Path::new("/tmp/the-files"),
-            notes: None,
-            proof: Path::new("/tmp/the-proof/proof.json"),
-        };
-        let operated = |runs: &Runs<'_>| {
+        let operated = |asks: bool, runs: &Runs<'_>| {
+            let applying = Applying {
+                version: &version,
+                files: Path::new("/tmp/the-files"),
+                notes: None,
+                proof: Path::new("/tmp/the-proof/proof.json"),
+                asks,
+            };
             let operation = runs.begin().unwrap();
             operation.run(&definition.apply, Some(&applying)).unwrap();
             operation
@@ -809,8 +812,12 @@ mod tests {
                 .unwrap();
         };
         let settings = json!({ "stage": "production" });
-        at_terminal(|| operating(&definition, settings.clone(), &Given::none(), operated));
-        operating(&definition, settings, &Given::none(), operated);
+        for asks in [true, false] {
+            let none = Given::none();
+            operating(&definition, settings.clone(), &none, |runs| {
+                operated(asks, runs)
+            });
+        }
         let ran: Vec<(Vec<String>, bool)> = tool
             .calls()
             .iter()
@@ -1053,6 +1060,7 @@ mod tests {
                 files,
                 notes: None,
                 proof: Path::new("/tmp/the-proof/proof.json"),
+                asks: false,
             };
             operation.run(&definition.apply, Some(&applying)).unwrap();
             operation
@@ -1123,6 +1131,7 @@ mod tests {
                 files: Path::new("/tmp/the-files"),
                 notes: None,
                 proof: file,
+                asks: false,
             };
             operation.install().unwrap();
             operation.run(&definition.apply, Some(&applying)).unwrap();

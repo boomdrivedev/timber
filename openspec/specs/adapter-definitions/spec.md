@@ -802,17 +802,16 @@ the same, with the exit code.
 
 ### Requirement: An apply's runs have timber's terminal where it runs in one
 
-Where timber runs in a terminal, its standard input one, each run of an
-apply SHALL have it: the run's standard input and output SHALL be
-timber's own, so the person there sees what it shows and answers what
-it asks, and its standard error SHALL be shown there as it is kept. With
-no terminal, as in a job, each run's standard input SHALL be
-`/dev/null` and its output SHALL be kept. A read's runs and a code's
-roles SHALL never have the terminal, since timber reads what they print.
+Where a person is there to ask, each run of an apply SHALL have timber's
+terminal: the run's standard input and output SHALL be timber's own, so the
+person sees what it shows and answers what it asks, and its standard error
+SHALL be shown there as it is kept. In every other apply, each run's standard
+input SHALL be `/dev/null` and its output SHALL be kept. A read's runs and a
+code's roles SHALL never have the terminal, since timber reads what they print.
 
 #### Scenario: An apply in a terminal
 
-- **WHEN** a definition names `apply = [["tool", "deploy"]]`, and `timber apply` runs in a terminal
+- **WHEN** a definition names `apply = [["tool", "deploy"]]`, and a person runs `timber apply` in a terminal without `--yes`
 - **THEN** the standard input and output of `tool` are the terminal, so it shows its plan and reads the person's answer there, and the apply answers as `tool` exits
 
 #### Scenario: The same apply with no terminal
@@ -825,20 +824,32 @@ roles SHALL never have the terminal, since timber reads what they print.
 - **WHEN** `timber apply` runs in a terminal, and the definition's read runs
 - **THEN** no run of the read has the terminal, and timber reads the last run's standard output
 
+### Requirement: The command alone says whether an apply's runs ask a person
+
+`timber apply` SHALL hand its target whether a person is there to ask, and no
+run SHALL find it out for itself. One is there where timber's standard input
+and standard output are a terminal, it runs in no CI job, and the run carries
+no yes. `--yes` is one, and so is a start that the file of `--params` gives.
+
+#### Scenario: An apply that carries its yes, in a terminal
+
+- **WHEN** `timber apply --yes`, or an apply whose start `--params` gives, runs in a terminal
+- **THEN** the standard input of each run is `/dev/null`, and it asks nobody
+
 ### Requirement: A definition says what an apply's run is given in a terminal and in a job
 
 A definition MAY name `asking`, a table of at most `terminal` and `job`,
 each a list of strings. An apply's run MAY name `{{asking}}` as a whole
 argument but its program: one argument for each item of
-`asking.terminal` where timber runs in a terminal, and of `asking.job`
-where it runs with none. So one apply runs the same runs in both places,
+`asking.terminal` where the run has timber's terminal, and of `asking.job`
+in every other run. So one apply runs the same runs in both places,
 and only the asking differs. Any other `{{asking}}` or `asking`, or
 `asking` beside `code`, SHALL make the definition unreadable naming it.
 
 #### Scenario: Yes in a job alone
 
 - **WHEN** a definition names `apply = [["tool", "deploy", "{{asking}}"]]` and `asking = { job = ["--yes"] }`
-- **THEN** `tool` is given `deploy` alone where `timber apply` runs in a terminal, and `deploy` and `--yes` where it runs with none
+- **THEN** `tool` is given `deploy` alone where a person runs `timber apply` in a terminal without `--yes`, and `deploy` and `--yes` where it runs with no terminal, in a job, with `--yes` or by `--params`
 
 #### Scenario: Asking inside an argument
 

@@ -28,7 +28,8 @@
 //! At a terminal a person sees what the apply changes before it puts the
 //! version live, and is asked ([`question`]). `--yes` skips the question
 //! alone. With `--json`, in a job or with no terminal it asks and shows
-//! nothing.
+//! nothing. The target's own program asks only where a person is there and
+//! the run carries no yes ([`may_ask`]).
 //!
 //! Where the landing's remote does not answer, the policy is known only as
 //! last read. A person at the terminal is told so and may type their yes to
@@ -63,7 +64,8 @@
 //! (a-ci-jobs-command-answers-after-its-writes-reach-the-cloud).
 //!
 //! `--params` gives the drive, the component, the installation and the start
-//! from a file, as a kind's launch carries them ([`params`]). It is no yes.
+//! from a file, as a kind's launch carries them ([`params`]). It is no yes to
+//! timber's own question, and the target's program asks nothing under it.
 
 use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
@@ -175,6 +177,13 @@ pub fn run(args: &ApplyArgs, binding: &SeamResult<Binding>, at: &Path, out: &mut
     let mut typed = question::typed;
     let person = question::person_there().then_some(&mut typed as &mut Typed<'_>);
     run_before(args, binding, at, out, person)
+}
+
+/// Whether the target's own program may ask too, `there` being whether a person
+/// is ([`question::person_there`]): a run that carries its yes, by `--yes` or as a
+/// start that a launch's file gives, asks nobody.
+fn may_ask(args: &ApplyArgs, there: bool) -> bool {
+    there && !args.yes && args.params.is_none()
 }
 
 /// Whether timber runs in a CI job, where the cloud starts each apply.
@@ -449,6 +458,11 @@ fn run_before(
     out: &mut dyn Write,
     person: Option<&mut Typed<'_>>,
 ) -> i32 {
+    if let Ok(Binding { seams, .. }) = binding {
+        let asks = may_ask(args, person.is_some());
+        seams.adapters.asks(asks);
+        seams.targets.values().for_each(|target| target.asks(asks));
+    }
     let drive = binding.as_ref().ok().map(|b| &b.drive);
     let mut person = person.filter(|_| !args.json);
     let mut as_of = None;
@@ -1040,7 +1054,7 @@ mod tests {
 
     use super::*;
     use crate::commands::MOMENT;
-    use crate::profiles::run::stand_in::StandIn;
+    use crate::profiles::run::stand_in::{at_terminal, StandIn};
     use crate::profiles::run::{under_env, Call, Ran};
     use crate::profiles::target::adapter::cloudflare_workers::checks;
     use crate::{profiles, Cli};
@@ -2687,6 +2701,16 @@ mod tests {
         /// one to each question: the exit code, what it printed, and how
         /// many questions were answered.
         fn run_before(&self, args: &[&str], answers: &[&str]) -> (i32, String, usize) {
+            self.run_before_over(self.binding(), args, answers)
+        }
+
+        /// The same over `binding`.
+        fn run_before_over(
+            &self,
+            binding: Binding,
+            args: &[&str],
+            answers: &[&str],
+        ) -> (i32, String, usize) {
             let mut cli = parsed(args).expect("the arguments parse");
             cli.take_params(&self.repo).expect("the file is read");
             let crate::Command::Apply(args) = &cli.command else {
@@ -2700,8 +2724,7 @@ mod tests {
                 answer
             };
             let mut out = Vec::new();
-            let binding = Ok(self.binding());
-            let code = run_before(args, &binding, &self.repo, &mut out, Some(&mut typed));
+            let code = run_before(args, &Ok(binding), &self.repo, &mut out, Some(&mut typed));
             (code, String::from_utf8(out).unwrap(), answered)
         }
 
@@ -3022,6 +3045,111 @@ mod tests {
         let (code, printed, answered) = s.run_before(&args, &[]);
         assert_eq!((code, answered), (render::OK, 0), "{printed}");
         assert!(s.handed(), "{printed}");
+    }
+
+    // Requirement: The alchemy adapter's deploy asks in a terminal and is given
+    // yes in a job
+
+    /// `live`, a stage of an Alchemy program.
+    fn stage() -> Scratch {
+        let s = Scratch::new();
+        s.declares("live", "beta", "alchemy", json!({ "stage": "production" }));
+        fs::write(s.repo.join("bun.lock"), "{}\n").unwrap();
+        s
+    }
+
+    /// A stand-in `bun` whose Alchemy keeps what a deploy of the stage puts there.
+    fn alchemy() -> StandIn {
+        let kept = RefCell::new(None::<String>);
+        StandIn::new("bun", move |call: &Call| {
+            let args = call.args_text();
+            let asked = args.iter().skip_while(|arg| *arg != "alchemy").skip(1);
+            let asked: Vec<&str> = asked.map(String::as_str).collect();
+            Ok(match asked[..] {
+                ["deploy", ..] => {
+                    let index = call.var("TIMBER_INDEX").expect("the version's index");
+                    *kept.borrow_mut() = Some(index.to_string_lossy().into_owned());
+                    Ran::exited(0, "", "")
+                }
+                ["state", "read", ..] => match &*kept.borrow() {
+                    Some(index) => {
+                        let read = json!({ "timber": { "index": index, "at": CONVERGED } });
+                        Ran::exited(0, read.to_string(), "")
+                    }
+                    None => Ran::exited(0, "null\n", ""),
+                },
+                ["state", "list", stage, ..] => {
+                    Ran::exited(1, "", format!("{stage}: path does not exist\n"))
+                }
+                _ => Ran::exited(0, "", ""),
+            })
+        })
+    }
+
+    /// Whether the one deploy that `bun` ran was given `--yes`, and whether it had
+    /// the terminal.
+    fn deployed(bun: &StandIn) -> (bool, bool) {
+        let mut calls = bun.calls();
+        calls.retain(|call| call.args_text().iter().any(|arg| arg == "deploy"));
+        let [deploy] = <[Call; 1]>::try_from(calls).expect("one deploy");
+        let yes = deploy.args_text().iter().any(|arg| arg == "--yes");
+        (yes, deploy.terminal)
+    }
+
+    /// Each run is in a terminal, and timber's own question stands beside a file
+    /// with no `--yes`.
+    #[test]
+    fn alchemy_asks_nobody_where_the_run_carries_its_yes() {
+        let runs: [(&[&str], bool, &[&str]); 4] = [
+            (&["--yes"], true, &[]),
+            (&[], true, &["y"]),
+            (&["--json"], true, &[]),
+            (&["live", "--yes"], false, &[]),
+        ];
+        for (words, by_file, answers) in runs {
+            let s = stage();
+            let bun = alchemy();
+            let file = s.launch("live");
+            let mut args = vec!["apply"];
+            args.extend(words);
+            if by_file {
+                s.starts("live");
+                args.extend(["--params", &file]);
+            }
+            let binding = s.binding_of_targets();
+            let (code, printed, answered) =
+                at_terminal(|| s.run_before_over(binding, &args, answers));
+            assert_eq!(
+                (code, answered),
+                (render::OK, answers.len()),
+                "{args:?}: {printed}"
+            );
+            assert_eq!(deployed(&bun), (true, false), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn alchemy_asks_a_person_at_a_terminal_who_gave_no_yes() {
+        let s = stage();
+        let bun = alchemy();
+        let binding = s.binding_of_targets();
+        let (code, printed, answered) =
+            at_terminal(|| s.run_before_over(binding, &["apply", "live"], &["y"]));
+        assert_eq!((code, answered), (render::OK, 1), "{printed}");
+        assert_eq!(deployed(&bun), (false, true));
+    }
+
+    /// A job asks nobody, also where its stdin is a terminal.
+    #[test]
+    fn alchemy_asks_nobody_in_a_job() {
+        let s = stage();
+        s.starts("live");
+        let bun = alchemy();
+        let binding = Ok(s.binding_of_targets());
+        let args = ["apply", "live", "--start", START];
+        let (code, printed) = at_terminal(|| in_a_job(|| s.run_over(&binding, &args)));
+        assert_eq!(code, render::OK, "{printed}");
+        assert_eq!(deployed(&bun), (true, false));
     }
 
     #[test]

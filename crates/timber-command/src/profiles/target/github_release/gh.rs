@@ -745,6 +745,7 @@ mod tests {
                 files: &files,
                 notes: Some(&notes),
                 proof: Path::new("/tmp/the-proof/proof.json"),
+                asks: false,
             };
             let roles = Roles::new(&operation, apply.then_some(&applying));
             let at = At {

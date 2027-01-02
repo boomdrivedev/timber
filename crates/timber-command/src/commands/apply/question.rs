@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use timber_core::{ApplyShown, PolicyShown, RunsBefore};
 use timber_seams::{printable, Version};
 
+use super::in_job;
 use crate::commands::now;
 use crate::profiles::run::in_terminal;
 use crate::render;
@@ -17,10 +18,10 @@ use crate::render;
 pub(super) type Typed<'t> = dyn FnMut() -> Option<String> + 't;
 
 /// Whether a person is there to be shown and asked: timber's stdin and its
-/// stdout are a terminal, and it runs in no job.
+/// stdout are a terminal, and it runs in no job. An apply asks this here alone,
+/// and hands on what it answers.
 pub(super) fn person_there() -> bool {
-    let job = std::env::var_os("GITHUB_ACTIONS").is_some_and(|set| set == "true");
-    in_terminal() && io::stdout().is_terminal() && !job
+    in_terminal() && io::stdout().is_terminal() && !in_job()
 }
 
 /// A line that the person types at timber's own terminal.

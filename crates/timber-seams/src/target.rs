@@ -359,6 +359,12 @@ pub trait Target {
     /// of the repository than the one that it was bound in, and with none, in that
     /// one again. A target that runs nothing in a checkout has nothing to do.
     fn run_in(&self, _checkout: Option<&Path>) {}
+
+    /// From now a program that an apply runs may ask the person at timber's
+    /// terminal, where `person` says that the command has one there who gave no yes
+    /// yet. Until it is called, and where it says none, each asks nothing. A target
+    /// that runs no program that asks has nothing to do.
+    fn asks(&self, _person: bool) {}
 }
 
 /// The binding's one maker of targets from the repository's definitions
@@ -377,6 +383,9 @@ pub trait Adapters {
     /// From now each target that this makes runs in `checkout`, as
     /// [`Target::run_in`] says.
     fn run_in(&self, _checkout: Option<&Path>) {}
+
+    /// From now each target that this makes asks as [`Target::asks`] says.
+    fn asks(&self, _person: bool) {}
 }
 
 #[cfg(test)]
