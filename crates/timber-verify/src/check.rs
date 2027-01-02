@@ -1092,7 +1092,8 @@ pub fn placed(
 
 /// `head`, a move whose signer is told, checked as every check of a move
 /// checks it, in this order: made as its kind is ([`ran`]), at a
-/// place in its chain that a move can be at ([`placed`]), to a version whose
+/// place in its chain that a move can be at ([`placed`]), to a version that
+/// is not withdrawn ([`Judging::not_withdrawn`]), whose
 /// build record it asks ([`Judging::built_for`]) and names an address
 /// ([`Judging::addressed`]), and the version judged
 /// against the claims each version requires and the channel's own, as of
@@ -1158,6 +1159,8 @@ fn checked(checking: &Checking<'_>, head: &Head<'_>, may_go_back: bool) -> SeamR
             acted: false,
         },
     )?;
+    let channel = &head.listed.channel;
+    judging.not_withdrawn(checking, channel, Some(&promotion.policy.revision))?;
     judging.addressed(checking)?;
     judging.built_for(
         checking.signers,
@@ -1167,7 +1170,6 @@ fn checked(checking: &Checking<'_>, head: &Head<'_>, may_go_back: bool) -> SeamR
         head.required,
         head.asker,
     )?;
-    let channel = &head.listed.channel;
     if may_go_back && head.asker == Asker::Person {
         let earlier = match &promotion.predecessor {
             Some(last) => checking
@@ -1338,6 +1340,35 @@ impl Judging {
             repository,
             component: Some(&self.component),
         }
+    }
+
+    /// No channel moves to a version that the default branch's policy
+    /// withdraws: refused [`Why::Withdrawn`] naming `channel`, the version,
+    /// the policy's revision and its reason. Every move of a channel asks it,
+    /// the policy's and a person's, forward and back: a new one with no
+    /// `named`, and a recorded one with the revision of the policy that it
+    /// names ([`Versions::withdrawn`](crate::checking::Versions::withdrawn))
+    /// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    pub fn not_withdrawn(
+        &self,
+        checking: &Checking<'_>,
+        channel: &ChannelId,
+        named: Option<&Revision>,
+    ) -> SeamResult<()> {
+        let versions = checking.versions;
+        let Some(withdrawal) = versions.withdrawn(&self.component, &self.version, named)? else {
+            return Ok(());
+        };
+        Err(SeamError::refused(
+            &Source::new(Seam::Policy, BOUND),
+            Why::Withdrawn {
+                channel: channel.clone(),
+                version: self.version.clone(),
+                revision: withdrawal.revision,
+                reason: withdrawal.reason,
+            },
+            None,
+        ))
     }
 
     /// The version names where it was built from: refused

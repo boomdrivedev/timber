@@ -98,7 +98,12 @@ fn registered(world: &World) -> Digest {
 
 /// `stable`'s answer to the policy's move on the publish of `version`, which
 /// `signer` makes.
-fn follow(seams: &Seams, world: &World, signer: &str, version: &str) -> SeamResult<Promoted> {
+pub(crate) fn follow(
+    seams: &Seams,
+    world: &World,
+    signer: &str,
+    version: &str,
+) -> SeamResult<Promoted> {
     world.fakes.signer.hold(&SignerId::new(signer));
     let ask = FollowPublish {
         branch: world.main.clone(),

@@ -204,6 +204,24 @@ show that none was left out
 - **WHEN** `stable` requires no check, and every other check counts its move
 - **THEN** the move counts
 
+### Requirement: A move to a withdrawn version is refused by what the records show
+
+Where the newest policy record's policy withdraws the version that a move names,
+the move SHALL be refused as withdrawn where it names that policy's revision, and
+otherwise for want of a signed head, naming the version and the reason, since no
+record given shows whether the move came before the withdrawal
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it@1079a0da1f97`).
+
+#### Scenario: The move names the policy that withdraws the version
+
+- **WHEN** the newest policy withdraws `0.2.0`, and a move to `0.2.0` names that policy's revision
+- **THEN** the move is refused as withdrawn, naming the revision and the reason
+
+#### Scenario: The move names an older policy
+
+- **WHEN** the newest policy withdraws `0.2.0`, and a move to `0.2.0` names an older revision
+- **THEN** the move is refused naming `0.2.0`, the reason and the signed head that it lacks
+
 ### Requirement: Moves are ordered by the predecessor each one names
 
 The check SHALL order the moves by the predecessor that each one's signed

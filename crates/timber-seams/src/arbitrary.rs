@@ -727,6 +727,14 @@ pub(crate) fn why() -> impl Strategy<Value = Why> {
             channel,
             promotes_from
         }),
+        (channel(), version(), revision(), word()).prop_map(
+            |(channel, version, revision, reason)| Why::Withdrawn {
+                channel,
+                version,
+                revision,
+                reason,
+            }
+        ),
         (channel(), signer(), signers(), of(revision())).prop_map(
             |(channel, asker, approvers, waits)| Why::NotApprover {
                 channel,

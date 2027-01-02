@@ -81,6 +81,12 @@ pub struct Declarations {
     pub components: Vec<Component>,
     pub tasks: BTreeMap<OutputName, BuildTask>,
     pub projections: BTreeMap<ComponentName, BTreeMap<OutputName, Ecosystem>>,
+    /// The versions that each component withdraws, in the order the policy
+    /// writes them; a component that withdraws none is not among them, and
+    /// where none does this is left out of the JSON
+    /// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub withdrawn: BTreeMap<ComponentName, Vec<Withdrawn>>,
     /// The policy file a revision that holds none lacks, as the policy
     /// profile names it, beside the one component such a revision
     /// declares; none for a revision that holds one, and then left out of
@@ -88,6 +94,16 @@ pub struct Declarations {
     /// (`the-policy-seam-answers-the-repositorys-declarations`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lacks: Option<String>,
+}
+
+/// A version that the policy withdraws: it stays published, and no channel
+/// moves to it
+/// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Withdrawn {
+    pub version: crate::Version,
+    /// Why, as the policy writes it.
+    pub reason: String,
 }
 
 impl Declarations {
@@ -107,6 +123,7 @@ impl Declarations {
             }],
             tasks: BTreeMap::new(),
             projections: BTreeMap::from([(name, BTreeMap::new())]),
+            withdrawn: BTreeMap::new(),
             rule,
             lacks: None,
         }
@@ -120,6 +137,17 @@ impl Declarations {
         output: &OutputName,
     ) -> Option<&Ecosystem> {
         self.projections.get(component)?.get(output)
+    }
+
+    /// The entry by which `component` withdraws `version`; `None` where it
+    /// does not.
+    pub fn withdraws(
+        &self,
+        component: &ComponentName,
+        version: &crate::Version,
+    ) -> Option<&Withdrawn> {
+        let listed = self.withdrawn.get(component)?;
+        listed.iter().find(|entry| entry.version == *version)
     }
 
     /// `output` with the build task the declarations name for it, as the

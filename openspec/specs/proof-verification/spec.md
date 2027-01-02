@@ -321,7 +321,7 @@ doesn't show this landing, such as a run's at another commit, SHALL NOT change i
 
 Each entry of `not_checked` in the JSON SHALL be an object of `why`, the words for a
 person, and `kind`, a fixed word: `person`, `bound`, `landing`, `soak`, `check`,
-`key_service` or `claim`
+`key_service`, `claim` or `withdrawn`
 (`every-tool-prints-an-error-in-one-json-form@964c1dff6018`).
 
 #### Scenario: A person's way back
@@ -338,6 +338,18 @@ person, and `kind`, a fixed word: `person`, `bound`, `landing`, `soak`, `check`,
 
 - **WHEN** a publish moved the channel on after a person's way back, and `--from` names the move before the way back
 - **THEN** the last move counts, and the exit is 0
+
+### Requirement: A version that the reader's policy withdraws is not checked
+
+Where the reader's policy withdraws the last move's version, the last move SHALL be
+not checked, its `kind` `withdrawn`, with the policy's reason, since no file shows
+whether the move came before the withdrawal
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it@1079a0da1f97`).
+
+#### Scenario: The last move's version is withdrawn
+
+- **WHEN** the reader's policy withdraws `1.1.0`, and the last move took the channel to `1.1.0` with every claim that the policy asks
+- **THEN** the last move is not checked, `withdrawn` is the one `kind`, and the exit is 1
 
 ### Requirement: A person's move by no listed key is a claim
 

@@ -9,7 +9,7 @@
 use serde::Serialize;
 use timber_seams::{
     ActRefused, Chain, ChannelId, Check, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
-    InstallationName, Policy, Read, Revision, SeamResult, Signer, Verdicts,
+    InstallationName, Policy, Read, Revision, SeamResult, Signer, Verdicts, Version,
 };
 
 use crate::landed::{Judging, Landed};
@@ -41,6 +41,19 @@ pub trait Versions {
     fn landed(&self, _revision: &Revision) -> SeamResult<Option<Landed>> {
         Ok(None)
     }
+    /// The withdrawal that stops a move to `version` of `component`, read in
+    /// the default branch's policy: for a move that is made now, at its
+    /// newest landing, and for one that `named` the revision of its policy,
+    /// at that revision, so a channel at a version that is withdrawn since
+    /// stays there. None where no policy withdraws it. It has no answer of
+    /// its own here: each reader says what it cannot tell
+    /// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    fn withdrawn(
+        &self,
+        component: &ComponentName,
+        version: &Version,
+        named: Option<&Revision>,
+    ) -> SeamResult<Option<Withdrawal>>;
     /// Every signed result recorded at `revision` itself, and how they were
     /// read, asked for `checks`, which a channel requires of the version
     /// (timber-asks-for-the-checks-that-a-channel-requires-of-a-version).
@@ -49,6 +62,30 @@ pub trait Versions {
     /// could be a failure
     /// (a-follower-counts-a-move-only-under-a-head-that-proves-it-holds-every-record).
     fn checks_at(&self, revision: &Revision, checks: &[Check]) -> SeamResult<Verdicts>;
+}
+
+/// A version withdrawn: the revision whose policy lists it, and why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Withdrawal {
+    pub revision: Revision,
+    pub reason: String,
+}
+
+impl Withdrawal {
+    /// The withdrawal of `version` of `component` by the policy at
+    /// `revision`, as `policy` reads it; none where it lists none.
+    pub fn at(
+        policy: &dyn Policy,
+        revision: &Revision,
+        (component, version): (&ComponentName, &Version),
+    ) -> SeamResult<Option<Withdrawal>> {
+        let declared = policy.declarations(revision)?;
+        let listed = declared.withdraws(component, version);
+        Ok(listed.map(|entry| Withdrawal {
+            revision: revision.clone(),
+            reason: entry.reason.clone(),
+        }))
+    }
 }
 
 /// The channels' chains and what the installations did, as the drive store

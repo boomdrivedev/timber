@@ -30,7 +30,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Count, Found, Head, Judging, Placing, Reading};
-use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions};
+use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions, Withdrawal};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::followed::{bytes_of, order};
 use crate::index;
@@ -472,6 +472,9 @@ pub enum UnshownKind {
     /// Who signed the last move, or a claim that the policy asks for, where
     /// the envelope names a person whose keys the policy does not hold.
     Claim,
+    /// Whether the last move came before the version was withdrawn, where the
+    /// reader's policy withdraws it.
+    Withdrawn,
 }
 
 impl UnshownKind {
@@ -935,6 +938,15 @@ fn unshown(not: &SeamError) -> Option<Unshown> {
                 branch,
                 ..
             } => Some(landing(signer, branch)),
+            Why::Withdrawn {
+                version, reason, ..
+            } => {
+                let said = format!(
+                    "whether the last move came before {version} was withdrawn: the policy \
+                     withdraws it ({reason}), and no file shows since when"
+                );
+                Some(UnshownKind::Withdrawn.told(said))
+            }
             Why::NotAMember { signer, .. } => Some(UnshownKind::Person.told(a_persons(signer))),
             _ => None,
         },
@@ -1623,6 +1635,8 @@ impl Checker<'_> {
             Ok(judging) => judging,
             Err(not) => return passed(Err(not)).map(|()| Vec::new()),
         };
+        let (channel, named) = (&self.listed.channel, Some(&promotion.policy.revision));
+        passed(judging.not_withdrawn(&checking, channel, named))?;
         passed(judging.addressed(&checking))?;
         passed(judging.built_for(
             self.signers,
@@ -1634,7 +1648,6 @@ impl Checker<'_> {
         ))?;
         let back = check::back(promotion.from.as_ref(), &promotion.to);
         let mut under = check::for_cause(required, promotion.cause.as_ref(), back);
-        let channel = &self.listed.channel;
         loop {
             let count = match judging.judge(&checking, (channel, &under)) {
                 Ok(count) => count,
@@ -1730,6 +1743,18 @@ impl Versions for Checker<'_> {
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         let claims = self.claims.get(digest).into_iter().flatten();
         Ok(claims.map(|envelope| (*envelope).clone()).collect())
+    }
+
+    /// By the reader's own policy, which is no revision that a move can name,
+    /// so whether a withdrawal there came first is never shown ([`unshown`]).
+    fn withdrawn(
+        &self,
+        component: &ComponentName,
+        version: &Version,
+        _named: Option<&Revision>,
+    ) -> SeamResult<Option<Withdrawal>> {
+        let read_at = self.landed.revision();
+        Withdrawal::at(self.policy(), read_at, (component, version))
     }
 
     /// Never asked, since each required check is taken out before the

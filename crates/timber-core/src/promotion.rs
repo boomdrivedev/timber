@@ -863,6 +863,7 @@ fn recording(
     );
     check::names_revision(&revision, gathered.located()?.landed.revision())?;
     let judging = gathered.read()?;
+    judging.not_withdrawn(&gathered.checking(), channel, None)?;
     judging.addressed(&gathered.checking())?;
     judging.built_for(
         &seams.signers,
@@ -1213,6 +1214,11 @@ fn prepare(
             });
         }
     }
+
+    // A version that the default branch's policy withdraws takes no channel
+    // anywhere but where it is, whoever asks
+    // (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    judging.not_withdrawn(&gathered.checking(), channel, None)?;
 
     // A bound channel takes only what its bound channel, of its own
     // component, held, as every check of a move tells it

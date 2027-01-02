@@ -22,7 +22,7 @@ fn said(text: &str) -> Vec<String> {
 /// Each table that the file is held to: the lines before a key of it, `%`
 /// standing where the key is written, the table as an answer names it, and
 /// its keys.
-const TABLES: [(&str, Option<&str>, &Keys); 41] = [
+const TABLES: [(&str, Option<&str>, &Keys); 42] = [
     ("%", None, &TOP),
     ("[signers.main]\n%", Some("[signers.main]"), &SIGNER),
     ("[roots.acme]\n%", Some("[roots.acme]"), &ROOT),
@@ -122,6 +122,11 @@ const TABLES: [(&str, Option<&str>, &Keys); 41] = [
         &DEFINITION_TELL,
     ),
     ("[[component]]\n%", Some("[[component]]"), &COMPONENT),
+    (
+        "[[component]]\nname = \"web\"\nwithdrawn = [{ % }]",
+        Some("[[component]] web withdrawn"),
+        &WITHDRAWN,
+    ),
     (
         "[[component]]\nname = \"web\"\nprojections = { site = { % } }",
         Some("[[component]] web projections.site"),

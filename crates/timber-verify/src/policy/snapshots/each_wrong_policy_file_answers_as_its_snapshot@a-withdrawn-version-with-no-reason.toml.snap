@@ -1,0 +1,10 @@
+---
+source: crates/timber-verify/src/policy/tests.rs
+expression: "asked(&text, &givens, held.as_deref())"
+input_file: crates/timber-verify/src/policy/wrong/a-withdrawn-version-with-no-reason.toml
+---
+acceptance, layout, upstream packages, channels, the channel beta, installations, cache, declarations, domains: the policy (policy file) could not read .config/timber.toml at c0ffee0000000000000000000000000000000000; it said: TOML parse error at line 7, column 14
+  |
+7 | withdrawn = [{ version = "1.0.0" }]
+  |              ^^^^^^^^^^^^^^^^^^^^^
+missing field `reason`

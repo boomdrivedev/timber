@@ -1,0 +1,7 @@
+# A withdrawn version whose reason is white space.
+[[component]]
+name = "lib"
+outputs = ["lib-pack"]
+paths = ["crates/lib/**"]
+prefix = "lib-v"
+withdrawn = [{ version = "1.0.0", reason = " " }]
