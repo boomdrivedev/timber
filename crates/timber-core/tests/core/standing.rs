@@ -11,9 +11,9 @@ use timber_seams::{
     NamedSigner, Revision, SeamError, Signer as _, SignerId, Why,
 };
 
-use crate::world::{acme, chuck, CHUCK, MEMBER};
+use crate::world::{acme, casey, CASEY, MEMBER};
 
-/// The fakes with `chuck` a member whose key `acme`'s ledger holds.
+/// The fakes with `casey` a member whose key `acme`'s ledger holds.
 struct Acts {
     fakes: Fakes,
     member: Member,
@@ -23,14 +23,14 @@ impl Acts {
     fn new() -> Acts {
         let fakes = Fakes::new();
         let member = person(MEMBER);
-        fakes.member(&SignerId::new(CHUCK), &member, &acme());
+        fakes.member(&SignerId::new(CASEY), &member, &acme());
         Acts { fakes, member }
     }
 
-    /// A promotion that `chuck` signed, saying `says`, held nowhere yet.
+    /// A promotion that `casey` signed, saying `says`, held nowhere yet.
     fn signed(&self, says: &str) -> Envelope {
-        let chuck = SignerId::new(CHUCK);
-        self.fakes.signer.hold(&chuck);
+        let casey = SignerId::new(CASEY);
+        self.fakes.signer.hold(&casey);
         self.fakes
             .signer
             .sign(
@@ -41,7 +41,7 @@ impl Acts {
                     build: None,
                     body: serde_json::json!({ "says": says }),
                 },
-                &chuck,
+                &casey,
             )
             .unwrap()
     }
@@ -56,7 +56,7 @@ impl Acts {
 
     fn made(&self) -> Made {
         Made {
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             expired: false,
             ran: None,
             member: Some(self.member.clone()),
@@ -64,7 +64,7 @@ impl Acts {
     }
 
     fn stands(&self, act: &Envelope) -> Stands {
-        stands(&self.fakes.seams(), &[chuck()], &self.made(), &act.digest()).unwrap()
+        stands(&self.fakes.seams(), &[casey()], &self.made(), &act.digest()).unwrap()
     }
 
     fn fingerprint(&self) -> String {
@@ -112,7 +112,7 @@ fn an_act_that_waits_counts_on_its_host_and_at_no_gate() {
             store,
             drive,
         } => {
-            assert_eq!((signer.as_str(), named), (CHUCK, act.digest()));
+            assert_eq!((signer.as_str(), named), (CASEY, act.digest()));
             assert_eq!((Some(store), Some(drive)), (stands.store, stands.drive));
         }
         other => panic!("refused for {other:?}"),
@@ -125,7 +125,7 @@ fn an_act_that_waits_counts_on_its_host_and_at_no_gate() {
 fn an_act_of_a_key_revoked_first_or_never_held_counts_for_nothing() {
     let acts = Acts::new();
     let act = acts.recorded();
-    let (signer, key) = (SignerId::new(CHUCK), acts.fingerprint());
+    let (signer, key) = (SignerId::new(CASEY), acts.fingerprint());
     for (standing, expected) in [
         (
             Standing::Revoked { entry: 28 },
@@ -200,7 +200,7 @@ fn an_act_is_asked_of_the_domain_its_signers_root_pins() {
 fn a_ledger_the_host_lacks_is_unreadable_and_a_hosts_key_is_no_persons() {
     let acts = Acts::new();
     let act = acts.recorded();
-    let mut elsewhere = chuck();
+    let mut elsewhere = casey();
     let domain = Digest::of(b"another account's first entry");
     elsewhere.root.as_mut().unwrap().domain = domain.clone();
     match stands(
@@ -210,7 +210,7 @@ fn a_ledger_the_host_lacks_is_unreadable_and_a_hosts_key_is_no_persons() {
         &act.digest(),
     ) {
         Err(SeamError::Unreadable(u)) => {
-            for part in [CHUCK, "acme", domain.as_str()] {
+            for part in [CASEY, "acme", domain.as_str()] {
                 assert!(u.what.contains(part), "{}", u.what);
             }
         }
@@ -220,7 +220,7 @@ fn a_ledger_the_host_lacks_is_unreadable_and_a_hosts_key_is_no_persons() {
     let desk = NamedSigner {
         id: SignerId::new("desk"),
         root: None,
-        ..chuck()
+        ..casey()
     };
     let made = Made {
         signer: desk.id.clone(),

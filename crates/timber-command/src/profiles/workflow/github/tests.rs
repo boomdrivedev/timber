@@ -489,12 +489,12 @@ fn actions_one_installations_credential() {
 #[test]
 fn actions_an_installation_a_host_applies() {
     let mut fakes = Fakes::new();
-    naming(&mut fakes, "dash0", "deneb", &["DASH0_DASHBOARDS"]);
+    naming(&mut fakes, "dash0", "production", &["DASH0_DASHBOARDS"]);
     installed(
         &fakes,
         installation(
             Some("dashboards"),
-            "deneb",
+            "production",
             "dash0",
             json!({ "credential": "DASH0_DASHBOARDS" }),
             Some(AppliedBy::Kind("timber/apply".into())),

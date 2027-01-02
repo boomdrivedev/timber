@@ -219,8 +219,8 @@ A line SHALL narrow who may ask and never widen who signs (C.10,
 
 #### Scenario: beta moved back by a member
 
-- **WHEN** `beta` moved from `0.1.0` to `0.2.0`, `[signers.chuck]` is a member that may claim a promotion, and `timber promote --signed` is given a move of `beta` back to `0.1.0`, which `chuck` signed
-- **THEN** `beta` moves back to `0.1.0`, its claim the one `chuck` signed, naming `person` as its asker's kind
+- **WHEN** `beta` moved from `0.1.0` to `0.2.0`, `[signers.casey]` is a member that may claim a promotion, and `timber promote --signed` is given a move of `beta` back to `0.1.0`, which `casey` signed
+- **THEN** `beta` moves back to `0.1.0`, its claim the one `casey` signed, naming `person` as its asker's kind
 
 ### Requirement: An installation's channel is read as any channel
 

@@ -8,9 +8,9 @@
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
-//! [installations.dashboards.deneb]
+//! [installations.dashboards.production]
 //! channel = "stable"
-//! target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }
+//! target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }
 //! ```
 //!
 //! The token is the installation's, which the core reads through SecretSpec

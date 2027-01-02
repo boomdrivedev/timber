@@ -1,5 +1,5 @@
 # A credential named by a table in place of its name.
 api = "https://api.us-east-1.aws.dash0.com"
-dataset = "deneb"
+dataset = "production"
 credential = { path = "/run/SECRET/dash0" }
 dashboards = ["dashboards"]

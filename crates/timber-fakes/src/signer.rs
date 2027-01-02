@@ -602,7 +602,7 @@ mod tests {
         assert_eq!(signer.listing_of(&changed, SignedAs::Result), None);
     }
 
-    const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+    const CASEY: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
 
     /// The root `acme`, pinning a domain.
     fn acme() -> Root {
@@ -642,22 +642,22 @@ mod tests {
     /// seam-fakes: A member scripted.
     #[test]
     fn a_scripted_member_is_told_by_their_principal_and_their_key() {
-        let (signer, chuck) = (FakeSigner::new(), person(CHUCK));
-        signer.member(&SignerId::new("chuck"), &chuck, &acme());
-        let envelope = promoted(&signer, "chuck");
+        let (signer, casey) = (FakeSigner::new(), person(CASEY));
+        signer.member(&SignerId::new("casey"), &casey, &acme());
+        let envelope = promoted(&signer, "casey");
         assert_eq!(
-            signer.verify(&envelope, &[listed("chuck", Some(acme()))], SignedAs::Claim),
+            signer.verify(&envelope, &[listed("casey", Some(acme()))], SignedAs::Claim),
             Ok(Made {
-                signer: SignerId::new("chuck"),
+                signer: SignerId::new("casey"),
                 expired: false,
                 ran: None,
-                member: Some(chuck.clone()),
+                member: Some(casey.clone()),
             })
         );
-        assert_eq!(chuck.principal.as_str(), CHUCK);
+        assert_eq!(casey.principal.as_str(), CASEY);
         assert!(
             signer
-                .verify(&envelope, &[listed("chuck", None)], SignedAs::Claim)
+                .verify(&envelope, &[listed("casey", None)], SignedAs::Claim)
                 .is_err(),
             "a listing under no root told a member's signature"
         );

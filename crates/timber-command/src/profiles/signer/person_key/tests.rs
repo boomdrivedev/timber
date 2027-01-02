@@ -10,7 +10,7 @@ use weir_sign::soft::{Made as Soft, SoftKey, ABSENT};
 
 use super::*;
 
-const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+const CASEY: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
 const DANA: &str = "sha256:9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a9b0a";
 
 /// The digest of the domain that the root `acme` pins.
@@ -38,8 +38,8 @@ fn person(id: &str, principal: &str, kinds: &[ClaimKind]) -> NamedSigner {
     }
 }
 
-fn chuck() -> NamedSigner {
-    person("chuck", CHUCK, &[ClaimKind::Promotion])
+fn casey() -> NamedSigner {
+    person("casey", CASEY, &[ClaimKind::Promotion])
 }
 
 fn dana() -> NamedSigner {
@@ -51,7 +51,7 @@ fn desk(kinds: &[ClaimKind]) -> NamedSigner {
     NamedSigner {
         verified_by: line(&SoftKey::new(Soft::Plain, 40)).as_str().into(),
         root: None,
-        ..person("desk", CHUCK, kinds)
+        ..person("desk", CASEY, kinds)
     }
 }
 
@@ -87,13 +87,13 @@ fn signed_in(namespace: &str, claim: &Claim, key: &SoftKey, signer: &str) -> Env
     )
 }
 
-/// A move that `key` signed, as `chuck`.
+/// A move that `key` signed, as `casey`.
 fn a_move(key: &SoftKey) -> Envelope {
     signed_in(
         NAMESPACE,
         &claim(ClaimKind::Promotion, "a move"),
         key,
-        "chuck",
+        "casey",
     )
 }
 
@@ -113,14 +113,14 @@ fn holding(held: &[(&str, &SoftKey)]) -> (FakeKeys, PersonKey) {
     (keys, profile)
 }
 
-/// `chuck`'s answer, made by `key`.
+/// `casey`'s answer, made by `key`.
 fn made(key: &SoftKey) -> SeamResult<Made> {
     Ok(Made {
-        signer: SignerId::new("chuck"),
+        signer: SignerId::new("casey"),
         expired: false,
         ran: None,
         member: Some(Member {
-            principal: Digest::parse(CHUCK).unwrap(),
+            principal: Digest::parse(CASEY).unwrap(),
             key: line(key),
             touch: false,
         }),
@@ -147,7 +147,7 @@ fn refused(answer: SeamResult<Made>, checked: &[&str]) -> String {
 #[test]
 fn reads_a_person_under_a_pinned_domain_and_no_other_listing() {
     let (keys, profile) = holding(&[]);
-    assert!(profile.reads(&chuck()));
+    assert!(profile.reads(&casey()));
     let of = |verified_by: &str| NamedSigner {
         verified_by: verified_by.into(),
         ..desk(&[ClaimKind::Promotion])
@@ -175,9 +175,9 @@ fn reads_a_person_under_a_pinned_domain_and_no_other_listing() {
 #[test]
 fn a_plain_key_names_its_person_and_no_touch() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (_, profile) = holding(&[(CHUCK, &key)]);
+    let (_, profile) = holding(&[(CASEY, &key)]);
     assert_eq!(
-        profile.verify(&a_move(&key), &[dana(), chuck()], SignedAs::Claim),
+        profile.verify(&a_move(&key), &[dana(), casey()], SignedAs::Claim),
         made(&key)
     );
 }
@@ -187,39 +187,39 @@ fn a_plain_key_names_its_person_and_no_touch() {
 #[test]
 fn a_signature_that_is_no_persons_is_refused_asking_nothing() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     let of_move = claim(ClaimKind::Promotion, "a move");
-    let other = signed_in("boom", &of_move, &key, "chuck");
+    let other = signed_in("boom", &of_move, &key, "casey");
     let said = refused(
-        profile.verify(&other, &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&other, &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     assert!(said.contains("namespace boom"), "{said}");
     for soft in [Soft::Ed25519Sk, Soft::EcdsaSk, Soft::Passkey] {
         let absent = SoftKey::new(soft, 7).with_flags(ABSENT);
         let said = refused(
-            profile.verify(&a_move(&absent), &[chuck()], SignedAs::Claim),
-            &["chuck"],
+            profile.verify(&a_move(&absent), &[casey()], SignedAs::Claim),
+            &["casey"],
         );
         assert!(said.contains("no presence flag"), "{soft:?}: {said}");
     }
     let changed = a_move(&key)
         .changed(|held| held.payload = claim(ClaimKind::Promotion, "another move").payload());
     refused(
-        profile.verify(&changed, &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&changed, &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     let twice = a_move(&key).changed(|held| held.signatures.push(held.signatures[0].clone()));
     refused(
-        profile.verify(&twice, &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&twice, &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     let none = a_move(&key).changed(|held| {
         held.signatures[0].sig = b"MEUCIQ, a certificate's signature".to_vec();
     });
     let said = refused(
-        profile.verify(&none, &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&none, &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     assert!(said.contains("not an SSH signature"), "{said}");
     assert_eq!(keys.calls().len(), 0, "the keys were asked");
@@ -229,7 +229,7 @@ fn a_signature_that_is_no_persons_is_refused_asking_nothing() {
 #[test]
 fn a_kind_that_no_listed_person_may_claim_asks_the_keys_nothing() {
     let key = SoftKey::new(Soft::Plain, 40);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     let provenance = signed_in(
         NAMESPACE,
         &claim(ClaimKind::Provenance, "built"),
@@ -238,8 +238,8 @@ fn a_kind_that_no_listed_person_may_claim_asks_the_keys_nothing() {
     );
     let desk = desk(&[ClaimKind::Provenance]);
     let said = refused(
-        profile.verify(&provenance, &[chuck(), desk.clone()], SignedAs::Claim),
-        &["chuck", "desk"],
+        profile.verify(&provenance, &[casey(), desk.clone()], SignedAs::Claim),
+        &["casey", "desk"],
     );
     assert!(said.contains("provenance"), "{said}");
     refused(
@@ -254,7 +254,7 @@ fn a_kind_that_no_listed_person_may_claim_asks_the_keys_nothing() {
 #[test]
 fn a_domain_that_cannot_be_read_names_the_signer_the_root_and_the_domain() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     keys.fault(
         KeysOp::Holder,
         Fault::Unreadable("the head was refused".into()),
@@ -263,16 +263,16 @@ fn a_domain_that_cannot_be_read_names_the_signer_the_root_and_the_domain() {
     let other = Digest::of(b"another account's first entry");
     let elsewhere = NamedSigner {
         root: Some(root("acme", &other)),
-        ..chuck()
+        ..casey()
     };
     for (listing, domain, words) in [
-        (chuck(), acme(), "the head was refused"),
+        (casey(), acme(), "the head was refused"),
         (elsewhere, other.clone(), other.as_str()),
     ] {
         match profile.verify(&a_move(&key), &[listing], SignedAs::Claim) {
             Err(SeamError::Unreadable(u)) => {
                 assert_eq!(u.source, PersonKey::source());
-                for part in ["chuck", "acme", domain.as_str()] {
+                for part in ["casey", "acme", domain.as_str()] {
                     assert!(u.what.contains(part), "{}", u.what);
                 }
                 let said = u.said.unwrap();
@@ -290,8 +290,8 @@ fn a_key_of_another_person_or_of_no_one_is_refused_naming_it() {
     let (danas, strangers) = (SoftKey::new(Soft::Plain, 9), SoftKey::new(Soft::Plain, 11));
     let (keys, profile) = holding(&[(DANA, &danas)]);
     let said = refused(
-        profile.verify(&a_move(&danas), &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&a_move(&danas), &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     let print = |key: &SoftKey| weir_sign::fingerprint(&key.public_key());
     assert!(
@@ -299,8 +299,8 @@ fn a_key_of_another_person_or_of_no_one_is_refused_naming_it() {
         "{said}"
     );
     let said = refused(
-        profile.verify(&a_move(&strangers), &[chuck()], SignedAs::Claim),
-        &["chuck"],
+        profile.verify(&a_move(&strangers), &[casey()], SignedAs::Claim),
+        &["casey"],
     );
     assert!(
         said.contains("never held") && said.contains(&print(&strangers)),
@@ -316,21 +316,21 @@ fn only_an_owners_or_a_members_key_makes_a_persons_act() {
     use timber_seams::keys::PrincipalKind;
     let key = SoftKey::new(Soft::Plain, 7);
     let held = Member {
-        principal: Digest::parse(CHUCK).unwrap(),
+        principal: Digest::parse(CASEY).unwrap(),
         key: line(&key),
         touch: false,
     };
     let told = |kind| {
         let (keys, profile) = holding(&[]);
         keys.holds_as(&acme(), &held, kind, 12);
-        profile.verify(&a_move(&key), &[chuck()], SignedAs::Claim)
+        profile.verify(&a_move(&key), &[casey()], SignedAs::Claim)
     };
     for kind in [PrincipalKind::Owner, PrincipalKind::Member] {
         assert_eq!(told(kind), made(&key), "{kind}");
     }
     for kind in [PrincipalKind::Machine, PrincipalKind::Host] {
-        let said = refused(told(kind), &["chuck"]);
-        assert!(said.contains(&format!("for the {kind} {CHUCK}")), "{said}");
+        let said = refused(told(kind), &["casey"]);
+        assert!(said.contains(&format!("for the {kind} {CASEY}")), "{said}");
         assert!(said.contains("no person"), "{said}");
     }
 }
@@ -342,22 +342,22 @@ fn only_an_owners_or_a_members_key_makes_a_persons_act() {
 #[test]
 fn the_answer_of_the_check_decides_the_person_and_the_touch() {
     let key = SoftKey::new(Soft::EcdsaSk, 7);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     let envelope = a_move(&key);
-    let told = |answer: Checked| profile.told_by_a_fake(&envelope, &[chuck()], &|_| answer.clone());
+    let told = |answer: Checked| profile.told_by_a_fake(&envelope, &[casey()], &|_| answer.clone());
     for (touch, told_touch) in [(Touch::Yes, true), (Touch::No, false)] {
         let member = told(Ok((key.public_key(), touch))).unwrap().member.unwrap();
         assert_eq!(
             member,
             Member {
-                principal: Digest::parse(CHUCK).unwrap(),
+                principal: Digest::parse(CASEY).unwrap(),
                 key: line(&key),
                 touch: told_touch,
             }
         );
     }
     let asked = keys.calls().len();
-    let said = refused(told(Err("it does not hold".into())), &["chuck"]);
+    let said = refused(told(Err("it does not hold".into())), &["casey"]);
     assert!(said.contains("it does not hold"), "{said}");
     assert_eq!(keys.calls().len(), asked);
 }
@@ -368,13 +368,13 @@ fn the_answer_of_the_check_decides_the_person_and_the_touch() {
 #[test]
 fn the_first_listing_in_order_is_named_and_a_domain_asked_once() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     let second = NamedSigner {
-        id: SignerId::new("chuck-too"),
-        ..chuck()
+        id: SignerId::new("casey-too"),
+        ..casey()
     };
     assert_eq!(
-        profile.verify(&a_move(&key), &[dana(), chuck(), second], SignedAs::Claim),
+        profile.verify(&a_move(&key), &[dana(), casey(), second], SignedAs::Claim),
         made(&key)
     );
     assert_eq!(keys.calls().len(), 1);
@@ -384,7 +384,7 @@ fn the_first_listing_in_order_is_named_and_a_domain_asked_once() {
 #[test]
 fn the_name_an_envelope_gives_decides_nothing() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (_, profile) = holding(&[(CHUCK, &key)]);
+    let (_, profile) = holding(&[(CASEY, &key)]);
     let renamed = signed_in(
         NAMESPACE,
         &claim(ClaimKind::Promotion, "a move"),
@@ -394,7 +394,7 @@ fn the_name_an_envelope_gives_decides_nothing() {
     assert_eq!(
         profile.verify(
             &renamed,
-            &[desk(&[ClaimKind::Promotion]), chuck()],
+            &[desk(&[ClaimKind::Promotion]), casey()],
             SignedAs::Claim
         ),
         made(&key)
@@ -405,10 +405,10 @@ fn the_name_an_envelope_gives_decides_nothing() {
 #[test]
 fn a_key_revoked_since_still_names_its_person_not_expired() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (keys, profile) = holding(&[(CHUCK, &key)]);
+    let (keys, profile) = holding(&[(CASEY, &key)]);
     keys.revokes(&acme(), &line(&key), 35);
     assert_eq!(
-        profile.verify(&a_move(&key), &[chuck()], SignedAs::Claim),
+        profile.verify(&a_move(&key), &[casey()], SignedAs::Claim),
         made(&key)
     );
     assert!(keys.calls().iter().all(|call| call.op == KeysOp::Holder));
@@ -420,11 +420,11 @@ fn sign_is_absent_saying_that_a_person_signs_with_their_own_key() {
     let (keys, profile) = holding(&[]);
     match profile.sign(
         &claim(ClaimKind::Promotion, "a move"),
-        &SignerId::new("chuck"),
+        &SignerId::new("casey"),
     ) {
         Err(SeamError::Absent(a)) => {
             assert!(
-                a.what.contains("chuck") && a.what.contains("signs with their own key"),
+                a.what.contains("casey") && a.what.contains("signs with their own key"),
                 "{}",
                 a.what
             );
@@ -439,14 +439,14 @@ fn sign_is_absent_saying_that_a_person_signs_with_their_own_key() {
 #[test]
 fn a_listing_that_names_no_principal_is_unreadable_naming_its_signer() {
     let key = SoftKey::new(Soft::Plain, 7);
-    let (_, profile) = holding(&[(CHUCK, &key)]);
+    let (_, profile) = holding(&[(CASEY, &key)]);
     let broken = NamedSigner {
         verified_by: "mbr_7Q2@acme".into(),
-        ..chuck()
+        ..casey()
     };
     assert!(profile.reads(&broken));
     match profile.verify(&a_move(&key), &[broken], SignedAs::Claim) {
-        Err(SeamError::Unreadable(u)) => assert!(u.what.contains("chuck"), "{}", u.what),
+        Err(SeamError::Unreadable(u)) => assert!(u.what.contains("casey"), "{}", u.what),
         other => panic!("answered {other:?}"),
     }
 }

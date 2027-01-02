@@ -39,8 +39,8 @@ fn address_of_one_host_or_one_network_is_not() {
     for host in [
         "site.localhost",
         "localhost",
-        "deneb",
-        "deneb.",
+        "buildbox",
+        "buildbox.",
         "printer.local",
         "api.internal",
         "site.test",
@@ -317,7 +317,10 @@ fn deployment_of_an_installation_no_one_can_open_is_not_asked_for() {
     let mut deploy = deploy(&store);
     for (address, words) in [
         (None, "since it names no `address`"),
-        (Some("https://deneb"), "since its address https://deneb is"),
+        (
+            Some("https://buildbox"),
+            "since its address https://buildbox is",
+        ),
     ] {
         deploy.address = address.map(InstallationAddress::new);
         let opened = tools.open(&github, &deploy, &key);

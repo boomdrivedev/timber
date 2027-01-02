@@ -893,7 +893,7 @@ mod tests {
     }
 
     /// A publish of `version` of `lib` with its link, signed by `main`.
-    /// `chuck`'s signed policy over `4f2a9c1`, as made.
+    /// `casey`'s signed policy over `4f2a9c1`, as made.
     fn signed() -> timber_seams::SignedPolicy {
         timber_seams::SignedPolicy {
             branch: Branch::new("main"),
@@ -903,7 +903,7 @@ mod tests {
                 timber_seams::IN_TOTO,
                 b"the policy at 4f2a9c1".to_vec(),
                 timber_seams::Signature {
-                    signer: timber_seams::SignerId::new("chuck"),
+                    signer: timber_seams::SignerId::new("casey"),
                     keyid: String::new(),
                     sig: vec![7],
                     material: None,

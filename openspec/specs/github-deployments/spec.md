@@ -113,7 +113,7 @@ deploy of it, and why, whether or not a key is there, and no key SHALL be read
 
 #### Scenario: Addresses of one host or one network
 
-- **WHEN** an installation's address has the host `site.localhost`, `deneb`, `127.0.0.1`, `10.0.0.8`, `[::1]` or `nas.home.arpa`
+- **WHEN** an installation's address has the host `site.localhost`, `buildbox`, `127.0.0.1`, `10.0.0.8`, `[::1]` or `nas.home.arpa`
 - **THEN** GitHub is asked nothing, and the run names the address
 
 ### Requirement: A job tells GitHub with its own token

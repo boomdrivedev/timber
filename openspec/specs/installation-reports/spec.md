@@ -58,8 +58,8 @@ promotion's is, and the fingerprint of each credential the apply used.
 
 #### Scenario: The report's body
 
-- **WHEN** the host reports `srv` of `swancloud-srv` on `srv`'s channel at `0.4.0`
-- **THEN** its body names `srv`, `swancloud-srv`, the channel, `0.4.0`, the digest, the convergence time and the apply's moment
+- **WHEN** the host reports `srv` of `example-srv` on `srv`'s channel at `0.4.0`
+- **THEN** its body names `srv`, `example-srv`, the channel, `0.4.0`, the digest, the convergence time and the apply's moment
 
 ### Requirement: A report is of timber's own kind
 

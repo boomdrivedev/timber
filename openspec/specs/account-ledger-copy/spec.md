@@ -53,7 +53,7 @@ No timer SHALL take a head.
 
 #### Scenario: A revocation reaches the next command
 
-- **WHEN** the account's ledger takes the revocation of `chuck`'s key after the copy's last take, and another command asks for that key
+- **WHEN** the account's ledger takes the revocation of `casey`'s key after the copy's last take, and another command asks for that key
 - **THEN** the answer names the key as revoked, with the entry that revoked it
 
 #### Scenario: One read for a command
@@ -144,7 +144,7 @@ policy lists.
 
 #### Scenario: A CI job's publish
 
-- **WHEN** the policy lists `chuck` by a principal's id, and a CI job, which holds no copy of a ledger, publishes a version and checks `main`'s provenance
+- **WHEN** the policy lists `casey` by a principal's id, and a CI job, which holds no copy of a ledger, publishes a version and checks `main`'s provenance
 - **THEN** the publish is recorded, and no ledger is asked for
 
 ### Requirement: A pinned domain the host holds no ledger of is unreadable
@@ -157,8 +157,8 @@ say that no one signed.
 
 #### Scenario: A policy that pins another account
 
-- **WHEN** `[roots.acme]` pins `sha256:4c1f…`, the host's one account has a ledger whose first entry is `sha256:77aa…`, and a move `chuck` signed is checked
-- **THEN** the check is unreadable naming `chuck`, `acme` and `sha256:4c1f…`
+- **WHEN** `[roots.acme]` pins `sha256:4c1f…`, the host's one account has a ledger whose first entry is `sha256:77aa…`, and a move `casey` signed is checked
+- **THEN** the check is unreadable naming `casey`, `acme` and `sha256:4c1f…`
 
 #### Scenario: A CI job
 

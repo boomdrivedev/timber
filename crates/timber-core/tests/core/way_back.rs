@@ -40,7 +40,7 @@ fn asks(
         claims,
         promotes_from: None,
         promoted_by,
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     match revision {
         Some(revision) => world.fakes.policy.require_at(revision, of, required),
@@ -48,7 +48,7 @@ fn asks(
     }
 }
 
-/// `chuck`'s ask of `stable`, made at `at`.
+/// `casey`'s ask of `stable`, made at `at`.
 fn ask(world: &World, to: To, at: u64) -> PromoteAsk {
     PromoteAsk {
         branch: world.main.clone(),
@@ -64,9 +64,9 @@ fn version(version: &str) -> To {
     To::Version(Version::new(version))
 }
 
-/// `stable` moved `to` by `chuck` at `at`; the move's claim.
+/// `stable` moved `to` by `casey` at `at`; the move's claim.
 fn moved(world: &World, to: To, at: u64) -> Digest {
-    match world.chuck_moves(&ask(world, to, at)) {
+    match world.casey_moves(&ask(world, to, at)) {
         Ok(Promoted::Moved { claim, .. }) => claim,
         other => panic!("stable answered {other:?}, not a move"),
     }
@@ -269,7 +269,7 @@ fn failing_today(held: bool) -> (Two, Revision) {
 fn a_move_back_asks_for_no_suite_and_no_check_that_fails_today() {
     let (two, _) = failing_today(false);
     let to = ask(&two.world, version("0.1.0"), FAILED_AT);
-    let refused = refusal(two.world.chuck_moves(&to));
+    let refused = refusal(two.world.casey_moves(&to));
     assert!(
         matches!(refused.why, Why::ChecksWanting { .. }),
         "{refused:?}"
@@ -300,7 +300,7 @@ fn a_move_to_an_older_version_never_held_is_refused_naming_the_soak() {
     let Two { world, .. } = soaked();
     moved(&world, version("0.2.0"), SECOND_AT);
     staging_failed(&world);
-    wants_the_soak(world.chuck_moves(&ask(&world, version("0.1.0"), FAILED_AT + 60)));
+    wants_the_soak(world.casey_moves(&ask(&world, version("0.1.0"), FAILED_AT + 60)));
     assert_eq!(chain_len(&world), 1);
 }
 
@@ -319,7 +319,7 @@ fn an_earlier_move_that_did_not_count_opens_no_way_back() {
         moved(&world, version("0.2.0"), SECOND_AT);
         staging_failed(&world);
         let back = ask(&world, To::Back, FAILED_AT + 60);
-        let said = wants_the_soak(world.chuck_moves(&back));
+        let said = wants_the_soak(world.casey_moves(&back));
         assert!(said.contains(uncounted.digest().as_str()), "{said}");
         assert_eq!(chain_len(&world), 2, "{signer}");
     }
@@ -338,7 +338,7 @@ fn a_dropped_promoters_earlier_move_opens_no_way_back() {
     let next = world.next("chore: studio is gone");
     let suite = vec![e2e_on_staging()];
     asks(&world, Some(&next), suite, vec![host()]);
-    let refused = refusal(world.chuck_moves(&back));
+    let refused = refusal(world.casey_moves(&back));
     assert!(matches!(refused.why, Why::Wanting { .. }), "{refused:?}");
     let said = refused.said.unwrap_or_default();
     assert!(said.contains(earlier.digest().as_str()), "{said}");
@@ -407,7 +407,7 @@ fn a_version_without_its_build_record_is_refused_held_before_or_not() {
         let next = world.next("chore: another builder");
         asks(&world, Some(&next), vec![], vec![promoter(STUDIO)]);
         let to = ask(&world, version("0.1.0"), FAILED_AT);
-        let refused = refusal(world.chuck_moves(&to));
+        let refused = refusal(world.casey_moves(&to));
         assert!(
             matches!(refused.why, Why::BuildRecord { .. }),
             "held {held}: {refused:?}"

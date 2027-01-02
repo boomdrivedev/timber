@@ -6,7 +6,7 @@
 //! remote, its address naming `agentplot/site`; machine A, a clone bound
 //! by a file of its own to a plain branch landing, an OCI layout and a
 //! host key, which signs each version's provenance, and which asks each
-//! person's move through `timber_command::run`, `chuck`, the owner of the
+//! person's move through `timber_command::run`, `casey`, the owner of the
 //! host's own trust domain, signing the answered statement with a
 //! plain key in the test and `timber promote --signed` recording it,
 //! the repository pinning that domain, whose ledger holds the host key as
@@ -111,10 +111,10 @@ fn files(dir: &Path, git: bool) -> Vec<(PathBuf, Vec<u8>)> {
 /// The scratch remote; machine A, which put two versions of the one
 /// component in its layout, each index carrying the desk's provenance,
 /// and moved `rc`, which moves by a promotion alone, to the first, then
-/// the second, each a person's move `chuck` signed, `beta` and `stable`
+/// the second, each a person's move `casey` signed, `beta` and `stable`
 /// left empty; and machine B, a clone of the remote with no bindings file
 /// and an empty home; the state directory whose drive's store both keep
-/// their records in; and `chuck`, the owner of its ledger's domain.
+/// their records in; and `casey`, the owner of its ledger's domain.
 struct Two {
     scratch: Scratch,
     person: Person,
@@ -129,7 +129,7 @@ struct Two {
 
 impl Two {
     /// The desk's key the policy's for provenance and promotion and a
-    /// machine's in the host's own domain, `chuck` a
+    /// machine's in the host's own domain, `casey` a
     /// member of the host's own domain that may claim a promotion, and
     /// each channel requiring the desk's provenance.
     fn new() -> Two {
@@ -149,7 +149,7 @@ impl Two {
                  [channels.beta]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.stable]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n\
                  [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n\n",
-                person.listed("chuck"),
+                person.listed("casey"),
                 key.public_key().to_openssh().unwrap()
             ),
         );
@@ -235,7 +235,7 @@ impl Two {
         two
     }
 
-    /// The person's move `args` asks on machine A, signed with `chuck`'s
+    /// The person's move `args` asks on machine A, signed with `casey`'s
     /// key in the test, and recorded with `timber promote --signed`:
     /// the record's exit and what it printed.
     fn moves(&self, args: &[&str]) -> (i32, String) {
@@ -487,7 +487,7 @@ fn everything_kept_deleted_answers_the_same_record_once_rebuilt_and_each_chain_a
     assert_eq!(rebuilt["value"]["published"], ours["value"]["published"]);
     assert_eq!(channel(&rebuilt, "rc")["at"]["value"]["state"], "empty");
 
-    // The next move of rc, a person's move chuck signed, brings back its
+    // The next move of rc, a person's move casey signed, brings back its
     // chain from the claims attached in the store, then appends after it. It
     // counts for good under a head of the rebuilt store, though the ledger
     // holds heads of the one deleted, so the layout's name moves.

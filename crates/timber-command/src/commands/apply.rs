@@ -1102,12 +1102,12 @@ mod tests {
     }
 
     /// The repository's one component.
-    const COMPONENT: &str = "swancloud-srv";
+    const COMPONENT: &str = "example-srv";
 
     /// The policy file declaring it, its one output packed as a file.
-    const POLICY: &str = "[[component]]\nname = \"swancloud-srv\"\noutputs = \
-                          [\"swancloud-srv\"]\npaths = [\"machines/**\"]\nprefix = \
-                          \"swancloud-srv-v\"\nprojections = { swancloud-srv = \"file\" }\n";
+    const POLICY: &str = "[[component]]\nname = \"example-srv\"\noutputs = \
+                          [\"example-srv\"]\npaths = [\"machines/**\"]\nprefix = \
+                          \"example-srv-v\"\nprojections = { example-srv = \"file\" }\n";
 
     /// What [`POLICY`] declares, as the fake policy answers it.
     fn declared() -> timber_seams::Declarations {
@@ -1118,7 +1118,7 @@ mod tests {
                 name: component.clone(),
                 outputs: vec![output.clone()],
                 paths: vec!["machines/**".into()],
-                prefix: "swancloud-srv-v".into(),
+                prefix: "example-srv-v".into(),
             }],
             projections: BTreeMap::from([(
                 component,
@@ -1188,11 +1188,11 @@ mod tests {
         }
     }
 
-    /// `chuck`, the member `sha256:7c2f…` under `acme`, who signs a person's
+    /// `casey`, the member `sha256:7c2f…` under `acme`, who signs a person's
     /// move on their own device.
-    const CHUCK: &str = "chuck";
+    const CASEY: &str = "casey";
 
-    /// `chuck` as the member that acme's ledger holds a key for.
+    /// `casey` as the member that acme's ledger holds a key for.
     fn member() -> timber_seams::Member {
         timber_fakes::person(
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
@@ -1210,7 +1210,7 @@ mod tests {
     /// A channel's policy requiring a claim of each `(kind, signer)`,
     /// promoted by the host and the builder, main's CI job, which builds
     /// each version in a run on `main`, and moved by a person through
-    /// `chuck`, the one member it lets claim a promotion.
+    /// `casey`, the one member it lets claim a promotion.
     fn requiring(claims: &[(ClaimKind, &str)]) -> Required {
         Required::Channel {
             claims: claims
@@ -1235,7 +1235,7 @@ mod tests {
                     "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
                         .into(),
                 root: Some(acme()),
-                ..named(CHUCK, &[ClaimKind::Promotion])
+                ..named(CASEY, &[ClaimKind::Promotion])
             }]),
         }
     }
@@ -1262,7 +1262,7 @@ mod tests {
         found
     }
 
-    /// A repository on `main` declaring `swancloud-srv`, landed; the fakes
+    /// A repository on `main` declaring `example-srv`, landed; the fakes
     /// holding its 0.3.0 and 0.4.0, each artifact carrying the builder's
     /// provenance; `beta` and `stable` each promoted to 0.4.0 by the host,
     /// among their promoters; and the fake target
@@ -1301,7 +1301,7 @@ mod tests {
             fakes.landing.defaults_to(&Branch::new(branch));
             fakes.signer.hold(&SignerId::new(HOST));
             fakes.member(
-                &SignerId::new(CHUCK),
+                &SignerId::new(CASEY),
                 &timber_fakes::person(
                     "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
                 ),
@@ -1335,7 +1335,7 @@ mod tests {
             scratch
         }
 
-        /// `swancloud-srv` at `version` tagged at the head and put in the
+        /// `example-srv` at `version` tagged at the head and put in the
         /// fake store, its one artifact the file of the output that
         /// [`POLICY`] declares, carrying the builder's provenance; the
         /// index's digest.
@@ -1344,7 +1344,7 @@ mod tests {
             let head = repo
                 .find_object(git2::Oid::from_str(self.head.as_str()).unwrap(), None)
                 .unwrap();
-            repo.tag_lightweight(&format!("swancloud-srv-v{version}"), &head, false)
+            repo.tag_lightweight(&format!("example-srv-v{version}"), &head, false)
                 .unwrap();
             let store = &self.fakes.store;
             let version = Version::new(version);
@@ -1396,9 +1396,9 @@ mod tests {
         }
 
         /// `channel` moved to 0.4.0, its first promotion, by a person's
-        /// move `chuck` signed on their own device, in no run, its policy
+        /// move `casey` signed on their own device, in no run, its policy
         /// requiring the builder's provenance and naming no approvers, so
-        /// chuck, the member the policy lets claim a promotion, counts for
+        /// casey, the member the policy lets claim a promotion, counts for
         /// a person's move.
         fn promoted(&self, channel: &str) {
             self.moved(channel, ("0.4.0", &self.second), None);
@@ -1408,7 +1408,7 @@ mod tests {
             );
         }
 
-        /// `channel` moved to `to` by chuck, `after` the version that it held
+        /// `channel` moved to `to` by casey, `after` the version that it held
         /// and the claim of the move before; the move's claim.
         fn moved(
             &self,
@@ -1437,9 +1437,9 @@ mod tests {
                 at: 1_793_000_000,
             };
             let device = FakeSigner::new();
-            device.hold(&SignerId::new(CHUCK));
+            device.hold(&SignerId::new(CASEY));
             let envelope = device
-                .sign(&promotion.claim(self.head.clone()), &SignerId::new(CHUCK))
+                .sign(&promotion.claim(self.head.clone()), &SignerId::new(CASEY))
                 .unwrap();
             let store = &self.fakes.drive_store;
             store.append(&of(channel), &envelope, predecessor).unwrap()
@@ -1598,8 +1598,8 @@ mod tests {
                 })
             };
             let repository = timber_seams::RepositoryName {
-                owner: "afterthought".into(),
-                name: "swancloud".into(),
+                owner: "example".into(),
+                name: "fleet".into(),
             };
             let mut binding = self.binding();
             binding.seams.targets =
@@ -1626,13 +1626,13 @@ mod tests {
             self.run_over(&Ok(self.binding()), args)
         }
 
-        /// The digest of `chuck`'s move at the head of `beta`.
+        /// The digest of `casey`'s move at the head of `beta`.
         fn head(&self) -> Digest {
             let chain = self.fakes.drive_store.chain(&of("beta")).unwrap();
             chain.claims.last().expect("beta has a head").digest()
         }
 
-        /// How `chuck`'s move at the head of `beta` stands: for good, at the
+        /// How `casey`'s move at the head of `beta` stands: for good, at the
         /// entry after the one that the fake ledger registers their key at.
         fn stands(&self) -> timber_core::Stands {
             let act = self.head();
@@ -1641,11 +1641,11 @@ mod tests {
             };
             let registered = match self.fakes.keys.holder(&acme().domain, &member().key) {
                 Ok(timber_seams::keys::Holder::Held { registered, .. }) => registered,
-                other => panic!("chuck's key is held by {other:?}"),
+                other => panic!("casey's key is held by {other:?}"),
             };
             timber_core::Stands {
                 act,
-                signer: SignerId::new(CHUCK),
+                signer: SignerId::new(CASEY),
                 key: timber_core::domain::fingerprint(&member().key),
                 store: Some(place.store),
                 drive: Some(place.drive),
@@ -1715,15 +1715,15 @@ mod tests {
             lines,
             [
                 format!(
-                    "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
+                    "cache of example-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
-                "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
+                "  a person's move by casey, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
                 format!("    {}", s.stands()),
                 format!("  before: {}", s.first),
                 format!("  runs: {}, converged {CONVERGED}", s.second),
                 format!("  report: {}", s.reports_on(&s.second)[0]),
-                "    not counted: the policy lets host claim no report of cache of swancloud-srv"
+                "    not counted: the policy lets host claim no report of cache of example-srv"
                     .into(),
                 s.start_line(),
                 "drive local".into(),
@@ -1840,7 +1840,7 @@ mod tests {
             version: Version::new("0.4.0"),
             index: s.second.clone(),
             asker: Asker::Person,
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             member: Some(
                 timber_fakes::person(
                     "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
@@ -1870,7 +1870,7 @@ mod tests {
     /// on one that applies nothing, each exiting as with none.
     #[test]
     fn note_is_printed_under_what_runs_and_held_in_the_json_of_each_run() {
-        let note = "swancloud-srv-v0.4.0 was not sent to Jira: its commits name no issue of SHOP";
+        let note = "example-srv-v0.4.0 was not sent to Jira: its commits name no issue of SHOP";
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
         s.target.note(&InstallationName::new("cache"), note);
@@ -1922,7 +1922,7 @@ mod tests {
             let (code, printed) = s.run(&["apply", "cache"]);
             assert_eq!(code, render::OK, "{printed}");
             let line =
-                "    not counted: the policy lets host claim no report of cache of swancloud-srv";
+                "    not counted: the policy lets host claim no report of cache of example-srv";
             assert_eq!(printed.lines().any(|l| l == line), !counts, "{printed}");
             assert_eq!(printed.contains("not counted"), !counts, "{printed}");
 
@@ -1951,10 +1951,10 @@ mod tests {
             lines,
             [
                 format!(
-                    "cache of swancloud-srv follows beta: 0.4.0 ({}) applied",
+                    "cache of example-srv follows beta: 0.4.0 ({}) applied",
                     s.second
                 ),
-                "  a person's move by chuck, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
+                "  a person's move by casey, the member sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f".into(),
                 format!("    {}", s.stands()),
                 "  before:".to_string(),
                 "    the target (fake) could not read what cache runs".to_string(),
@@ -1985,7 +1985,7 @@ mod tests {
             [
                 format!("nothing: cache of {COMPONENT} runs 0.4.0, the version of beta"),
                 format!(
-                    "cache of swancloud-srv follows beta: 0.4.0 ({}) running it already, \
+                    "cache of example-srv follows beta: 0.4.0 ({}) running it already, \
                      nothing applied",
                     s.second
                 )
@@ -2033,7 +2033,7 @@ mod tests {
             "cache",
             "beta",
             "nix_cache",
-            json!({ "attic": "fleet:swancloud", "closures": [COMPONENT] }),
+            json!({ "attic": "fleet:example", "closures": [COMPONENT] }),
         );
         let mut binding = s.binding();
         let reaching = || {
@@ -2044,8 +2044,8 @@ mod tests {
             })
         };
         let repository = timber_seams::RepositoryName {
-            owner: "afterthought".into(),
-            name: "swancloud".into(),
+            owner: "example".into(),
+            name: "fleet".into(),
         };
         binding.seams.targets =
             profiles::target::bound(&reaching, &s.repo, Ok(repository), &[]).unwrap();
@@ -2084,8 +2084,8 @@ mod tests {
                 &|| Ok(profiles::target::one_store(s.fakes.store.clone())),
                 &s.repo,
                 Ok(timber_seams::RepositoryName {
-                    owner: "afterthought".into(),
-                    name: "swancloud".into(),
+                    owner: "example".into(),
+                    name: "fleet".into(),
                 }),
                 adapters,
             )
@@ -2098,7 +2098,7 @@ mod tests {
         assert!(own.to_string().contains("bucket"), "{own}");
         let hosts = applied_with(&[host]);
         let nothing = hosts["nothing"].as_str().unwrap_or_default();
-        assert!(nothing.contains("edge of swancloud-srv names no version"));
+        assert!(nothing.contains("edge of example-srv names no version"));
     }
 
     /// What wrangler prints for a Worker that the account does not hold.
@@ -2285,8 +2285,8 @@ mod tests {
     // approvers
 
     /// `beta`'s change of approvers adding `alice` waits at the head, its
-    /// counted approver `chuck` at a first policy before it: an apply of
-    /// `cache`, whose head `chuck` signed, prints the change beneath its
+    /// counted approver `casey` at a first policy before it: an apply of
+    /// `cache`, whose head `casey` signed, prints the change beneath its
     /// first line, and its JSON carries it.
     #[test]
     fn an_apply_while_a_change_waits_names_it_beneath_its_first_line_and_in_its_json() {
@@ -2329,7 +2329,7 @@ mod tests {
         assert_eq!(
             lines[1],
             format!(
-                "  a change of who signs beta waits at {}, the policy {}: adds alice; signed by one of chuck",
+                "  a change of who signs beta waits at {}, the policy {}: adds alice; signed by one of casey",
                 s.head,
                 timber_seams::SignedOver::nothing().policy
             ),
@@ -2506,7 +2506,7 @@ mod tests {
         assert!(
             line.starts_with(
                 "timber apply: github was told nothing of the deploy of 0.4.0 to \
-                 swancloud-srv/cache: [integrations.github] names no credential"
+                 example-srv/cache: [integrations.github] names no credential"
             ),
             "{line}"
         );
@@ -2525,7 +2525,7 @@ mod tests {
         ] {
             let line = format!(
                 "timber apply: github was told nothing of the deploy of 0.4.0 to \
-                 swancloud-srv/cache: GitHub shows no deploy of swancloud-srv/cache, since {why}"
+                 example-srv/cache: GitHub shows no deploy of example-srv/cache, since {why}"
             );
             for credential in [None, Some("DEPLOYS")] {
                 assert_eq!(told_by_github(address, credential), [line.as_str()]);
@@ -2598,7 +2598,7 @@ mod tests {
         binding.seams.tools = Box::new(profiles::tools::Tellers::new(bound));
         let repository = timber_seams::RepositoryName {
             owner: "acme".into(),
-            name: "swancloud".into(),
+            name: "example".into(),
         };
         let target = JiraVersion::over(site.client(), repository, || MOMENT);
         let name = TargetProfile::new("jira_version");
@@ -2662,7 +2662,7 @@ mod tests {
 
     // Requirement: A command says how a person's act stands
 
-    /// `chuck`'s move of `beta` that no head in the ledger holds, and then one
+    /// `casey`'s move of `beta` that no head in the ledger holds, and then one
     /// whose key was revoked first: each apply exits as a refusal, saying
     /// the move waits for its store's head or naming the key and the entry,
     /// and the target is asked nothing.
@@ -2746,16 +2746,16 @@ mod tests {
     fn a_yes_at_the_terminal_puts_the_version_live_after_what_it_changes() {
         let s = Scratch::new();
         s.declares("cache", "beta", "fake", json!({}));
-        let tables = "[installations.swancloud-srv.cache]\nchannel = \"beta\"\n";
+        let tables = "[installations.example-srv.cache]\nchannel = \"beta\"\n";
         s.fakes.policy.writes_at(&s.head, tables, tables);
         let (code, printed, answered) = s.run_before(&["apply", "cache"], &["y"]);
         assert_eq!((code, answered), (render::OK, 1), "{printed}");
         let (shown, after) = printed.split_once(QUESTION).expect("the question");
-        assert!(shown.starts_with("swancloud-srv.cache   "), "{printed}");
+        assert!(shown.starts_with("example-srv.cache   "), "{printed}");
         assert!(shown.contains("built by"), "{printed}");
         assert!(
             shown.ends_with(
-                "timber.toml\n  [installations.swancloud-srv.cache]\n  channel = \"beta\"\n"
+                "timber.toml\n  [installations.example-srv.cache]\n  channel = \"beta\"\n"
             ),
             "{printed}"
         );
@@ -2785,7 +2785,7 @@ mod tests {
         s.declares("cache", "beta", "fake", json!({}));
         let (code, printed, answered) = s.run_before(&["apply", "cache", "--yes"], &[]);
         assert_eq!((code, answered), (render::OK, 0), "{printed}");
-        assert!(printed.starts_with("swancloud-srv.cache   "), "{printed}");
+        assert!(printed.starts_with("example-srv.cache   "), "{printed}");
         assert!(!printed.contains("[y/N]"), "{printed}");
         assert!(s.handed());
     }
@@ -2895,7 +2895,7 @@ mod tests {
             let (code, printed) = s.run(&[&["apply", "cache"][..], yes].concat());
             assert_eq!(code, render::OK, "{printed}");
             assert!(
-                printed.starts_with("cache of swancloud-srv follows beta"),
+                printed.starts_with("cache of example-srv follows beta"),
                 "{printed}"
             );
         }
@@ -3535,11 +3535,7 @@ mod tests {
             assert_eq!(pair[1].0 - pair[0].0, MINUTE, "{said:?}");
         }
         for (_, words) in said {
-            for part in [
-                "on cache of swancloud-srv was deployed",
-                NO_NET,
-                "50 minutes",
-            ] {
+            for part in ["on cache of example-srv was deployed", NO_NET, "50 minutes"] {
                 assert!(words.contains(part), "no {part} in {words}");
             }
         }
@@ -3560,7 +3556,7 @@ mod tests {
                 went.printed
             );
             for part in [
-                "on cache of swancloud-srv was deployed, and the installation may show it already",
+                "on cache of example-srv was deployed, and the installation may show it already",
                 "timber's page does not know",
                 "goes with the job",
                 "tried for 50 minutes",
@@ -3693,16 +3689,16 @@ mod tests {
         let cases: [(Faults<'_>, &str); 3] = [
             (
                 &|s| s.target.fault(TargetOp::Report, no_net(), once),
-                "0.4.0 on cache of swancloud-srv was deployed, and timber could not confirm that \
+                "0.4.0 on cache of example-srv was deployed, and timber could not confirm that \
                  the installation runs it",
             ),
             (
                 &|s| s.fakes.signer.fault(SignerOp::Sign, no_net(), once),
-                "on cache of swancloud-srv was deployed, and the installation may show it already",
+                "on cache of example-srv was deployed, and the installation may show it already",
             ),
             (
                 &|s| s.target.fault(TargetOp::Apply, no_net(), once),
-                "The deploy of 0.4.0 on cache of swancloud-srv began, and timber could not \
+                "The deploy of 0.4.0 on cache of example-srv began, and timber could not \
                  confirm how it ended",
             ),
         ];
@@ -3895,7 +3891,7 @@ mod tests {
 
     /// What opens the place of the installation `live`, and its address.
     const SIGN_IN: &str = "s.9a8b7c";
-    const PLACE: &str = "vault://b.acme.dev/swancloud-srv-live";
+    const PLACE: &str = "vault://b.acme.dev/example-srv-live";
 
     /// timber's own binary, as the reader of credentials runs it.
     const READER: &str = "/bin/timber-under-test";
@@ -4045,11 +4041,11 @@ mod tests {
             Runs::Kind => {
                 let (store, root) = (InMemory::new(), s.dir.path().to_path_buf());
                 let mark = format!("{COMPONENT}/live");
-                let host = store.host(&root, "swancloud");
+                let host = store.host(&root, "example");
                 host.keep_address(&mark, PLACE).unwrap();
                 let sign_in = Hidden::new(SIGN_IN.as_bytes().to_vec());
                 host.keep_sign_in(&mark, "access_token", &sign_in).unwrap();
-                let this_host = move || Ok(store.host(&root, "swancloud"));
+                let this_host = move || Ok(store.host(&root, "example"));
                 (
                     SignIns::Host(Box::new(this_host.clone())),
                     Kept::of(|_| None, this_host),
@@ -4335,7 +4331,7 @@ mod tests {
         assert_eq!(code, render::REFUSED, "{in_a_script}");
         for printed in [before_a_person, in_a_script] {
             for named in [
-                "[installations.swancloud-srv.cache] in .config/timber.toml",
+                "[installations.example-srv.cache] in .config/timber.toml",
                 "acme-pool-release",
                 "starts no build in AWS",
             ] {
@@ -4432,7 +4428,7 @@ mod tests {
         let s = preview_applied_by(build(), None);
         let (code, printed) = s.run(&args);
         assert_eq!(code, render::REFUSED, "{printed}");
-        for named in ["[installations.swancloud-srv.preview]", refused] {
+        for named in ["[installations.example-srv.preview]", refused] {
             assert!(printed.contains(named), "{named} is not in {printed}");
         }
         assert!(s.target.calls().is_empty(), "the target was asked");

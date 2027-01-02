@@ -177,7 +177,7 @@ fn a_persons_move_is_refused_and_the_policys_move_after_it_counts() {
     let mut promotion = world.promotion("beta", &one, None);
     promotion.asker = Asker::Person;
     promotion.cause = None;
-    let first = world.moves(&promotion, &one.revision, "chuck");
+    let first = world.moves(&promotion, &one.revision, "casey");
     let second = world.moved("beta", &two, Some((&first, &one)));
     match why(world.answer(&first)) {
         Why::NoSignedHead { what } => assert!(what.contains(first.as_str()), "{what}"),
@@ -275,7 +275,7 @@ fn a_bound_channels_move_by_a_person_holds_nothing_here() {
     let mut promotion = world.promotion("beta", &two, None);
     promotion.asker = Asker::Person;
     promotion.cause = None;
-    let persons = world.moves(&promotion, &two.revision, "chuck");
+    let persons = world.moves(&promotion, &two.revision, "casey");
     let answer = world.answer(&claim);
     assert!(matches!(why(answer.clone()), Why::NeverHeld { .. }));
     assert!(said(answer).contains(persons.as_str()));

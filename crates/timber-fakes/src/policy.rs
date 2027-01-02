@@ -1154,9 +1154,9 @@ mod tests {
         InstallationName, IntegrationName, RootFile, SignerId, StartedBy, TargetProfile,
     };
 
-    fn chuck() -> NamedSigner {
+    fn casey() -> NamedSigner {
         NamedSigner {
-            id: SignerId::new("chuck"),
+            id: SignerId::new("casey"),
             verified_by:
                 "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
                     .into(),
@@ -1198,7 +1198,7 @@ mod tests {
                 path: ".config/timber/roots/acme.json".into(),
                 digest: Digest::of(b"acme"),
             }],
-            members: vec![chuck()],
+            members: vec![casey()],
         };
         policy.signs_over(&b, over.clone());
         assert_eq!(policy.signed_over(&b).unwrap(), over);
@@ -1527,7 +1527,7 @@ mod tests {
             id: SignerId::new(id),
             verified_by: format!("{id}'s key"),
             kinds: kinds.to_vec(),
-            ..chuck()
+            ..casey()
         }
     }
 

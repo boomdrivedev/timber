@@ -276,21 +276,21 @@ mod tests {
     use super::*;
     use crate::{person, Fault, Times};
 
-    const CHUCK: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
+    const CASEY: &str = "sha256:7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f7c2f";
 
     fn acme() -> Digest {
         Digest::of(b"acme's first entry")
     }
 
     /// A move held in a fake drive store, its place, and keys that hold
-    /// `chuck`'s at the entry 12 of `acme`.
+    /// `casey`'s at the entry 12 of `acme`.
     fn held() -> (Envelope, Place, Member, FakeKeys) {
         let drive_store = FakeDriveStore::new();
         let envelope = Envelope::signed(
             timber_seams::IN_TOTO,
-            b"chuck's move".to_vec(),
+            b"casey's move".to_vec(),
             timber_seams::Signature {
-                signer: timber_seams::SignerId::new("chuck"),
+                signer: timber_seams::SignerId::new("casey"),
                 keyid: String::new(),
                 sig: vec![1],
                 material: None,
@@ -301,21 +301,21 @@ mod tests {
         let Ok(Placed::At(place)) = drive_store.place(&envelope.digest()) else {
             panic!("the move has no place");
         };
-        let (chuck, keys) = (person(CHUCK), FakeKeys::new(&drive_store));
-        keys.holds(&acme(), &chuck, 12);
-        (envelope, place, chuck, keys)
+        let (casey, keys) = (person(CASEY), FakeKeys::new(&drive_store));
+        keys.holds(&acme(), &casey, 12);
+        (envelope, place, casey, keys)
     }
 
     /// seam-fakes: An act scripted to wait, by its envelope and by its
     /// place.
     #[test]
     fn an_act_scripted_to_wait_waits_and_the_calls_name_what_was_asked() {
-        let (envelope, place, chuck, keys) = held();
+        let (envelope, place, casey, keys) = held();
         let standing = || {
             keys.standing(
                 &acme(),
-                &chuck.key,
-                &chuck.principal,
+                &casey.key,
+                &casey.principal,
                 Some(&place),
                 &all_own,
             )
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(
             call.given,
             json!({
-                "domain": acme(), "key": chuck.key, "principal": chuck.principal, "place": place
+                "domain": acme(), "key": casey.key, "principal": casey.principal, "place": place
             })
         );
         keys.stands_at(&place, Standing::Revoked { entry: 28 });
@@ -338,22 +338,22 @@ mod tests {
     /// once its key is revoked it counts for nothing.
     #[test]
     fn an_act_told_nothing_of_stands_as_its_key_does() {
-        let (_, place, chuck, keys) = held();
+        let (_, place, casey, keys) = held();
         let standing =
-            |place| keys.standing(&acme(), &chuck.key, &chuck.principal, place, &all_own);
+            |place| keys.standing(&acme(), &casey.key, &casey.principal, place, &all_own);
         assert_eq!(standing(Some(&place)), Ok(Standing::ForGood { entry: 13 }));
         assert_eq!(standing(None), Ok(Standing::Waits));
         let another = Digest::of(b"another principal");
         assert_eq!(
-            keys.standing(&acme(), &chuck.key, &another, Some(&place), &all_own),
+            keys.standing(&acme(), &casey.key, &another, Some(&place), &all_own),
             Ok(Standing::NeverHeld)
         );
-        keys.revokes(&acme(), &chuck.key, 28);
+        keys.revokes(&acme(), &casey.key, 28);
         assert_eq!(standing(Some(&place)), Ok(Standing::Revoked { entry: 28 }));
         assert_eq!(
-            keys.holder(&acme(), &chuck.key),
+            keys.holder(&acme(), &casey.key),
             Ok(Holder::Held {
-                principal: chuck.principal.clone(),
+                principal: casey.principal.clone(),
                 kind: PrincipalKind::Member,
                 registered: 12,
                 revoked: Some(28),
@@ -369,23 +369,23 @@ mod tests {
     /// unreadable.
     #[test]
     fn a_domain_no_test_set_is_unreadable_naming_it() {
-        let (_, _, chuck, keys) = held();
+        let (_, _, casey, keys) = held();
         let other = Digest::of(b"another domain's first entry");
-        match keys.holder(&other, &chuck.key) {
+        match keys.holder(&other, &casey.key) {
             Err(SeamError::Unreadable(u)) => {
                 assert!(u.what.contains(other.as_str()), "{}", u.what);
             }
             answer => panic!("a domain no test set answered {answer:?}"),
         }
         keys.domain(&other);
-        assert_eq!(keys.holder(&other, &chuck.key), Ok(Holder::Never));
+        assert_eq!(keys.holder(&other, &casey.key), Ok(Holder::Never));
         keys.fault(
             KeysOp::Holder,
             Fault::Unreadable("the head is refused".into()),
             Times::Once,
         );
         assert!(matches!(
-            keys.holder(&acme(), &chuck.key),
+            keys.holder(&acme(), &casey.key),
             Err(SeamError::Unreadable(u)) if u.said.as_deref() == Some("the head is refused")
         ));
     }

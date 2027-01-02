@@ -957,9 +957,9 @@ mod tests {
         signed_file(host, &statement.payload, principal)
     }
 
-    /// `chuck`, `stable`'s counted approver, signed the policy at the head
+    /// `casey`, `stable`'s counted approver, signed the policy at the head
     /// adding `alice`: `timber policy --signed` prints the head's revision,
-    /// the policy's digest, `chuck` and `stable`, the drive store holds it, and
+    /// the policy's digest, `casey` and `stable`, the drive store holds it, and
     /// the exit is 0.
     #[test]
     fn policy_signed_records_a_counted_approvers_signed_policy_and_exits_0() {
@@ -971,7 +971,7 @@ mod tests {
         for named in [
             head.as_str(),
             over.policy.as_str(),
-            "signed by chuck",
+            "signed by casey",
             "it counts for stable",
             "it counts for good, at the ledger's entry",
         ] {
@@ -987,7 +987,7 @@ mod tests {
     }
 
     /// `alice`, who is no counted approver, signed it: refused, exit 1,
-    /// naming her and, for `stable`, `chuck` as who may sign; nothing held.
+    /// naming her and, for `stable`, `casey` as who may sign; nothing held.
     #[test]
     fn policy_signed_by_a_signer_who_is_no_counted_approver_exits_1_naming_who_may_sign() {
         let host = Host::new();
@@ -1003,7 +1003,7 @@ mod tests {
             "{printed}"
         );
         assert!(
-            printed.contains("the change of stable waits for one of chuck to sign it"),
+            printed.contains("the change of stable waits for one of casey to sign it"),
             "{printed}"
         );
         assert_eq!(host.fakes.drive_store.signed_recorded(), vec![]);
@@ -1082,7 +1082,7 @@ mod tests {
         let (code, printed) = given();
         assert_eq!(code, 0, "{printed}");
         assert!(
-            printed.contains("signed by chuck, held")
+            printed.contains("signed by casey, held")
                 && printed.contains("it waits for a head of the store"),
             "{printed}"
         );
@@ -1090,7 +1090,7 @@ mod tests {
 
     // Requirement: An answer names each key left out of the policy it read
 
-    /// `chuck` signed the policy that adds `alice`, and a later commit that
+    /// `casey` signed the policy that adds `alice`, and a later commit that
     /// keeps `alice` is the head: the older policy signed, and its path as a bundle.
     fn an_older_policy_signed(host: &Host) -> (Revision, PathBuf) {
         let (older, over) = alice_waits(host);

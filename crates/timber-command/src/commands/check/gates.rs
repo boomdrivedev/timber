@@ -228,7 +228,7 @@ runners = { linux-x64 = "ubuntu-24.04" }
 [branches."bolt/*"]
 require = ["#check-static"]
 
-[branches."teamless/deneb"]
+[branches."teamless/example"]
 require = ["#check-static"]
 
 [branches.main]

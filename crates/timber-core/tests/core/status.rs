@@ -1918,7 +1918,7 @@ fn where_a_version_runs_carries_the_installations_refusal_for_a_head_not_landed(
 
 const PERF: &str = "cli:test-perf";
 
-/// `channel` declared at every revision, moved by `chuck`, requiring each of
+/// `channel` declared at every revision, moved by `casey`, requiring each of
 /// `checks` from `forge`.
 fn requires_checks(
     world: &World,
@@ -1932,7 +1932,7 @@ fn requires_checks(
             claims: checks.iter().map(|c| world::required_check(c)).collect(),
             promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
 }
@@ -2276,7 +2276,7 @@ fn a_channels_checks_keep_what_its_heads_move_counted() {
     moved_by(
         &world,
         &stable(),
-        world::CHUCK,
+        world::CASEY,
         None,
         &moved("0.2.0"),
         &pass,
@@ -2298,10 +2298,10 @@ fn a_channels_checks_keep_what_a_new_approvers_move_counted_once_their_policy_is
             claims: vec![world::required_check(world::TOOLS)],
             promotes_from: Some(ChannelName::new("beta")),
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         };
         world.approvers_change(&stable(), &required);
-        let policy = world.policy_signed(&world.head, world::CHUCK);
+        let policy = world.policy_signed(&world.head, world::CASEY);
         let act = policy.envelope.digest();
         let store = &world.fakes.drive_store;
         store.record(&Record::SignedPolicy(policy)).unwrap();
@@ -2339,7 +2339,7 @@ fn a_channels_checks_count_no_move_to_what_an_uncounted_move_took_beta_to() {
     let of = Audience::Channel(beta());
     world.fakes.policy.require(of, beta_by_no_one);
     let to = moved("0.2.0");
-    moved_by(&world, &stable(), world::CHUCK, None, &to, &pass);
+    moved_by(&world, &stable(), world::CASEY, None, &to, &pass);
     fails_later(&world);
     let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
     assert_eq!(checks, ["check cli:test-tools failed by forge"]);
@@ -2387,7 +2387,7 @@ fn a_channels_checks_count_no_move_from_a_version_the_channel_was_not_at() {
     let world = World::new();
     let pass = stable_with_a_pass(&world);
     let (from, to) = (moved("0.1.0"), moved("0.2.0"));
-    moved_by(&world, &stable(), world::CHUCK, Some(&from), &to, &pass);
+    moved_by(&world, &stable(), world::CASEY, Some(&from), &to, &pass);
     fails_later(&world);
     let (_, checks) = stables_checks(&asked(&world, &ask(&world)));
     assert_eq!(checks, ["check cli:test-tools failed by forge"]);
@@ -2406,7 +2406,7 @@ fn a_channels_checks_count_no_move_to_a_version_the_channel_followed_never_held(
     moved_by(
         &world,
         &stable(),
-        world::CHUCK,
+        world::CASEY,
         None,
         &moved("0.3.0"),
         &pass,
@@ -2429,7 +2429,7 @@ fn a_channels_checks_are_unreadable_where_its_heads_move_cannot_be_told() {
     moved_by(
         &world,
         &stable(),
-        world::CHUCK,
+        world::CASEY,
         None,
         &moved("0.2.0"),
         &pass,

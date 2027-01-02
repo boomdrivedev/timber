@@ -467,8 +467,8 @@ member, so the core's checks of a person's move are played over the fakes
 
 #### Scenario: A member scripted
 
-- **WHEN** a test scripts `chuck` as the principal `sha256:7c2f…` under `acme`, and the fake signer verifies an envelope `chuck` signed
-- **THEN** it names `chuck`, not expired, made by the member `sha256:7c2f…` with the key scripted
+- **WHEN** a test scripts `casey` as the principal `sha256:7c2f…` under `acme`, and the fake signer verifies an envelope `casey` signed
+- **THEN** it names `casey`, not expired, made by the member `sha256:7c2f…` with the key scripted
 
 #### Scenario: A key's identity
 
@@ -517,7 +517,7 @@ answer unreadable.
 
 #### Scenario: Digests set for a revision
 
-- **WHEN** a test sets, for revision B, a policy digest, the root `acme` with its digest and the member `chuck`, and the core asks what a signature at B is over
+- **WHEN** a test sets, for revision B, a policy digest, the root `acme` with its digest and the member `casey`, and the core asks what a signature at B is over
 - **THEN** the fake policy answers them as set, and its calls name the revision
 
 #### Scenario: A first policy set
@@ -1039,12 +1039,12 @@ script each answer unreadable.
 
 #### Scenario: An act scripted to wait
 
-- **WHEN** a test scripts the act of `chuck`'s move to wait, and the core asks how it stands
+- **WHEN** a test scripts the act of `casey`'s move to wait, and the core asks how it stands
 - **THEN** the fake answers waiting, and its calls name the domain, the key and the place
 
 #### Scenario: An act told nothing of
 
-- **WHEN** a test sets `chuck`'s key as held, and the core asks how an act of it stands
+- **WHEN** a test sets `casey`'s key as held, and the core asks how an act of it stands
 - **THEN** the fake answers that it counts for good
 
 #### Scenario: A domain no test set

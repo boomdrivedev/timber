@@ -329,18 +329,18 @@ person's move.
 
 #### Scenario: Approvers under a given
 
-- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names `approvers = ["@release"]`
+- **WHEN** `[signers.ci]` names a workflow and `[signers.casey]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names `approvers = ["@release"]`
 - **THEN** the policy for `stable` names the team `@release` as its approvers and no member as one that may sign a person's move, and its promoters are `ci` alone
 
 #### Scenario: No approvers named
 
-- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names no `approvers`
-- **THEN** the policy for `stable` answers that it names no approvers, and `chuck` and `dana` as the signers that may sign a person's move, never `ci` and never as approvers it names
+- **WHEN** `[signers.ci]` names a workflow and `[signers.casey]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and `[channels.stable]` names no `approvers`
+- **THEN** the policy for `stable` answers that it names no approvers, and `casey` and `dana` as the signers that may sign a person's move, never `ci` and never as approvers it names
 
 #### Scenario: An auto channel's person's move
 
-- **WHEN** `[signers.ci]` names a workflow and `[signers.chuck]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and the file writes no line under `beta`
-- **THEN** the policy for `beta` answers that it names no approvers, and `chuck` and `dana` as the signers that may sign a person's move
+- **WHEN** `[signers.ci]` names a workflow and `[signers.casey]` and `[signers.dana]` each a member under `acme`, each with kinds `promotion`, and the file writes no line under `beta`
+- **THEN** the policy for `beta` answers that it names no approvers, and `casey` and `dana` as the signers that may sign a person's move
 
 #### Scenario: No member listed
 
@@ -767,8 +767,8 @@ one.
 
 #### Scenario: A member is no promoter
 
-- **WHEN** `[signers.ci]` names kinds `promotion`, and `[signers.chuck]` lists a member under `acme` with kinds `promotion`
-- **THEN** the policy for `beta` names `ci` as its one promoter, and `chuck` as one that may sign a person's move of `stable`
+- **WHEN** `[signers.ci]` names kinds `promotion`, and `[signers.casey]` lists a member under `acme` with kinds `promotion`
+- **THEN** the policy for `beta` names `ci` as its one promoter, and `casey` as one that may sign a person's move of `stable`
 
 #### Scenario: A hand-declared channel's promoters
 
@@ -885,7 +885,7 @@ the installation's table and the key, and saying that a binding names
 
 #### Scenario: A host as the binding
 
-- **WHEN** `[installations.site]` names `runs = { host = "deneb" }`
+- **WHEN** `[installations.site]` names `runs = { host = "buildbox" }`
 - **THEN** the channels and the installations are unreadable naming `[installations.site]` and `runs.host`, saying a binding names `ci`, `kind`, `schedule` or `preview` and no workflow, token or host
 
 #### Scenario: Two bindings
@@ -1115,8 +1115,8 @@ none.
 
 #### Scenario: A cache installation in a component
 
-- **WHEN** the file declares a component `swancloud-srv` and `[installations.swancloud-srv.cache]` names `channel = "beta"` and `target.nix_cache = { attic = "fleet:swancloud", closures = ["swancloud-srv"] }`
-- **THEN** installations answers `cache` of `swancloud-srv`, following `beta` of `swancloud-srv`, not waiting, with the profile `nix_cache` and the settings `attic` and `closures` as written
+- **WHEN** the file declares a component `example-srv` and `[installations.example-srv.cache]` names `channel = "beta"` and `target.nix_cache = { attic = "fleet:example", closures = ["example-srv"] }`
+- **THEN** installations answers `cache` of `example-srv`, following `beta` of `example-srv`, not waiting, with the profile `nix_cache` and the settings `attic` and `closures` as written
 
 #### Scenario: A manual installation follows its made channel
 
@@ -1337,8 +1337,8 @@ a checkout.
 
 #### Scenario: A file with one root
 
-- **WHEN** the file at a revision names `[roots.acme] trusted_root = ".config/timber/roots/acme.json"` and `[roots.home] domain = "sha256:4c1f…"`, and lists `chuck` with `key = "sha256:7c2f…@home"` and `kinds = ["promotion"]`
-- **THEN** the answer names the digest of the file's bytes, which hold the pinned domain, `acme` alone among the roots with its path and the digest of that root file's bytes, and `chuck` among the members
+- **WHEN** the file at a revision names `[roots.acme] trusted_root = ".config/timber/roots/acme.json"` and `[roots.home] domain = "sha256:4c1f…"`, and lists `casey` with `key = "sha256:7c2f…@home"` and `kinds = ["promotion"]`
+- **THEN** the answer names the digest of the file's bytes, which hold the pinned domain, `acme` alone among the roots with its path and the digest of that root file's bytes, and `casey` among the members
 
 #### Scenario: A checkout's edit is not read
 
@@ -1361,7 +1361,7 @@ claim a promotion. Where none does, the answer SHALL be none.
 
 #### Scenario: Members added by a later commit
 
-- **WHEN** the first commit adds a file that lists only `main`, a workflow, and a later commit on the first-parent line lists `chuck` as a member that may claim a promotion
+- **WHEN** the first commit adds a file that lists only `main`, a workflow, and a later commit on the first-parent line lists `casey` as a member that may claim a promotion
 - **THEN** the answer is the later commit
 
 #### Scenario: A member added on a merged branch
@@ -1385,12 +1385,12 @@ kind lets a signer do so
 
 #### Scenario: policy_change among a signer's kinds
 
-- **WHEN** `[signers.chuck]` names `kinds = ["promotion", "policy_change"]`
-- **THEN** the answer is unreadable, naming the file, the revision and `[signers.chuck]`, and saying a member signs a change of the policy as an approver of the counted policy
+- **WHEN** `[signers.casey]` names `kinds = ["promotion", "policy_change"]`
+- **THEN** the answer is unreadable, naming the file, the revision and `[signers.casey]`, and saying a member signs a change of the policy as an approver of the counted policy
 
 #### Scenario: policy_change a channel requires
 
-- **WHEN** `[channels.stable]` writes `require = [{ kind = "policy_change", signers = ["chuck"] }]`
+- **WHEN** `[channels.stable]` writes `require = [{ kind = "policy_change", signers = ["casey"] }]`
 - **THEN** the answer is unreadable naming `[channels.stable]`, in the same words
 
 ### Requirement: `[upstream]` lists the claims a public package requires
@@ -1867,8 +1867,8 @@ agent's act carries no artifact that a claim is required of.
 
 #### Scenario: A person named as an approver
 
-- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `approvers = ["chuck"]`
-- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `chuck`, saying approvers names teams of the account
+- **WHEN** `[installations.prod.agents]` names `policy = "manual"` and `approvers = ["casey"]`
+- **THEN** the channels and the installations are unreadable naming `[installations.prod.agents]` and `casey`, saying approvers names teams of the account
 
 #### Scenario: An empty approvers list
 
@@ -2852,8 +2852,8 @@ hand that signer with the root's name and the domain it pins
 
 #### Scenario: A person listed
 
-- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@acme"` and `kinds = ["promotion"]`, and `[roots.acme]` names `domain = "sha256:4c1f…"`
-- **THEN** the policy names a signer `chuck`, the principal `sha256:7c2f…` of the domain `sha256:4c1f…` under the root `acme`, who may claim a promotion
+- **WHEN** `[signers.casey]` names `key = "sha256:7c2f…@acme"` and `kinds = ["promotion"]`, and `[roots.acme]` names `domain = "sha256:4c1f…"`
+- **THEN** the policy names a signer `casey`, the principal `sha256:7c2f…` of the domain `sha256:4c1f…` under the root `acme`, who may claim a promotion
 
 ### Requirement: A person's listing outside its form is unreadable
 
@@ -2864,18 +2864,18 @@ table and what is wrong with it (58).
 
 #### Scenario: A root no table names
 
-- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@other"`, and the file holds no `[roots.other]`
-- **THEN** the policy is unreadable naming `[signers.chuck]` and `other`
+- **WHEN** `[signers.casey]` names `key = "sha256:7c2f…@other"`, and the file holds no `[roots.other]`
+- **THEN** the policy is unreadable naming `[signers.casey]` and `other`
 
 #### Scenario: A root of a trusted root's file
 
-- **WHEN** `[signers.chuck]` names `key = "sha256:7c2f…@acme"`, and `[roots.acme]` names a `trusted_root` file
-- **THEN** the policy is unreadable naming `[signers.chuck]` and `acme`, saying the root pins no trust domain
+- **WHEN** `[signers.casey]` names `key = "sha256:7c2f…@acme"`, and `[roots.acme]` names a `trusted_root` file
+- **THEN** the policy is unreadable naming `[signers.casey]` and `acme`, saying the root pins no trust domain
 
 #### Scenario: An id of no digest's form
 
-- **WHEN** `[signers.chuck]` names `key = "mbr_7Q2@acme"`
-- **THEN** the policy is unreadable naming `[signers.chuck]`, saying a person is listed by their principal's id
+- **WHEN** `[signers.casey]` names `key = "mbr_7Q2@acme"`
+- **THEN** the policy is unreadable naming `[signers.casey]`, saying a person is listed by their principal's id
 
 ### Requirement: What the refusal of a length of time says to write is taken
 

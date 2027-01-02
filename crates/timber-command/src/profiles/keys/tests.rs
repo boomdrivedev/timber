@@ -14,7 +14,7 @@ use timber_seams::{ClaimKind, NamedSigner, SignedAs, Signer as _, SignerId, IN_T
 use timber_verify::profiles::signer::host_key::{pae, NAMESPACE as CLAIMS};
 
 use super::stand_in::{act, answering, dana, host_key, key_of, member, owner, write_to, Host, Log};
-use super::stand_in::{ACCOUNT, ANOTHER, CHUCK, DANA, DRIVE};
+use super::stand_in::{ACCOUNT, ANOTHER, CASEY, DANA, DRIVE};
 use super::*;
 use crate::profiles::drive_store::drive::open::{folders, local};
 use crate::profiles::drive_store::drive::protocol::{Hello, PROTOCOL, SOCKET};
@@ -48,11 +48,11 @@ fn keys(host: &Host, job: bool, start: Starter) -> HostKeys {
     )
 }
 
-/// An account's ledger whose first entry registers `chuck`'s key, and its
+/// An account's ledger whose first entry registers `casey`'s key, and its
 /// domain.
-fn chucks() -> (Log, Digest) {
+fn caseys() -> (Log, Digest) {
     let mut log = Log::new();
-    log.first_key(CHUCK, &member());
+    log.first_key(CASEY, &member());
     let domain = Digest::parse(&log.domain()).unwrap();
     (log, domain)
 }
@@ -121,7 +121,7 @@ fn the_hosts_own_domain_is_read_from_ledger_local_and_let_go() {
 #[test]
 fn an_accounts_domain_starts_the_serving_process_where_none_answers() {
     let host = Host::new();
-    let (log, domain) = chucks();
+    let (log, domain) = caseys();
     let _cloud = host.attach(ACCOUNT, &[DRIVE], &log);
     let (leading, state) = (host.leading(), host.state.path().to_path_buf());
     let (start, starts) = starting(move || answering(&state, &leading));
@@ -142,7 +142,7 @@ fn an_accounts_domain_starts_the_serving_process_where_none_answers() {
 #[test]
 fn a_let_go_reads_the_ledgers_again() {
     let host = Host::new();
-    let (mut log, domain) = chucks();
+    let (mut log, domain) = caseys();
     let line = key_of(ANOTHER).line();
     let cloud = host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
@@ -173,7 +173,7 @@ fn a_let_go_reads_the_ledgers_again() {
 #[test]
 fn a_serving_process_of_another_version_is_unreadable_naming_both() {
     let host = Host::new();
-    let (log, domain) = chucks();
+    let (log, domain) = caseys();
     let _cloud = host.attach(ACCOUNT, &[], &log);
     let listener = UnixListener::bind(host.state.path().join(SOCKET)).unwrap();
     std::thread::spawn(move || {
@@ -201,7 +201,7 @@ fn a_serving_process_of_another_version_is_unreadable_naming_both() {
 #[test]
 fn a_serving_process_that_cannot_be_started_is_unreadable_saying_why() {
     let host = Host::new();
-    let (log, domain) = chucks();
+    let (log, domain) = caseys();
     let _cloud = host.attach(ACCOUNT, &[], &log);
     let start: Starter = Arc::new(|| {
         Err(SeamError::unreadable(
@@ -244,7 +244,7 @@ fn a_domain_that_no_ledger_of_the_host_holds_is_unreadable_naming_it() {
 #[test]
 fn a_host_attached_to_no_account_starts_nothing() {
     let host = Host::new();
-    let (_, domain) = chucks();
+    let (_, domain) = caseys();
     let (start, starts) = starting(|| ());
     let (what, said) = unreadable(keys(&host, false, start).holder(&domain, &member().line()));
     assert!(what.contains(domain.as_str()), "{what}");
@@ -258,7 +258,7 @@ fn a_host_attached_to_no_account_starts_nothing() {
 #[test]
 fn in_a_ci_job_an_accounts_domain_is_unreadable_naming_it() {
     let host = Host::new();
-    let (log, domain) = chucks();
+    let (log, domain) = caseys();
     let _cloud = host.attach(ACCOUNT, &[], &log);
     host.serve(&host.leading());
     let (start, starts) = starting(|| ());
@@ -342,7 +342,7 @@ fn is_no_persons(answer: SeamResult<timber_seams::Made>, kind: PrincipalKind) {
 #[test]
 fn only_a_members_key_makes_a_persons_act_in_an_accounts_ledger() {
     let host = Host::new();
-    let (mut log, domain) = chucks();
+    let (mut log, domain) = caseys();
     let registered = log.host_key(ANOTHER);
     let principal = Digest::parse(&log.digest(registered)).unwrap();
     let _cloud = host.attach(ACCOUNT, &[], &log);
@@ -398,7 +398,7 @@ fn only_the_owners_key_makes_a_persons_act_in_the_hosts_own_ledger() {
 fn a_domain_is_unheld_only_where_this_host_holds_no_copy_of_its_ledger() {
     let host = Host::new();
     let own = host.makes_domain();
-    let (log, domain) = chucks();
+    let (log, domain) = caseys();
     let (start, starts) = starting(|| ());
     let alone = keys(&host, false, Arc::clone(&start));
     assert_eq!(alone.unheld(&own), Ok(None));
@@ -429,7 +429,7 @@ fn an_attachment_that_does_not_read_leaves_the_copy_unreadable() {
     let folder = host.accounts().join(ACCOUNT);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("host.toml"), "not a table").unwrap();
-    let (_, domain) = chucks();
+    let (_, domain) = caseys();
     let (start, _) = starting(|| ());
     let (what, _) = unreadable(keys(&host, false, start).unheld(&domain));
     assert!(what.contains(domain.as_str()), "{what}");

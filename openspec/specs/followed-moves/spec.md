@@ -147,7 +147,7 @@ policy asks of it.
 
 #### Scenario: A person's review
 
-- **WHEN** the policy requires a review by `chuck`, a person under a root that pins a trust domain, and the version carries the review that `chuck` signed
+- **WHEN** the policy requires a review by `casey`, a person under a root that pins a trust domain, and the version carries the review that `casey` signed
 - **THEN** the move is refused wanting that review, since the records hold no ledger that tells whose key signed it (`who-signed-is-read-from-the-key`)
 
 #### Scenario: A computer that the policy record does not name
@@ -164,7 +164,7 @@ machine that the publisher's policy names
 
 #### Scenario: A member's move of stable
 
-- **WHEN** `chuck`, an approver of `stable`, signed a move of it that the publisher's check counts
+- **WHEN** `casey`, an approver of `stable`, signed a move of it that the publisher's check counts
 - **THEN** the move is refused naming its digest and the signed head of the publisher's store and ledger that it lacks
 
 #### Scenario: The policy's move after a person's

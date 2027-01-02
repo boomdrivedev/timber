@@ -821,7 +821,7 @@ kinds = ["provenance", "promotion"]
 [roots.acme]                     # the account's trust domain, pinned
 domain = "sha256:4c1f…"
 
-[signers.chuck]                  # a person of acme, by their principal's id
+[signers.casey]                  # a person of acme, by their principal's id
 key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 
@@ -907,7 +907,7 @@ their keys, and lists each person under it (143):
 [roots.acme]
 domain = "sha256:4c1f…"
 
-[signers.chuck]
+[signers.casey]
 key = "sha256:7c2f…@acme"
 kinds = ["promotion"]
 ```
@@ -1429,19 +1429,19 @@ approvers has the people the policy lets claim a promotion as its
 approvers, and so does a channel a policy does not declare, so a
 channel declared later with teams of its own is a change too. Counted
 approvers that are teams hold no member timber reads, so no signed
-change moves them. With `stable` naming no approvers and `chuck` its
+change moves them. With `stable` naming no approvers and `casey` its
 one approver:
 
 ```toml
 [signers.alice]             # a commit lets alice claim a promotion,
-key = "sha256:a11c…@acme"   # counted once chuck signs the change
+key = "sha256:a11c…@acme"   # counted once casey signs the change
 kinds = ["promotion"]
 ```
 
 While the change waits, each check counts a person's move of `stable`
-through `chuck` alone and names the change: the ask and the record of
+through `casey` alone and names the change: the ask and the record of
 `timber promote`, and each apply. A move `alice` signs is refused,
-naming the change that waits and who may sign it; a move `chuck` signs
+naming the change that waits and who may sign it; a move `casey` signs
 counts. `timber policy` shows each channel's counted approvers as who
 signs for a person, and beneath the channels each change that waits:
 the head's revision, the policy's digest, who it adds, removes or

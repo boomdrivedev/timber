@@ -275,7 +275,7 @@ mod tests {
     /// (seam-contracts: holder answers who holds a key).
     #[test]
     fn a_holder_names_its_principal_and_its_entries() {
-        let principal = Digest::of(b"chuck's first key event");
+        let principal = Digest::of(b"casey's first key event");
         let revoked = Holder::Held {
             principal: principal.clone(),
             kind: PrincipalKind::Member,

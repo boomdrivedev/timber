@@ -228,13 +228,13 @@ mod tests {
     }
 
     /// The roots `bytes` name, read as the closure file of
-    /// `swancloud-srv` at 0.4.0 under `store_dir`.
+    /// `example-srv` at 0.4.0 under `store_dir`.
     fn read(bytes: &[u8], store_dir: &str) -> SeamResult<Vec<StorePath>> {
         let artifact = Artifact {
             digest: Digest::of(bytes),
             meta: ArtifactMeta::new(
                 Ecosystem::new(FILE),
-                EcosystemName::new("swancloud-srv"),
+                EcosystemName::new("example-srv"),
                 Version::new("0.4.0"),
             )
             .unwrap(),
@@ -249,10 +249,7 @@ mod tests {
                 assert_eq!(r.source, source());
                 assert_eq!(r.why, Why::Said);
                 let said = r.said.unwrap();
-                let named = format!(
-                    "the closure file swancloud-srv@0.4.0 ({})",
-                    Digest::of(bytes)
-                );
+                let named = format!("the closure file example-srv@0.4.0 ({})", Digest::of(bytes));
                 assert!(said.contains(&named), "{said} names not {named}");
                 said
             }

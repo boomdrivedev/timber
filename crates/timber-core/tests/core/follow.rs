@@ -168,7 +168,7 @@ fn two_built_as(second_by: &str, name: &str) -> Two {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![gate()],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
     declares(&world, "srv");
@@ -213,10 +213,10 @@ fn index_of(published: &Published, version: &str) -> Digest {
     index.clone()
 }
 
-/// `stable` moved to `to` at `at` by a person's move, `chuck` asking and
+/// `stable` moved to `to` at `at` by a person's move, `casey` asking and
 /// signing on their own device.
 pub(crate) fn move_to(world: &World, to: To, at: u64) {
-    let promoted = world.chuck_moves(&PromoteAsk {
+    let promoted = world.casey_moves(&PromoteAsk {
         branch: Branch::new("main"),
         component: Some(lib()),
         channel: ChannelName::new("stable"),
@@ -228,7 +228,7 @@ pub(crate) fn move_to(world: &World, to: To, at: u64) {
 }
 
 /// `stable` moved to `version` at `index` at `at` by a person's move
-/// `chuck` signed, appended at the head of its chain, the first move of
+/// `casey` signed, appended at the head of its chain, the first move of
 /// one it holds none of, as a host holding the
 /// drive store's credential appends it, with no check: a person's move of a
 /// channel bound to no other counts at no check where the version was
@@ -261,11 +261,11 @@ fn appended_unchecked(world: &World, (version, index): (&str, &Digest), at: u64)
         at,
     };
     let device = FakeSigner::new();
-    device.hold(&SignerId::new(world::CHUCK));
+    device.hold(&SignerId::new(world::CASEY));
     let envelope = device
         .sign(
             &promotion.claim(world.head.clone()),
-            &SignerId::new(world::CHUCK),
+            &SignerId::new(world::CASEY),
         )
         .unwrap();
     DriveStore::append(
@@ -1680,13 +1680,13 @@ pub(crate) mod on_publish {
         let (_, index) = version_of(&published);
         let (stable, lts) = (of("lib", "stable"), of("lib", "lts"));
         promotes_from(&world, &stable, "beta", false, vec![]);
-        // `chuck`, who signs `stable`'s move below, is its approver.
+        // `casey`, who signs `stable`'s move below, is its approver.
         world.fakes.policy.require(
             Audience::Channel(stable.clone()),
             Required::Channel {
                 claims: vec![],
                 promotes_from: Some(ChannelName::new("beta")),
-                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+                approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
                 promoted_by: vec![host()],
             },
         );
@@ -2960,7 +2960,7 @@ fn a_move_on_requirements_moves_from_a_head_that_counts_for_nothing_to_its_versi
         let other = named("other", &[ClaimKind::Promotion]);
         world.fakes.policy.require(
             Audience::Channel(of("eu")),
-            bound(vec![], &[gate(), other.clone()], &[world::CHUCK]),
+            bound(vec![], &[gate(), other.clone()], &[world::CASEY]),
         );
         world.fakes.policy.auto(&of("eu"), false);
         move_to(&world, to("0.2.0"), AT);

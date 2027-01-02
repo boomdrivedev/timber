@@ -217,9 +217,9 @@ mod tests {
         Source::new(Seam::Target, PROFILE)
     }
 
-    fn deneb(settings: Value) -> Installation {
+    fn production(settings: Value) -> Installation {
         Installation {
-            name: InstallationName::new("deneb"),
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("dashboards")),
                 ChannelName::new("stable"),
@@ -232,7 +232,7 @@ mod tests {
     fn table() -> Value {
         json!({
             "api": ADDRESS,
-            "dataset": "deneb",
+            "dataset": "production",
             "credential": "DASH0_DASHBOARDS",
             "dashboards": ["dashboards"],
         })
@@ -253,10 +253,10 @@ mod tests {
         let mut settings = with("dashboards", json!(["overview", "sluice"]));
         settings["pass_env"] = json!(["DASH0_REGION"]);
         assert_eq!(
-            Table::read(&deneb(settings), &source()),
+            Table::read(&production(settings), &source()),
             Ok(Table {
                 api: ADDRESS.into(),
-                dataset: "deneb".into(),
+                dataset: "production".into(),
                 credential: CredentialName::of("DASH0_DASHBOARDS").unwrap(),
                 dashboards: vec![OutputName::new("overview"), OutputName::new("sluice")],
                 pass_env: vec!["DASH0_REGION".into()],
@@ -274,7 +274,7 @@ mod tests {
     fn each_wrong_table_answers_as_its_snapshot() {
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::glob!("wrong/*.toml", |case| {
-                let read = Table::read(&deneb(timber_fakes::wrong::settings(case)), &source());
+                let read = Table::read(&production(timber_fakes::wrong::settings(case)), &source());
                 insta::assert_snapshot!(timber_fakes::wrong::answers([("read".to_string(), read)]));
             });
         });

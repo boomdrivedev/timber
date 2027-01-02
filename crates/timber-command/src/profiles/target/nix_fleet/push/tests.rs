@@ -20,8 +20,8 @@ use crate::profiles::run::stand_in::StandIn;
 use crate::profiles::run::Call;
 
 const VERSION: &str = "0.4.0";
-const COMPONENT: &str = "swancloud-srv";
-const MACHINE: &str = "swancloud-srv";
+const COMPONENT: &str = "example-srv";
+const MACHINE: &str = "example-srv";
 
 /// The one commit the checkout holds.
 const COMMIT: &str = "4f2a9c1d8e0b7a6c5f4e3d2c1b0a998877665544";
@@ -29,7 +29,7 @@ const COMMIT: &str = "4f2a9c1d8e0b7a6c5f4e3d2c1b0a998877665544";
 /// The machine's closure root, under this host's store directory.
 fn root() -> String {
     format!(
-        "{}/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-nixos-system-swancloud-srv-25.05",
+        "{}/0c7yzjm6jy3dxfyb8zd6x0fv1r6l1sbm-nixos-system-example-srv-25.05",
         nix_closure::store_dir()
     )
 }
@@ -37,7 +37,7 @@ fn root() -> String {
 /// Another closure's root.
 fn other_root() -> String {
     format!(
-        "{}/9kn2wd8q1ycx0l6hzm4fjrb3gv5sap7i-nixos-system-swancloud-srv-25.05",
+        "{}/9kn2wd8q1ycx0l6hzm4fjrb3gv5sap7i-nixos-system-example-srv-25.05",
         nix_closure::store_dir()
     )
 }
@@ -50,8 +50,8 @@ fn closure_of(roots: &[String]) -> String {
 
 fn repository() -> RepositoryName {
     RepositoryName {
-        owner: "afterthought".into(),
-        name: "swancloud".into(),
+        owner: "example".into(),
+        name: "fleet".into(),
     }
 }
 
@@ -308,7 +308,7 @@ fn a_closure_of_two_roots_is_refused_naming_the_artifact_and_both_and_clan_is_no
     let version = world.publish(&[("file", COMPONENT, &closure_of(&[root(), other_root()]))]);
     let said = refused_said(world.target.apply(&srv(), &version, &Given::none()));
     assert!(
-        said.starts_with("the closure file swancloud-srv@0.4.0"),
+        said.starts_with("the closure file example-srv@0.4.0"),
         "{said}"
     );
     assert!(
@@ -328,7 +328,7 @@ fn no_artifact_of_the_output_is_absent_naming_it_and_the_index_and_nothing_runs(
             assert_eq!(
                 a.what,
                 format!(
-                    "the file artifact of the output swancloud-srv in the index {} of version \
+                    "the file artifact of the output example-srv in the index {} of version \
                      0.4.0",
                     version.index()
                 )
@@ -353,7 +353,7 @@ fn an_index_of_another_repository_or_of_no_revision_is_refused_and_nothing_runs(
     assert!(
         said.contains(
             "names the publishing repository someone/else, and this checkout is of \
-                       afterthought/swancloud"
+                       example/fleet"
         ),
         "{said}"
     );
@@ -412,7 +412,7 @@ fn a_flake_evaluating_to_another_path_is_refused_naming_both_and_no_update_runs(
     assert_eq!(
         said,
         format!(
-            "the flake at revision {} evaluates the toplevel of swancloud-srv to {}, and \
+            "the flake at revision {} evaluates the toplevel of example-srv to {}, and \
              version 0.4.0 names {}",
             world.commit,
             other_root(),
@@ -448,7 +448,7 @@ fn an_update_clan_refuses_answers_its_words_verbatim() {
     world.fleet.update_fails(words);
     let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(said, words);
-    assert_eq!(what, "clan machines update swancloud-srv");
+    assert_eq!(what, "clan machines update example-srv");
     assert_eq!(world.fleet.ran(), ["eval", "realise", "update"]);
 }
 
@@ -535,8 +535,8 @@ fn the_marker_names_the_index_the_version_the_root_and_the_time_of_the_switch() 
     );
     assert_eq!(
         marker_of(&srv()).to_string(),
-        "${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/afterthought/swancloud/\
-         swancloud-srv/srv.json"
+        "${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/example/fleet/\
+         example-srv/srv.json"
     );
 }
 
@@ -550,7 +550,7 @@ fn a_marker_that_cannot_be_written_is_unreadable_naming_it_and_saying_the_switch
     let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
     assert_eq!(
         what,
-        format!("the marker {} on swancloud-srv", marker_of(&srv()))
+        format!("the marker {} on example-srv", marker_of(&srv()))
     );
     assert_eq!(
         said,
@@ -567,10 +567,10 @@ fn a_read_back_naming_another_closure_is_unread_naming_what_runs() {
     let world = World::new();
     world.fleet.switches_to(MACHINE, &other_root());
     let (what, said) = unreadable(world.target.apply(&srv(), &world.version(), &Given::none()));
-    assert_eq!(what, "what installation srv of swancloud-srv runs");
+    assert_eq!(what, "what installation srv of example-srv runs");
     assert!(
         said.starts_with(&format!(
-            "swancloud-srv runs {}, and its marker",
+            "example-srv runs {}, and its marker",
             other_root()
         )),
         "{said}"
@@ -593,11 +593,11 @@ fn a_machine_deployed_by_hand_after_timber_is_unread_naming_both() {
         unreadable(world.target.current(&srv(), &Given::none())),
         unreadable(world.target.report(&srv(), &Given::none())),
     ] {
-        assert_eq!(what, "what installation srv of swancloud-srv runs");
+        assert_eq!(what, "what installation srv of example-srv runs");
         assert_eq!(
             said,
             format!(
-                "swancloud-srv runs {}, and its marker at {} names {}, so it was switched since \
+                "example-srv runs {}, and its marker at {} names {}, so it was switched since \
                  timber applied it",
                 other_root(),
                 marker_of(&srv()),
@@ -615,11 +615,11 @@ fn a_machine_timber_never_applied_is_unread_naming_what_it_runs_and_no_marker() 
         unreadable(world.target.current(&srv(), &Given::none())),
         unreadable(world.target.report(&srv(), &Given::none())),
     ] {
-        assert_eq!(what, "what installation srv of swancloud-srv runs");
+        assert_eq!(what, "what installation srv of example-srv runs");
         assert_eq!(
             said,
             format!(
-                "swancloud-srv runs {BEFORE}, and holds no marker of timber's at {}",
+                "example-srv runs {BEFORE}, and holds no marker of timber's at {}",
                 marker_of(&srv())
             )
         );
@@ -634,7 +634,7 @@ fn a_marker_timber_did_not_write_is_unreadable_naming_it() {
     let (what, said) = unreadable(world.target.current(&srv(), &Given::none()));
     assert_eq!(
         what,
-        format!("the marker {} on swancloud-srv", marker_of(&srv()))
+        format!("the marker {} on example-srv", marker_of(&srv()))
     );
     assert!(said.starts_with("it is no marker timber wrote"), "{said}");
 }

@@ -94,12 +94,12 @@ mod tests {
         }))
     }
 
-    /// The fleet's attic cache of `swancloud`.
+    /// The fleet's attic cache of `example`.
     fn on_attic() -> Installation {
         cache(json!({
-            "attic": "fleet:swancloud",
+            "attic": "fleet:example",
             "build": "packages",
-            "list": "swancloud-srv",
+            "list": "example-srv",
         }))
     }
 
@@ -217,7 +217,7 @@ mod tests {
         });
         let _git = git_at("r2", "");
         let target = target(&store);
-        let lists = [("set-aarch64-darwin", ""), ("swancloud-srv", "")];
+        let lists = [("set-aarch64-darwin", ""), ("example-srv", "")];
         let version = publish(&store, Some("r2"), &lists, &[]);
         target.apply(&on_cachix(), &version, &given()).unwrap();
         target.apply(&on_attic(), &version, &given()).unwrap();
@@ -229,7 +229,7 @@ mod tests {
         let scratch = scratch.borrow();
         for ((call, settings), (folder, empty)) in [
             (cachix, ["", "boomdrive", "packages", "set-aarch64-darwin"]),
-            (attic, ["fleet:swancloud", "", "packages", "swancloud-srv"]),
+            (attic, ["fleet:example", "", "packages", "example-srv"]),
         ]
         .into_iter()
         .zip(scratch.iter())
@@ -292,10 +292,10 @@ mod tests {
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
         let target = target(&store);
-        let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
+        let version = publish(&store, Some("r2"), &[("example-srv", "")], &[]);
         for (key, value) in [
             ("token", json!("a token")),
-            ("closures", json!(["swancloud-srv"])),
+            ("closures", json!(["example-srv"])),
             ("credential", json!(CREDENTIAL)),
         ] {
             let mut installation = on_attic();
@@ -323,12 +323,12 @@ mod tests {
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
         let target = target(&store);
-        let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
+        let version = publish(&store, Some("r2"), &[("example-srv", "")], &[]);
         let mut installation = on_attic();
-        installation.settings["list"] = json!("../swancloud-srv");
+        installation.settings["list"] = json!("../example-srv");
         let (what, said) = unread(target.apply(&installation, &version, &given()));
         assert_eq!(what, "setting list of installation cache-darwin of flake");
-        assert!(said.contains("\"../swancloud-srv\""), "{said}");
+        assert!(said.contains("\"../example-srv\""), "{said}");
         assert!(sh.calls().is_empty() && git.calls().is_empty());
     }
 
@@ -341,7 +341,7 @@ mod tests {
         let version = publish(&store, Some("r2"), &[("set-aarch64-darwin", "")], &[]);
         let said = refused(target.apply(&on_attic(), &version, &given()));
         assert!(
-            said.contains("version 1.2.0") && said.contains("swancloud-srv"),
+            said.contains("version 1.2.0") && said.contains("example-srv"),
             "{said}"
         );
         assert!(sh.calls().is_empty(), "sh was run");
@@ -350,7 +350,7 @@ mod tests {
             Ok(vec![OutputSetting {
                 key: "list".into(),
                 required: true,
-                names: vec![OutputName::new("swancloud-srv")],
+                names: vec![OutputName::new("example-srv")],
             }])
         );
     }
@@ -364,7 +364,7 @@ mod tests {
         let _git = git_at("r3", "");
         let target = target(&store);
         target.run_in(Some(Path::new(CHECKOUT)));
-        let version = publish(&store, Some("r2"), &[("swancloud-srv", "")], &[]);
+        let version = publish(&store, Some("r2"), &[("example-srv", "")], &[]);
         let said = refused(target.apply(&on_attic(), &version, &given()));
         assert!(
             said.starts_with("the checkout /work/flake is at r3, and version 1.2.0 is of r2"),
@@ -379,7 +379,7 @@ mod tests {
         let sh = StandIn::quiet("sh");
         let git = git_at("r2", "");
         let target = target(&store);
-        let version = publish(&store, None, &[("swancloud-srv", "")], &[]);
+        let version = publish(&store, None, &[("example-srv", "")], &[]);
         let said = refused(target.apply(&on_attic(), &version, &given()));
         assert_eq!(
             said,

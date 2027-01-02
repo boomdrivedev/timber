@@ -281,7 +281,7 @@ pub(super) fn fakes_at(head: &Revision) -> Fakes {
     fakes.landing.land(&Branch::new("main"), head);
     fakes.signer.hold(&SignerId::new("host"));
     fakes.member(
-        &SignerId::new(CHUCK),
+        &SignerId::new(CASEY),
         &timber_fakes::person(
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
         ),
@@ -1369,9 +1369,9 @@ fn host_signer() -> NamedSigner {
 /// The person who signs each person's move here on their own device: a
 /// member under `acme`, whom every binding's fake signer tells as
 /// `sha256:7c2f…`.
-const CHUCK: &str = "chuck";
+const CASEY: &str = "casey";
 
-/// The id of [`CHUCK`]'s principal.
+/// The id of [`CASEY`]'s principal.
 pub(super) const MEMBER: &str =
     "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
@@ -1387,11 +1387,11 @@ pub(super) fn acme() -> timber_seams::Root {
     }
 }
 
-/// [`CHUCK`] as a policy lists it, `sha256:7c2f…` under `acme`, who may claim
+/// [`CASEY`] as a policy lists it, `sha256:7c2f…` under `acme`, who may claim
 /// a promotion.
-pub(super) fn chuck() -> NamedSigner {
+pub(super) fn casey() -> NamedSigner {
     NamedSigner {
-        id: SignerId::new(CHUCK),
+        id: SignerId::new(CASEY),
         verified_by: "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
             .into(),
         kinds: vec![ClaimKind::Promotion],
@@ -1424,9 +1424,9 @@ fn signed_move(asked: &timber_core::Asked, signer: &str) -> timber_seams::Envelo
     device.sign(&claim, &SignerId::new(signer)).unwrap()
 }
 
-/// The person's move `ask` asks over `fakes`, signed by [`CHUCK`] on a
+/// The person's move `ask` asks over `fakes`, signed by [`CASEY`] on a
 /// device of their own and recorded.
-pub(super) fn chuck_moves(
+pub(super) fn casey_moves(
     host: &Host,
     fakes: &Fakes,
     ask: &PromoteAsk,
@@ -1437,14 +1437,14 @@ pub(super) fn chuck_moves(
         &host.history(),
         &timber_core::RecordAsk {
             branch: ask.branch.clone(),
-            envelope: signed_move(&asked, CHUCK),
+            envelope: signed_move(&asked, CASEY),
             at: ask.at,
         },
     )
 }
 
 /// A channel's policy requiring the host's provenance, which its publish
-/// signs, promoted by the host, and moved by a person through [`CHUCK`],
+/// signs, promoted by the host, and moved by a person through [`CASEY`],
 /// bound to `promotes_from` where given.
 fn by_the_host(promotes_from: Option<&str>) -> Required {
     Required::Channel {
@@ -1459,7 +1459,7 @@ fn by_the_host(promotes_from: Option<&str>) -> Required {
         }],
         promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: vec![host_signer()],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     }
 }
 
@@ -1515,7 +1515,7 @@ fn applicable(host: &mut Host, declared: &[&str], after: &[&str]) -> (Digest, Fa
         .policy
         .require(Audience::Channel(stable()), by_the_host(None));
     in_no_job(host);
-    let promoted = chuck_moves(
+    let promoted = casey_moves(
         host,
         &host.fakes,
         &PromoteAsk {
@@ -2075,7 +2075,7 @@ fn stable_of_two_promoters(host: &Host) -> ChannelId {
         Required::Channel {
             claims: vec![soak_of_staging("1h")],
             promotes_from: Some(ChannelName::new("beta")),
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
             promoted_by: vec![host_signer(), studio()],
         },
     );
@@ -2184,7 +2184,7 @@ fn verify_and_status_warn_that_a_revocation_cannot_be_seen() {
             Required::Channel {
                 claims: vec![check_required(LOAD)],
                 promotes_from: None,
-                approvers: Approvers::NoneNamed(vec![chuck()]),
+                approvers: Approvers::NoneNamed(vec![casey()]),
                 promoted_by: vec![host_signer(), studio()],
             },
         );
@@ -3249,7 +3249,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
     for (version, at) in [("0.1.0", 1_793_000_000), ("0.2.0", 1_793_000_060)] {
-        let moved = chuck_moves(&host, &host.fakes, &stable_to(version, at));
+        let moved = casey_moves(&host, &host.fakes, &stable_to(version, at));
         assert!(moved.is_ok(), "{moved:?}");
     }
 
@@ -3287,7 +3287,7 @@ fn status_prints_each_promotions_notes_beneath_it_and_carries_them_beside_the_ch
     let mut at = stable + 1;
     for (version, text) in [("0.2.0", &texts[1]), ("0.1.0", &texts[0])] {
         assert!(
-            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by chuck"),
+            lines[at].trim_start().starts_with(version) && lines[at].contains("asked by casey"),
             "{printed}"
         );
         let indent = " ".repeat(lines[at].len() - lines[at].trim_start().len() + 2);
@@ -3381,7 +3381,7 @@ fn status_prints_each_required_check_and_carries_it_in_its_json() {
                 .map(check_required)
                 .to_vec(),
             promotes_from: Some(ChannelName::new("beta")),
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
             promoted_by: vec![host_signer()],
         },
     );
@@ -3825,7 +3825,7 @@ pub(super) fn published_on(host: &Host, fakes: &Fakes, branch: &Branch, revision
 /// and built, as 0.2.0, by the host as main's CI job in a run on `main`,
 /// each artifact carrying the provenance its publish signs; and the policy
 /// for `stable` requiring it of the host, which it names for provenance
-/// and promotion, and moved by a person through [`CHUCK`].
+/// and promotion, and moved by a person through [`CASEY`].
 pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
     fakes.landing.land(&Branch::new("main"), second);
     fakes
@@ -3858,7 +3858,7 @@ pub(super) fn promotable(host: &Host, fakes: &Fakes, second: &Revision) {
             }],
             promotes_from: None,
             promoted_by: vec![host_signer],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
 }
@@ -4054,7 +4054,7 @@ fn live_requiring(checks: &[&str]) -> Host {
             claims: checks.iter().map(from_ci).collect(),
             promotes_from: None,
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
     host
@@ -4194,7 +4194,7 @@ fn promote_from_a_version_the_channel_has_left_exits_1_naming_where_it_is() {
     let host = Host::new();
     let second = grown(&host);
     promotable(&host, &host.fakes, &second);
-    let moved = chuck_moves(&host, &host.fakes, &stable_to("0.2.0", 1_793_000_000));
+    let moved = casey_moves(&host, &host.fakes, &stable_to("0.2.0", 1_793_000_000));
     assert!(moved.is_ok(), "{moved:?}");
     let (code, printed) = host.run(&["promote", "0.1.0", "--to", "stable", "--from", "0.1.0"]);
     assert_eq!(code, 1, "{printed}");
@@ -5079,7 +5079,7 @@ pub(super) fn alice() -> NamedSigner {
     }
 }
 
-/// `stable`, promoted by `main` and signed for a person by `chuck` at the
+/// `stable`, promoted by `main` and signed for a person by `casey` at the
 /// host's head, the repository's first policy; then a commit, landed,
 /// letting `alice` claim a promotion too, so adding her to who signs a
 /// person's move, with no signed policy over it. The new
@@ -5106,10 +5106,10 @@ pub(super) fn alice_waits(host: &Host) -> (Revision, timber_seams::SignedOver) {
             claims: claims.clone(),
             promotes_from: promotes_from.clone(),
             promoted_by: promoted_by.clone(),
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
-    let named = vec![chuck(), alice()];
+    let named = vec![casey(), alice()];
     fs::write(host.repo.join("site/index.html"), "<p>alice too</p>").unwrap();
     let head = host.commit_all("chore: alice approves stable");
     host.fakes.landing.land(&Branch::new("main"), &head);
@@ -5161,9 +5161,9 @@ fn policy_asks_the_store_nothing_signs_nothing_and_writes_nothing() {
 }
 
 /// The change adding `alice` waits: `stable` is signed for a person by
-/// each member that may claim a promotion, `chuck` alone as counted, and
+/// each member that may claim a promotion, `casey` alone as counted, and
 /// beneath the channels the change is
-/// shown at the head with the policy's digest, `alice` added and `chuck`
+/// shown at the head with the policy's digest, `alice` added and `casey`
 /// as who may sign it; its JSON is the core's answer, the statement to
 /// sign among it.
 #[test]
@@ -5187,7 +5187,7 @@ fn policy_shows_the_counted_approvers_and_the_change_that_waits() {
         .unwrap_or_else(|| panic!("no change that waits: {printed}"));
     assert_eq!(
         lines[waits + 1],
-        "  stable adds alice; signed by one of chuck",
+        "  stable adds alice; signed by one of casey",
         "{printed}"
     );
 
@@ -5243,7 +5243,7 @@ fn policy_shows_the_signed_policies_as_last_read_and_exits_0() {
 #[test]
 fn policy_shows_no_change_where_nothing_waits() {
     let host = Host::new();
-    channel_policy(&host, "stable", None, &["main"], &["chuck"]);
+    channel_policy(&host, "stable", None, &["main"], &["casey"]);
     host.fakes.policy.first_policy(&host.head);
     let (lines, json) = policy_lines(&host);
     assert!(
@@ -5259,7 +5259,7 @@ fn policy_shows_no_change_where_nothing_waits() {
 
 /// The host's head published as 0.1.0 and a second revision as 0.2.0, as
 /// [`promotable`] makes them; the host's head the first policy, `stable`
-/// signed for a person by `chuck`, and the second adding `alice` with no
+/// signed for a person by `casey`, and the second adding `alice` with no
 /// signed policy over it. The second revision.
 pub(super) fn promotable_while_alice_waits(host: &Host) -> Revision {
     let second = grown(host);
@@ -5282,7 +5282,7 @@ pub(super) fn promotable_while_alice_waits(host: &Host) -> Revision {
             claims,
             promotes_from,
             promoted_by,
-            approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
+            approvers: Approvers::NoneNamed(vec![casey(), alice()]),
         },
     );
     second

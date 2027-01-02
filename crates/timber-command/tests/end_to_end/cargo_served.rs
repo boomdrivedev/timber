@@ -77,7 +77,7 @@ const PROMOTER: &str = "ci";
 
 /// The member whose yes moves a channel, as the consumer's policy file
 /// names them.
-const MEMBER: &str = "chuck";
+const MEMBER: &str = "casey";
 
 /// The family crates, in the order the publisher's component declares
 /// their outputs.

@@ -480,7 +480,7 @@ SHALL count for nothing (47, `offering-is-never-trusting`,
 
 #### Scenario: A member's move
 
-- **WHEN** a consumer whose file names `chuck`, a member under `acme`, for promotion and holds no layout line syncs a version whose index carries a promotion naming `person` that `chuck` signed, and whose artifacts carry no provenance made in a run
+- **WHEN** a consumer whose file names `casey`, a member under `acme`, for promotion and holds no layout line syncs a version whose index carries a promotion naming `person` that `casey` signed, and whose artifacts carry no provenance made in a run
 - **THEN** the version is held under the given at the consumer's revision, and the store was asked for the claims of no artifact but the pinned one
 
 #### Scenario: A person's move by a host key
@@ -490,8 +490,8 @@ SHALL count for nothing (47, `offering-is-never-trusting`,
 
 #### Scenario: A member's signature told as made in a run
 
-- **WHEN** a consumer whose file names `chuck`, a member under `acme`, for promotion syncs a version whose one promotion names `person` and was signed by `chuck`, which the signer seam tells as made in a run on `main`
-- **THEN** the version is refused naming the promotion as the claim found wanting, its words naming `chuck` and the run
+- **WHEN** a consumer whose file names `casey`, a member under `acme`, for promotion syncs a version whose one promotion names `person` and was signed by `casey`, which the signer seam tells as made in a run on `main`
+- **THEN** the version is refused naming the promotion as the claim found wanting, its words naming `casey` and the run
 
 ### Requirement: A promotion that counts for nothing is named beside the refusal
 
@@ -505,8 +505,8 @@ and go unnamed.
 
 #### Scenario: Two promotions, each counting for nothing
 
-- **WHEN** a consumer whose file names `main` and `chuck`, a member under `acme`, for promotion syncs a version whose index carries a promotion by `main` naming `ci` made in no run and one naming `person` that `chuck` signed, which the signer seam tells as made in a run on `main`
-- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `main` and `chuck`, and its words name both promotions, the first as made in no run and the second as made in the run
+- **WHEN** a consumer whose file names `main` and `casey`, a member under `acme`, for promotion syncs a version whose index carries a promotion by `main` naming `ci` made in no run and one naming `person` that `casey` signed, which the signer seam tells as made in a run on `main`
+- **THEN** the version is refused naming the promotion as the claim found wanting, checked against `main` and `casey`, and its words name both promotions, the first as made in no run and the second as made in the run
 
 #### Scenario: A promotion by a signer the claim does not name
 
@@ -542,7 +542,7 @@ counts for nothing.
 
 #### Scenario: A key revoked since, its act held
 
-- **WHEN** the drive's store holds `chuck`'s promotion of `0.2.0`, which counts for good, `chuck`'s key was revoked since, and a layout that requires a promotion syncs `0.2.0`
+- **WHEN** the drive's store holds `casey`'s promotion of `0.2.0`, which counts for good, `casey`'s key was revoked since, and a layout that requires a promotion syncs `0.2.0`
 - **THEN** the version is held
 
 #### Scenario: A key revoked since, its act unknown
@@ -558,8 +558,8 @@ the domain, and SHALL hold no version under that policy.
 
 #### Scenario: A consumer attached to no account
 
-- **WHEN** a consumer's file requires a promotion by `chuck` under `acme`, the host is attached to no account, and it syncs a version whose one promotion names `person`
-- **THEN** the sync is unreadable naming `chuck`, `acme` and the domain it pins, and the layout is unchanged
+- **WHEN** a consumer's file requires a promotion by `casey` under `acme`, the host is attached to no account, and it syncs a version whose one promotion names `person`
+- **THEN** the sync is unreadable naming `casey`, `acme` and the domain it pins, and the layout is unchanged
 
 ### Requirement: A version is judged under the given where neither writes a layout policy
 Where the consumer writes no layout policy and no layout-policy claim on

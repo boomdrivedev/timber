@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use timber_conformance::world::{build_of, FakeWorld, CHUCK, HOST, MAKER, STABLE, TARGET, WHEN};
+use timber_conformance::world::{build_of, FakeWorld, CASEY, HOST, MAKER, STABLE, TARGET, WHEN};
 use timber_core::{
     apply, cache_name, promote, publish, record_signed, Applied, ApplyAsk, Ask as PublishAsk,
     Mirrored, MovedEntry, Promoted, Publish, Published, RecordAsk, To,
@@ -228,7 +228,7 @@ impl Drive {
             let asked = promote(&seams, &self.world.history(), &ask)?;
             let signed = RecordAsk {
                 branch: self.world.main.clone(),
-                envelope: self.world.signed_as(&asked, CHUCK),
+                envelope: self.world.signed_as(&asked, CASEY),
                 at: WHEN,
             };
             record_signed(&seams, &self.world.history(), &signed)

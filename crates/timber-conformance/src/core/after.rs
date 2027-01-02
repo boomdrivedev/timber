@@ -22,7 +22,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, CHUCK, HOST, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, CASEY, HOST, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "after";
@@ -133,7 +133,7 @@ fn bound(
             members
                 .iter()
                 .map(|a| match *a {
-                    CHUCK => crate::world::chuck(),
+                    CASEY => crate::world::casey(),
                     a => named(a, &[]),
                 })
                 .collect()
@@ -372,9 +372,9 @@ fn the_newest_report_across_a_rollback(world: &FakeWorld) {
     );
 }
 
-/// `first`'s channel moved `to` by `chuck`'s person's move: asked,
-/// signed on chuck's device and recorded.
-fn chuck_moves_first(world: &FakeWorld, to: To, step: &str) {
+/// `first`'s channel moved `to` by `casey`'s person's move: asked,
+/// signed on casey's device and recorded.
+fn casey_moves_first(world: &FakeWorld, to: To, step: &str) {
     moved(world.promote(&world.promote_ask(FIRST, to)), step);
 }
 
@@ -422,14 +422,14 @@ pub(crate) fn never_ahead(world: &FakeWorld, step: &str) {
 
 /// The world of an installation that comes after another: [`published`],
 /// `first` declared manual on `stable` with its own channel, which
-/// `chuck` alone may sign a person's move of, and `second` declared after `first` with its
+/// `casey` alone may sign a person's move of, and `second` declared after `first` with its
 /// own channel, bound to `first`'s, promoted by the host and requiring a
 /// report of `first` by it.
 fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
     let indexes = published(world);
     world.fakes.policy.require(
         Audience::Channel(channel(FIRST)),
-        bound(vec![], STABLE, &[DESK], &[CHUCK]),
+        bound(vec![], STABLE, &[DESK], &[CASEY]),
     );
     world.fakes.policy.after(
         &channel(SECOND),
@@ -444,7 +444,7 @@ fn s16_world(world: &FakeWorld) -> (Digest, Digest) {
 
 fn s16(world: &FakeWorld) {
     let (first, second) = s16_world(world);
-    chuck_moves_first(
+    casey_moves_first(
         world,
         to("0.1.0"),
         "first to 0.1.0, which it holds before S16",
@@ -452,7 +452,7 @@ fn s16(world: &FakeWorld) {
     never_ahead(world, "before step 1");
 
     // 1: desk asks for first to move to 0.2.0, and second stays empty.
-    chuck_moves_first(world, to("0.2.0"), "step 1, desk's asking");
+    casey_moves_first(world, to("0.2.0"), "step 1, desk's asking");
     assert_eq!(
         head_of(world, FIRST),
         Some(second.clone()),
@@ -518,7 +518,7 @@ fn s16(world: &FakeWorld) {
 
     // 3: first is moved back, applied and reports 0.1.0, and second
     // follows back.
-    chuck_moves_first(world, To::Back, "step 3, desk's asking back");
+    casey_moves_first(world, To::Back, "step 3, desk's asking back");
     never_ahead(world, "step 3, first moved back");
     ok(
         applied(world, FIRST, WHEN + 120),
@@ -588,7 +588,7 @@ mod tests {
     fn a_move_ahead_of_firsts_report_fails_naming_the_step_and_the_two_indexes() {
         let world = FakeWorld::new();
         let (first, second) = s16_world(&world);
-        chuck_moves_first(&world, to("0.1.0"), "first to 0.1.0");
+        casey_moves_first(&world, to("0.1.0"), "first to 0.1.0");
         ok(applied(&world, FIRST, WHEN), "the apply of first");
         world.promote_fake(SECOND, "0.2.0");
         let failed = catch_unwind(AssertUnwindSafe(|| never_ahead(&world, "step 2")))

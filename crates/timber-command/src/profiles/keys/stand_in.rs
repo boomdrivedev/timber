@@ -43,7 +43,7 @@ pub(crate) const ACCOUNT: &str = "acct-1";
 pub(crate) const DRIVE: &str = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
 /// The members of the account, by their ids.
-pub(crate) const CHUCK: &str = "mbr-00000000-0000-4000-9000-000000000001";
+pub(crate) const CASEY: &str = "mbr-00000000-0000-4000-9000-000000000001";
 pub(crate) const DANA: &str = "mbr-00000000-0000-4000-9000-000000000002";
 
 /// Another host of the account than [`HOST`].
@@ -61,7 +61,7 @@ const CODE_DIGEST: &str = "sha256:85bd7254a391e33fcc25fb2d7a9a3db401ad257d0f107b
 const HOST_SEED: u8 = 9;
 const ANOTHER_SEED: u8 = 11;
 
-/// [`CHUCK`]'s key, of the one type that the schema of
+/// [`CASEY`]'s key, of the one type that the schema of
 /// `v1.FirstKeyRegistered` takes. Its signature marks no touch
 /// (no-gate-task-signs-with-a-persons-key), so weir's reader counts none.
 pub(crate) fn member() -> SoftKey {

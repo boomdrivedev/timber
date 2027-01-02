@@ -2633,7 +2633,7 @@ fn a_publish_with_no_acceptance_records_beta_requiring_nothing() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
     world.fakes.policy.auto(&lib("beta"), false);

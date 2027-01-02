@@ -39,7 +39,7 @@ unreadable naming `machine`, with nothing run.
 
 #### Scenario: A machine named as an option
 
-- **WHEN** the table names `machine = "-swancloud"`
+- **WHEN** the table names `machine = "-example"`
 - **THEN** apply is unreadable naming `machine`, and nothing runs
 
 ### Requirement: desired is the channel's head
@@ -64,7 +64,7 @@ artifact, with nothing run on the machine.
 
 #### Scenario: A closure of two roots
 
-- **WHEN** the version's `swancloud-srv` artifact names two store paths
+- **WHEN** the version's `example-srv` artifact names two store paths
 - **THEN** apply is refused naming the artifact and its two roots, and clan is not run
 
 ### Requirement: A version with no closure of the output or no revision is not applied
@@ -77,7 +77,7 @@ machine.
 
 #### Scenario: No artifact of the output
 
-- **WHEN** the version's index names no artifact of the output `swancloud-srv`
+- **WHEN** the version's index names no artifact of the output `example-srv`
 - **THEN** apply is absent naming the output and the index
 
 #### Scenario: An index naming no revision
@@ -96,7 +96,7 @@ version's claims named (42, I3).
 
 #### Scenario: The flake evaluates to another closure
 
-- **WHEN** the revision's flake evaluates `swancloud-srv`'s toplevel to a path other than the artifact's root
+- **WHEN** the revision's flake evaluates `example-srv`'s toplevel to a path other than the artifact's root
 - **THEN** apply is refused naming the evaluated path and the root, and no update runs
 
 ### Requirement: Apply realises the root from substituters alone
@@ -181,7 +181,7 @@ SHALL refuse the apply naming both, with nothing run on the machine
 
 #### Scenario: A version published from another repository
 
-- **WHEN** the index names the publishing repository `someone/else` and the checkout is of `afterthought/swancloud`
+- **WHEN** the index names the publishing repository `someone/else` and the checkout is of `example/fleet`
 - **THEN** apply is refused naming both, and nothing runs
 
 ### Requirement: A marker that cannot be written is said
@@ -280,5 +280,5 @@ target seam alone, and it SHALL name clan, Nix and ssh only under
 
 #### Scenario: An installation names the clan profile
 
-- **WHEN** the installation `srv` writes `target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }`
+- **WHEN** the installation `srv` writes `target.clan = { machine = "example-srv", closure = "example-srv" }`
 - **THEN** apply reaches the clan push profile with `srv`'s settings

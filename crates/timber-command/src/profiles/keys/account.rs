@@ -535,7 +535,7 @@ mod tests {
     use super::*;
     use crate::profiles::keys::clouds::tests::list;
     use crate::profiles::keys::stand_in::{
-        act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, ANOTHER, CHUCK, DRIVE,
+        act, dana, key_of, member, runtime, Log, Scene, ACCOUNT, ANOTHER, CASEY, DRIVE,
     };
 
     /// An unreadable answer's source and words.
@@ -571,7 +571,7 @@ mod tests {
     fn a_copy_lies_in_its_accounts_folder_and_an_older_one_is_moved_there() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let scene = Scene::over(&log).await;
             let id = store_id(ACCOUNT);
             let new = |state: &Path| state.join("ledger").join(ACCOUNT).join("stores").join(&id);
@@ -611,7 +611,7 @@ mod tests {
         assert_eq!(stood(2, None, None), Standing::Waits);
     }
 
-    /// `chuck`'s key at entry 1 and another host's at entry 2, with a head of
+    /// `casey`'s key at entry 1 and another host's at entry 2, with a head of
     /// the drive's store at size 41 after them: each answer of weir's is the
     /// seam's (seam-contracts: holder answers who holds a key, standing
     /// answers how an act stands).
@@ -619,7 +619,7 @@ mod tests {
     fn each_answer_of_weirs_reader_is_the_seams() {
         runtime().block_on(async {
             let mut log = Log::new();
-            assert_eq!(log.first_key(CHUCK, &member()), 1);
+            assert_eq!(log.first_key(CASEY, &member()), 1);
             log.host_key(ANOTHER);
             log.host_key(HOST);
             let head = log.head(41);
@@ -647,13 +647,13 @@ mod tests {
             );
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             assert_eq!(read.holder(&stranger.line()), Ok(Holder::Never));
-            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
+            let caseys = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
             let anothers =
                 |place: Option<&Place>| standing(&read, &key_of(ANOTHER).line(), &id(2), place);
             let for_good = Ok(Standing::ForGood { entry: head });
-            assert_eq!(chucks(Some(&act(41))), for_good);
-            assert_eq!(chucks(Some(&act(42))), Ok(Standing::Waits));
-            assert_eq!(chucks(None), Ok(Standing::Waits));
+            assert_eq!(caseys(Some(&act(41))), for_good);
+            assert_eq!(caseys(Some(&act(42))), Ok(Standing::Waits));
+            assert_eq!(caseys(None), Ok(Standing::Waits));
             assert_eq!(anothers(Some(&act(41))), for_good);
             assert_eq!(anothers(Some(&act(42))), Ok(Standing::Waits));
             assert_eq!(
@@ -668,9 +668,9 @@ mod tests {
         });
     }
 
-    /// How `chuck`'s act at 5 stands in `log`, which opens with his key, as
+    /// How `casey`'s act at 5 stands in `log`, which opens with their key, as
     /// the host's copy of it reads.
-    async fn chucks_act(log: &Log) -> SeamResult<Standing> {
+    async fn caseys_act(log: &Log) -> SeamResult<Standing> {
         let scene = Scene::over(log).await;
         let id = Digest::parse(&log.digest(1)).unwrap();
         let read = scene.copy.read().await.unwrap();
@@ -714,12 +714,12 @@ mod tests {
         runtime().block_on(async {
             for (by, written) in cases {
                 let mut log = Log::new();
-                log.first_key(CHUCK, &member());
+                log.first_key(CASEY, &member());
                 let stands = match written(&mut log) {
                     Some(entry) => Standing::ForGood { entry },
                     None => Standing::Waits,
                 };
-                assert_eq!(chucks_act(&log).await, Ok(stands), "signed by {by}");
+                assert_eq!(caseys_act(&log).await, Ok(stands), "signed by {by}");
             }
         });
     }
@@ -732,19 +732,19 @@ mod tests {
         runtime().block_on(async {
             for (seed, checks) in [(SEED, true), (OTHER_SEED, false)] {
                 let mut log = Log::new();
-                log.first_key(CHUCK, &member());
+                log.first_key(CASEY, &member());
                 let entry = log.hourly_head(5, seed);
                 let stands = match checks {
                     true => Standing::ForGood { entry },
                     false => Standing::Waits,
                 };
-                assert_eq!(chucks_act(&log).await, Ok(stands));
+                assert_eq!(caseys_act(&log).await, Ok(stands));
             }
         });
     }
 
-    /// `chuck`'s act at `number`, asked of the ledger that `written` writes
-    /// after his key, where the cloud lists the keys of `seeds`, the current
+    /// `casey`'s act at `number`, asked of the ledger that `written` writes
+    /// after their key, where the cloud lists the keys of `seeds`, the current
     /// one first: the heads that reach it, each by its entry and the
     /// fingerprint of its unlisted key.
     async fn reaching(
@@ -753,7 +753,7 @@ mod tests {
         number: u64,
     ) -> Vec<(u64, Option<String>)> {
         let mut log = Log::new();
-        log.first_key(CHUCK, &member());
+        log.first_key(CASEY, &member());
         written(&mut log);
         let scene = Scene::over(&log).await;
         let mut read = scene.copy.read().await.unwrap();
@@ -845,7 +845,7 @@ mod tests {
     fn an_hourly_head_is_unreadable_where_the_key_of_the_clouds_heads_was_not_read() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let entry = log.hourly_head(5, SEED);
             let id = Digest::parse(&log.digest(1)).unwrap();
             let line = member().line();
@@ -876,7 +876,7 @@ mod tests {
     fn an_act_of_the_hosts_own_store_is_counted_by_this_hosts_heads() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             log.host_key(HOST);
             log.host_key(ANOTHER);
             log.head_of(LOCAL, ANOTHER, 9);
@@ -903,7 +903,7 @@ mod tests {
     fn a_read_answers_under_its_one_head_and_the_next_takes_the_newest() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let line = key_of(ANOTHER).line();
             let scene = Scene::over(&log).await;
             let first = scene.copy.read().await.unwrap();
@@ -931,10 +931,10 @@ mod tests {
     fn a_take_that_reaches_no_cloud_leaves_the_last_head_in_use() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let scene = Scene::over(&log).await;
             assert_eq!(scene.copy.read().await.unwrap().size(), 1);
-            let revoked = log.revoke(CHUCK, &member(), &member());
+            let revoked = log.revoke(CASEY, &member(), &member());
             scene.write(&log.from(revoked));
             scene.cloud.answer_key(Some(404));
             let read = scene.copy.read().await.unwrap();
@@ -953,7 +953,7 @@ mod tests {
     fn a_head_that_does_not_extend_the_last_is_unreadable_until_one_is_taken() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let scene = Scene::over(&log).await;
             scene.copy.read().await.unwrap();
             let next = log.head(3);
@@ -979,7 +979,7 @@ mod tests {
     fn a_copy_that_has_taken_no_head_is_unreadable_saying_why() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             let scene = Scene::over(&log).await;
             scene.cloud.answer_key(Some(404));
             let (named, said) = unread(scene.copy.read().await.map(|_| ()));
@@ -999,8 +999,8 @@ mod tests {
     fn a_key_event_whose_signature_does_not_verify_is_unreadable_naming_it() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
-            let wrong = log.revoke(CHUCK, &member(), &dana());
+            log.first_key(CASEY, &member());
+            let wrong = log.revoke(CASEY, &member(), &dana());
             let scene = Scene::over(&log).await;
             let (named, said) = unread(scene.copy.read().await.map(|_| ()));
             assert_eq!(named, scene.id());
@@ -1018,7 +1018,7 @@ mod tests {
     fn past_an_event_weir_does_not_know_only_a_settled_answer_stands() {
         runtime().block_on(async {
             let mut log = Log::new();
-            log.first_key(CHUCK, &member());
+            log.first_key(CASEY, &member());
             log.host_key(HOST);
             let head = log.head(41);
             let unknown = log.push(
@@ -1028,9 +1028,9 @@ mod tests {
             let scene = Scene::over(&log).await;
             let read = scene.copy.read().await.unwrap();
             let id = |entry| Digest::parse(&log.digest(entry)).unwrap();
-            let chucks = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
+            let caseys = |place: Option<&Place>| standing(&read, &member().line(), &id(1), place);
             assert_eq!(
-                chucks(Some(&act(41))),
+                caseys(Some(&act(41))),
                 Ok(Standing::ForGood { entry: head })
             );
             assert!(matches!(
@@ -1039,8 +1039,8 @@ mod tests {
             ));
             let stranger = timber_fakes::SoftKey::new(timber_fakes::SoftType::Plain, 109);
             for unsettled in [
-                unread(chucks(Some(&act(42)))),
-                unread(chucks(None)),
+                unread(caseys(Some(&act(42)))),
+                unread(caseys(None)),
                 unread(read.holder(&stranger.line())),
                 unread(standing(&read, &stranger.line(), &id(1), Some(&act(42)))),
             ] {

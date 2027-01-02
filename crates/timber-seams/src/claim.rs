@@ -997,7 +997,7 @@ mod tests {
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     #[test]
     fn a_signed_policy_is_written_and_read_back_as_its_own_kind() {
-        let policy = Digest::of(b"[signers.chuck]");
+        let policy = Digest::of(b"[signers.casey]");
         let made = named(acme().claim(policy.clone(), Revision::new("4f2a9c1")));
         let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
         assert_eq!(
@@ -1021,7 +1021,7 @@ mod tests {
             })
         );
 
-        let back = Claim::from_envelope(&sealed(&made, "chuck")).unwrap();
+        let back = Claim::from_envelope(&sealed(&made, "casey")).unwrap();
         assert_eq!(back, made);
         assert_eq!(PolicyChange::of(&back), Some(acme()));
         assert_eq!(
@@ -1060,7 +1060,7 @@ mod tests {
     /// (a-policys-landing-is-recorded-by-the-workflow-run-that-landed-it).
     #[test]
     fn a_policy_landing_is_written_and_read_back_as_its_own_kind() {
-        let policy = Digest::of(b"[signers.chuck]");
+        let policy = Digest::of(b"[signers.casey]");
         let record = landed(Some(Digest::of(b"the record before")));
         let made = named(record.claim(policy.clone(), Revision::new("4f2a9c1")));
         let statement: Value = serde_json::from_slice(&made.payload()).unwrap();
@@ -1113,7 +1113,7 @@ mod tests {
     /// though their bodies are alike.
     #[test]
     fn a_policy_landing_reads_as_no_members_signature_nor_one_as_it() {
-        let (policy, revision) = (Digest::of(b"[signers.chuck]"), Revision::new("4f2a9c1"));
+        let (policy, revision) = (Digest::of(b"[signers.casey]"), Revision::new("4f2a9c1"));
         let landing = landed(None).claim(policy.clone(), revision.clone());
         assert_eq!(PolicyChange::of(&landing), None);
         let signed = acme().claim(policy, revision);
@@ -1340,9 +1340,9 @@ mod tests {
 
     #[test]
     fn a_members_principal_is_its_listing_before_its_root() {
-        let principal = Digest::of(b"chuck's first key event");
+        let principal = Digest::of(b"casey's first key event");
         let member = NamedSigner {
-            id: SignerId::new("chuck"),
+            id: SignerId::new("casey"),
             verified_by: format!("{principal}@acme"),
             kinds: vec![ClaimKind::Promotion],
             checks: vec![],

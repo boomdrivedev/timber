@@ -1324,13 +1324,13 @@ fn prereleases_on_a_channel_that_takes_no_publish_of_its_own_is_unreadable() {
 
 // Requirement: approvers under an auto channel is unreadable
 
-/// `[signers.ci]` a workflow that may claim a promotion, and `chuck` and
+/// `[signers.ci]` a workflow that may claim a promotion, and `casey` and
 /// `dana`, members under `acme` that may claim one.
-fn ci_chuck_and_dana() -> String {
+fn ci_casey_and_dana() -> String {
     format!(
         "{}{}[signers.dana]\nkey = \"sha256:9d1a0a2585dc7406589a3724f0027811506e0f133726303a15d6779d532a2573@acme\"\nkinds = [\"promotion\"]\n\n",
         ci_table(),
-        chuck_under_acme()
+        casey_under_acme()
     )
 }
 
@@ -1348,7 +1348,7 @@ fn approvers_under_an_auto_channel_are_unreadable() {
         ),
     ] {
         let (channels, policy) =
-            unreadable_with(&format!("{}{line}", ci_chuck_and_dana()), channel);
+            unreadable_with(&format!("{}{line}", ci_casey_and_dana()), channel);
         assert!(
             channels.starts_with(&format!(
                 "[channels.{channel}] names approvers, and only a manual channel waits for an approval"
@@ -1362,19 +1362,19 @@ fn approvers_under_an_auto_channel_are_unreadable() {
 // Requirement: approvers names who may ask
 
 /// The policy for `beta`, auto with no line, names no approvers, and
-/// `chuck` and `dana`, the members that may claim a promotion, as who may
+/// `casey` and `dana`, the members that may claim a promotion, as who may
 /// sign a person's move of it, the way a wrong move is undone (34); its
 /// promoters are `ci` alone
 /// (a-channel-move-is-signed-by-whoever-makes-it).
 #[test]
 fn an_auto_channels_person_move_is_signed_by_any_member() {
     let repo = Repo::new();
-    let at = repo.at(&ci_chuck_and_dana());
+    let at = repo.at(&ci_casey_and_dana());
     let dana = NamedSigner {
         id: SignerId::new("dana"),
         verified_by: "sha256:9d1a0a2585dc7406589a3724f0027811506e0f133726303a15d6779d532a2573@acme"
             .into(),
-        ..chuck()
+        ..casey()
     };
     assert_eq!(
         channel_policy(&repo.policy(), &at, &id(None, "beta")),
@@ -1382,7 +1382,7 @@ fn an_auto_channels_person_move_is_signed_by_any_member() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![ci()],
-            approvers: Approvers::NoneNamed(vec![chuck(), dana]),
+            approvers: Approvers::NoneNamed(vec![casey(), dana]),
         })
     );
 }
@@ -1679,7 +1679,7 @@ fn installations_of_components_are_answered_by_component_then_name() {
         component("web"),
         component("lib"),
         ci_table(),
-        chuck_under_acme()
+        casey_under_acme()
     ));
     assert_eq!(
         repo.policy().installations(&at),
@@ -3343,7 +3343,7 @@ fn unknown_key_of_an_older_revision_is_left_out_and_answered() {
 /// the file without the key.
 #[test]
 fn unknown_key_of_each_table_held_as_written_is_left_out() {
-    let member = chuck_under_acme().replacen("\n\n", "\n%\n", 1);
+    let member = casey_under_acme().replacen("\n\n", "\n%\n", 1);
     let live = "[installations.live]\nchannel = \"beta\"\n";
     let texts = [
         "%\n[cache]\nexpire_after = \"3d\"\n".to_string(),
@@ -3597,20 +3597,20 @@ fn acme_pinned() -> String {
     format!("[roots.acme]\ndomain = \"{}\"\n\n", acme().domain)
 }
 
-/// `[roots.acme]` pinning its domain, and `[signers.chuck]` listing the
+/// `[roots.acme]` pinning its domain, and `[signers.casey]` listing the
 /// principal `sha256:7c2f…` under it, who may claim a promotion.
-fn chuck_under_acme() -> String {
+fn casey_under_acme() -> String {
     format!(
-        "{}[signers.chuck]\nkey = \"sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme\"\nkinds = [\"promotion\"]\n\n",
+        "{}[signers.casey]\nkey = \"sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme\"\nkinds = [\"promotion\"]\n\n",
         acme_pinned()
     )
 }
 
-/// `chuck`, the principal `sha256:7c2f…` of the domain that `acme` pins,
+/// `casey`, the principal `sha256:7c2f…` of the domain that `acme` pins,
 /// as the policy answers them.
-fn chuck() -> NamedSigner {
+fn casey() -> NamedSigner {
     NamedSigner {
-        id: SignerId::new("chuck"),
+        id: SignerId::new("casey"),
         verified_by: "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme"
             .into(),
         kinds: vec![ClaimKind::Promotion],
@@ -3624,9 +3624,9 @@ fn chuck() -> NamedSigner {
 #[test]
 fn a_person_is_named_with_the_domain_their_root_pins() {
     let repo = Repo::new();
-    let at = repo.at(&chuck_under_acme());
+    let at = repo.at(&casey_under_acme());
     let read = repo.policy().at(&at).unwrap().read.unwrap();
-    assert_eq!(read.signers["chuck"], chuck());
+    assert_eq!(read.signers["casey"], casey());
 }
 
 #[test]
@@ -3746,11 +3746,11 @@ fn a_person_listed_outside_the_form_is_unreadable_naming_their_table_and_what_is
         ),
     ] {
         let said = refused(&format!(
-            "{}{}[signers.chuck]\nkey = \"{key}\"\nkinds = [\"promotion\"]\n",
+            "{}{}[signers.casey]\nkey = \"{key}\"\nkinds = [\"promotion\"]\n",
             acme_pinned(),
             authority()
         ));
-        assert!(said.starts_with("[signers.chuck] "), "{said}");
+        assert!(said.starts_with("[signers.casey] "), "{said}");
         assert!(said.contains(says), "{said}");
     }
 }
@@ -3971,9 +3971,9 @@ fn a_signer_of_every_machine_named_by_a_require_is_unreadable_naming_its_table()
 // Requirement: The profile answers what a signature of the policy is over
 
 /// A file naming `authority`'s file and `acme`'s domain, and listing
-/// `chuck` as a member that may claim a promotion, is answered by its
+/// `casey` as a member that may claim a promotion, is answered by its
 /// bytes' digest, which hold the pinned domain, `authority` alone among
-/// the roots with its path and its file's digest, and `chuck` among the
+/// the roots with its path and its file's digest, and `casey` among the
 /// members, the signers that are no members left out
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 #[test]
@@ -3984,7 +3984,7 @@ fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
         signers(),
         ci_table(),
         authority(),
-        chuck_under_acme()
+        casey_under_acme()
     );
     let at = repo.at(&text);
     let over = repo.policy().signed_over(&at).unwrap();
@@ -3997,7 +3997,7 @@ fn a_file_with_one_root_is_signed_over_its_digests_and_its_members() {
             digest: Digest::of(&trusted_root()),
         }]
     );
-    assert_eq!(over.members, vec![chuck()]);
+    assert_eq!(over.members, vec![casey()]);
 }
 
 /// The digests are those of the files at the revision asked, whatever a

@@ -1,5 +1,5 @@
 # A dataset whose identifier begins with a dash.
 api = "https://api.us-east-1.aws.dash0.com"
-dataset = "-deneb"
+dataset = "-production"
 credential = "DASH0_DASHBOARDS"
 dashboards = ["dashboards"]

@@ -1186,7 +1186,7 @@ pub(super) mod tests {
     use crate::profiles::drive_store::drive::open::{local, HOST_TOML};
     use crate::profiles::drive_store::drive::reach::{Asking, Handed, Put};
     use crate::profiles::keys::stand_in::{
-        dana, key_of, member, write_to, Host as KeysHost, Log, ACCOUNT, ANOTHER, CHUCK, DANA, DRIVE,
+        dana, key_of, member, write_to, Host as KeysHost, Log, ACCOUNT, ANOTHER, CASEY, DANA, DRIVE,
     };
 
     fn app() -> RepositoryName {
@@ -2513,7 +2513,7 @@ pub(super) mod tests {
         serde_json::from_str::<Answer>(&answer).unwrap().answer
     }
 
-    /// Who holds `chuck`'s key in the domain of `log`.
+    /// Who holds `casey`'s key in the domain of `log`.
     fn holder(log: &Log) -> AskKeys {
         AskKeys::Holder {
             domain: Digest::parse(&log.domain()).unwrap(),
@@ -2521,14 +2521,14 @@ pub(super) mod tests {
         }
     }
 
-    /// A ledger whose first entry registers `chuck`'s key.
-    fn chucks() -> Log {
+    /// A ledger whose first entry registers `casey`'s key.
+    fn caseys() -> Log {
         let mut log = Log::new();
-        log.first_key(CHUCK, &member());
+        log.first_key(CASEY, &member());
         log
     }
 
-    /// `chuck` holds the key of `log`'s first entry, revoked at `revoked`.
+    /// `casey` holds the key of `log`'s first entry, revoked at `revoked`.
     fn held(log: &Log, revoked: Option<u64>) -> SeamResult<Value> {
         Ok(serde_json::to_value(Holder::Held {
             principal: Digest::parse(&log.digest(1)).unwrap(),
@@ -2549,7 +2549,7 @@ pub(super) mod tests {
     /// Scenario: A first ask opens the copy.
     #[test]
     fn a_first_ask_of_a_ledger_opens_its_copy_and_writes_nothing_into_it() {
-        let (host, log) = (KeysHost::new(), chucks());
+        let (host, log) = (KeysHost::new(), caseys());
         let cloud = host.attach(ACCOUNT, &[], &log);
         let leading = host.leading();
         let mut connection = connected(&leading);
@@ -2569,7 +2569,7 @@ pub(super) mod tests {
     /// Scenario: A host attached to no account.
     #[test]
     fn a_host_attached_to_no_account_names_the_domain_it_holds_no_copy_of() {
-        let (host, log) = (KeysHost::new(), chucks());
+        let (host, log) = (KeysHost::new(), caseys());
         let leading = host.leading();
         let (source, what, said) =
             unreadable(ask_keys(&mut connected(&leading), "local", holder(&log)));
@@ -2587,7 +2587,7 @@ pub(super) mod tests {
     /// (no-gate-task-signs-with-a-persons-key).
     #[test]
     fn a_connection_answers_from_one_read_and_the_next_names_the_change() {
-        let (host, mut log) = (KeysHost::new(), chucks());
+        let (host, mut log) = (KeysHost::new(), caseys());
         let cloud = host.attach(ACCOUNT, &[], &log);
         let leading = host.leading();
         let mut first = connected(&leading);
@@ -2632,7 +2632,7 @@ pub(super) mod tests {
     /// head answers why, naming its store, never that no one holds the key.
     #[test]
     fn a_cloud_that_cannot_be_reached_leaves_the_last_head_or_says_why_there_is_none() {
-        let (host, log) = (KeysHost::new(), chucks());
+        let (host, log) = (KeysHost::new(), caseys());
         let cloud = host.attach(ACCOUNT, &[], &log);
         let leading = host.leading();
         cloud.answer_key(Some(404));
@@ -2656,7 +2656,7 @@ pub(super) mod tests {
     /// another account's domain is found after it.
     #[test]
     fn the_account_of_the_commands_drive_is_asked_first() {
-        let (host, theirs) = (KeysHost::new(), chucks());
+        let (host, theirs) = (KeysHost::new(), caseys());
         let mut ours = Log::new();
         ours.first_key(DANA, &dana());
         let _theirs = host.attach("acct-1", &[], &theirs);

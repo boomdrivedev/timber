@@ -887,8 +887,8 @@ core.31). Absent, refused and unreadable SHALL be three exits (58).
 
 #### Scenario: An installation applied
 
-- **WHEN** `timber apply cache --component swancloud-srv` runs, and the cache installation's channel has its head at `0.4.0` with every claim its policy requires
-- **THEN** it prints `cache` of `swancloud-srv`, its channel, `0.4.0` and its index, the target's report and the report claim's digest, and exits 0
+- **WHEN** `timber apply cache --component example-srv` runs, and the cache installation's channel has its head at `0.4.0` with every claim its policy requires
+- **THEN** it prints `cache` of `example-srv`, its channel, `0.4.0` and its index, the target's report and the report claim's digest, and exits 0
 
 #### Scenario: A claim found wanting
 
@@ -1050,8 +1050,8 @@ the core's answer, the statement to sign among it.
 
 #### Scenario: A change that waits shown
 
-- **WHEN** `timber policy` runs at a head that lets `alice` claim a promotion beside `chuck`, `stable` naming no approvers and its counted approver `chuck`, with no signed policy over it
-- **THEN** it shows `stable` signed for a person by any member that may claim a promotion, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `chuck` as who may sign it
+- **WHEN** `timber policy` runs at a head that lets `alice` claim a promotion beside `casey`, `stable` naming no approvers and its counted approver `casey`, with no signed policy over it
+- **THEN** it shows `stable` signed for a person by any member that may claim a promotion, and beneath the table the head's revision and the policy's digest, `alice` added to `stable` and `casey` as who may sign it
 
 #### Scenario: The statement in JSON
 
@@ -1542,7 +1542,7 @@ SHALL not be asked.
 
 #### Scenario: A signed move recorded
 
-- **WHEN** `timber promote --signed yes.json --json` runs over the fakes with a move `chuck` signed
+- **WHEN** `timber promote --signed yes.json --json` runs over the fakes with a move `casey` signed
 - **THEN** the printed JSON is the core's answer value for value, naming the claim's digest, and the exit is 0
 
 #### Scenario: A signed move and a version together
@@ -1565,13 +1565,13 @@ each installation that the signed policy counts for.
 
 #### Scenario: A signed policy recorded
 
-- **WHEN** `timber policy --signed yes.json` runs over the fakes with a signed policy that `chuck`, `stable`'s counted approver, signed over the head
-- **THEN** it prints the head's revision, the policy's digest, `chuck` and `stable`, and the exit is 0
+- **WHEN** `timber policy --signed yes.json` runs over the fakes with a signed policy that `casey`, `stable`'s counted approver, signed over the head
+- **THEN** it prints the head's revision, the policy's digest, `casey` and `stable`, and the exit is 0
 
 #### Scenario: A signed policy refused
 
 - **WHEN** `timber policy --signed yes.json` runs with a signed policy that `alice`, who is no counted approver, signed
-- **THEN** it exits 1, naming `alice` and, for `stable`, `chuck` as who may sign
+- **THEN** it exits 1, naming `alice` and, for `stable`, `casey` as who may sign
 
 #### Scenario: A file that is no envelope
 
@@ -1616,8 +1616,8 @@ the statement.
 
 #### Scenario: Signed at the machine
 
-- **WHEN** the bytes of an ask's JSON are decoded into a file, `ssh-keygen -Y sign -n timber-claim` signs it with a security key that the ledger holds for `chuck`, and the envelope of the statement and that signature is given to `timber promote --signed`
-- **THEN** the move is recorded as `chuck`'s
+- **WHEN** the bytes of an ask's JSON are decoded into a file, `ssh-keygen -Y sign -n timber-claim` signs it with a security key that the ledger holds for `casey`, and the envelope of the statement and that signature is given to `timber promote --signed`
+- **THEN** the move is recorded as `casey`'s
 
 ### Requirement: A command says how a person's act stands
 
@@ -1629,7 +1629,7 @@ SHALL exit as a refusal.
 
 #### Scenario: A move that waits
 
-- **WHEN** `timber promote --signed yes.json` records `chuck`'s move of `stable` to `0.2.0`, and no head that holds it is in the ledger
+- **WHEN** `timber promote --signed yes.json` records `casey`'s move of `stable` to `0.2.0`, and no head that holds it is in the ledger
 - **THEN** it prints that the move is recorded and waits for its store's head before `stable` moves, and the exit is 0
 
 #### Scenario: An apply of it

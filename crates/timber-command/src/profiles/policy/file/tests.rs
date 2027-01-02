@@ -131,22 +131,22 @@ fn trusted_root() -> Vec<u8> {
         .to_vec()
 }
 
-/// `[roots.acme]` pinning a trust domain, and `[signers.chuck]` listing the
+/// `[roots.acme]` pinning a trust domain, and `[signers.casey]` listing the
 /// person by their principal's id under it, who may claim a promotion.
-fn chuck_under_acme() -> String {
+fn casey_under_acme() -> String {
     let domain = "4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f0e7a5b2d4c1f";
     let person = "7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
     format!(
         "[roots.acme]\ndomain = \"sha256:{domain}\"\n\n\
-         [signers.chuck]\nkey = \"sha256:{person}@acme\"\nkinds = [\"promotion\"]\n\n"
+         [signers.casey]\nkey = \"sha256:{person}@acme\"\nkinds = [\"promotion\"]\n\n"
     )
 }
 
-/// [`chuck_under_acme`], and `[roots.authority]` naming the file [`ACME`].
-fn chuck_beside_a_roots_file() -> String {
+/// [`casey_under_acme`], and `[roots.authority]` naming the file [`ACME`].
+fn casey_beside_a_roots_file() -> String {
     format!(
         "{}[roots.authority]\ntrusted_root = \"{ACME}\"\n\n",
-        chuck_under_acme()
+        casey_under_acme()
     )
 }
 
@@ -175,7 +175,7 @@ fn git_holding(files: BTreeMap<String, Vec<u8>>, line: String) -> StandIn {
 // Requirement: The profile answers the first policy along the first-parent line
 
 /// The first commit lists `ci`, a workflow's key, alone, and a later
-/// one lists `chuck` as a member that may claim a promotion: the first
+/// one lists `casey` as a member that may claim a promotion: the first
 /// policy reached from the head is the later commit, and from the first
 /// commit there is none.
 #[test]
@@ -185,7 +185,7 @@ fn members_added_by_a_later_commit_count_from_that_commit() {
         let text = if *revision == first {
             ci_table()
         } else {
-            format!("{}{}", ci_table(), chuck_under_acme())
+            format!("{}{}", ci_table(), casey_under_acme())
         };
         read(&text, revision)
     };
@@ -201,9 +201,9 @@ fn a_malformed_file_before_the_first_member_is_passed_over() {
     let (malformed, members) = (Revision::new("a1"), Revision::new("b2"));
     let at = |revision: &Revision| {
         if *revision == malformed {
-            return read("[signers.chuck\nkey = ", revision);
+            return read("[signers.casey\nkey = ", revision);
         }
-        read(&chuck_under_acme(), revision)
+        read(&casey_under_acme(), revision)
     };
     let line = [malformed.clone(), members.clone()];
     assert_eq!(first_of(&line, &at), Some(members));
@@ -218,13 +218,13 @@ fn a_member_added_on_a_merged_branch_counts_from_the_merge_commit() {
     let first = "a".repeat(40);
     let side = "b".repeat(40);
     let merge = "e".repeat(40);
-    let with_chuck = format!("{}{}", ci_table(), chuck_beside_a_roots_file());
+    let with_casey = format!("{}{}", ci_table(), casey_beside_a_roots_file());
     let mut files: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     files.insert(format!("{first}:{POLICY_FILE}"), ci_table().into_bytes());
     for commit in [&side, &merge] {
         files.insert(
             format!("{commit}:{POLICY_FILE}"),
-            with_chuck.clone().into_bytes(),
+            with_casey.clone().into_bytes(),
         );
         files.insert(format!("{commit}:{ACME}"), trusted_root());
     }
@@ -371,7 +371,7 @@ fn unknown_key_in_the_first_policy_moves_it_to_no_later_revision() {
         "[channels.stable]\naprovers = [\"@release\"]\n",
         "[signers.main]\nwrokflow = \"acme\"\nkinds = [\"promotion\"]\n",
     ] {
-        let clean = chuck_beside_a_roots_file();
+        let clean = casey_beside_a_roots_file();
         let _git = a_line(format!("{clean}\n{unknown}"), clean);
         let profile = PolicyFile::new("/nowhere");
         assert_eq!(
@@ -560,13 +560,13 @@ fn stated_in_says_the_revisions_words_of_a_claim_by_a_signer_not_named() {
 #[test]
 fn stated_in_says_the_revisions_words_of_a_roots_file() {
     assert_eq!(
-        stated_alike(&chuck_beside_a_roots_file(), &[(ACME, &trusted_root())]),
+        stated_alike(&casey_beside_a_roots_file(), &[(ACME, &trusted_root())]),
         [""; 0]
     );
-    let said = stated_alike(&chuck_beside_a_roots_file(), &[(ACME, b"{}")]);
+    let said = stated_alike(&casey_beside_a_roots_file(), &[(ACME, b"{}")]);
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("no trusted root"), "{said:?}");
-    let elsewhere = chuck_beside_a_roots_file().replace(ACME, "roots/none.json");
+    let elsewhere = casey_beside_a_roots_file().replace(ACME, "roots/none.json");
     let said = stated_alike(&elsewhere, &[]);
     assert!(
         said[0].contains("holds no file roots/none.json"),
@@ -643,7 +643,7 @@ fn stated_in_reads_a_symbolic_link_by_its_text() {
         other => panic!("answered {other:?}, not unreadable"),
     }
 
-    let text = chuck_beside_a_roots_file().replace(ACME, "roots/acme.json");
+    let text = casey_beside_a_roots_file().replace(ACME, "roots/acme.json");
     let tree = working_tree(&[
         (POLICY_FILE, text.as_bytes()),
         ("elsewhere/acme.json", &trusted_root()),
@@ -792,7 +792,7 @@ fn the_workflows_policy_of_a_file_that_cannot_be_read_is_unreadable() {
 /// its table and its path.
 #[test]
 fn the_workflows_policy_reads_each_root_from_the_working_tree() {
-    let text = chuck_beside_a_roots_file();
+    let text = casey_beside_a_roots_file();
     let (_dir, policy) = checkout(&[(POLICY_FILE, text.as_bytes()), (ACME, &trusted_root())]);
     assert_eq!(policy.workflow(), Ok(WorkflowPolicy::default()));
 

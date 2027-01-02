@@ -1,4 +1,4 @@
 # A person listed under a root that no [roots] table holds.
-[signers.chuck]
+[signers.casey]
 key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@other"
 kinds = ["promotion"]

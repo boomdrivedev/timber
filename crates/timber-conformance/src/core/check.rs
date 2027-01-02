@@ -600,7 +600,7 @@ fn a_signer_the_head_drops(world: &FakeWorld) {
                 claims: vec![],
                 promotes_from: None,
                 promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
-                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+                approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
             },
         );
     }
@@ -1725,7 +1725,7 @@ fn a_key_that_signs_a_persons_move_is_refused(world: &FakeWorld) {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![studio.clone()],
-            approvers: Approvers::NoneNamed(vec![studio, crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![studio, crate::world::casey()]),
         },
     );
     head_signed_as(world, STUDIO, &stable, &published, Asker::Person, None);
@@ -1847,15 +1847,15 @@ fn a_version_built_elsewhere(world: &FakeWorld) {
 }
 
 /// `stable`'s policy as [`offered_for_ci`] writes it, naming no
-/// approvers and letting `chuck`, a member, alone claim a person's move.
-fn stable_moved_by_chuck(world: &FakeWorld, stable: &ChannelId) {
+/// approvers and letting `casey`, a member, alone claim a person's move.
+fn stable_moved_by_casey(world: &FakeWorld, stable: &ChannelId) {
     world.fakes.policy.require(
         Audience::Channel(stable.clone()),
         Required::Channel {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
         },
     );
 }
@@ -1863,7 +1863,7 @@ fn stable_moved_by_chuck(world: &FakeWorld, stable: &ChannelId) {
 fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     let published = offered_for_ci(world, CI, &stable, false);
-    stable_moved_by_chuck(world, &stable);
+    stable_moved_by_casey(world, &stable);
     ci_head(world, &stable, &published, Asker::Person, None);
     let (answer, asked) = applied_on(world, &stable);
     let (why, _) = refusal_of(answer, "the apply of a person's head main's CI job signed");
@@ -1872,7 +1872,7 @@ fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
         Why::NotApprover {
             channel: stable.clone(),
             asker: SignerId::new(CI),
-            approvers: vec![SignerId::new(crate::world::CHUCK)],
+            approvers: vec![SignerId::new(crate::world::CASEY)],
             waits: None,
         },
         "a person's move main's CI job signed was refused for another reason"
@@ -1886,11 +1886,11 @@ fn a_persons_move_by_mains_ci_job(world: &FakeWorld) {
 fn a_members_person_move_made_in_a_run(world: &FakeWorld) {
     let stable = ChannelId::new(None, ChannelName::new("stable"));
     let published = offered_for_ci(world, CI, &stable, false);
-    stable_moved_by_chuck(world, &stable);
-    world.in_run(crate::world::CHUCK);
+    stable_moved_by_casey(world, &stable);
+    world.in_run(crate::world::CASEY);
     head_signed_as(
         world,
-        crate::world::CHUCK,
+        crate::world::CASEY,
         &stable,
         &published,
         Asker::Person,
@@ -1906,7 +1906,7 @@ fn a_members_person_move_made_in_a_run(world: &FakeWorld) {
     };
     assert_eq!(
         (signer, ran.branch),
-        (SignerId::new(crate::world::CHUCK), Some(world.main.clone()))
+        (SignerId::new(crate::world::CASEY), Some(world.main.clone()))
     );
     assert!(
         !asked,
@@ -2633,7 +2633,7 @@ fn a_required_check(world: &FakeWorld) {
                 claims: vec![required_check(check)],
                 promotes_from: None,
                 promoted_by: vec![named(CI, &[ClaimKind::Promotion], &[])],
-                approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+                approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
             },
         );
     }

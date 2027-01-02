@@ -302,23 +302,23 @@ a channel an `after` makes.
 
 #### Scenario: A person's move by an approver
 
-- **WHEN** `[channels.stable]` names `approvers = ["@release"]`, `chuck`, a member under `acme` that may claim a promotion, is a member of `@release` in the account, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
+- **WHEN** `[channels.stable]` names `approvers = ["@release"]`, `casey`, a member under `acme` that may claim a promotion, is a member of `@release` in the account, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `casey` signed
 - **THEN** the promotion is refused naming `stable` and the team `@release`, and nothing is appended
 
 #### Scenario: A person's move by a promoter who is no approver
 
-- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
-- **THEN** the promotion is refused naming `main` and `chuck`, and nothing is appended
+- **WHEN** `stable` names no approvers, `casey` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `main`, one of `stable`'s promoters, signed
+- **THEN** the promotion is refused naming `main` and `casey`, and nothing is appended
 
 #### Scenario: A person's move by a member who is no approver
 
-- **WHEN** `stable` names no approvers, `chuck` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme` that may claim none, signed
-- **THEN** the promotion is refused naming `dana` and `chuck`, and nothing is appended
+- **WHEN** `stable` names no approvers, `casey` is the one member that may claim a promotion, and `timber promote --signed` is given a move of `stable` that `dana`, another member under `acme` that may claim none, signed
+- **THEN** the promotion is refused naming `dana` and `casey`, and nothing is appended
 
 #### Scenario: A person's move where the channel names no approvers
 
-- **WHEN** `stable` names no approvers, `[signers.chuck]` is a member that may claim a promotion, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `chuck` signed
-- **THEN** `stable` moves, its claim the one `chuck` signed, naming `person` as its asker's kind
+- **WHEN** `stable` names no approvers, `[signers.casey]` is a member that may claim a promotion, and `timber promote --signed` is given a move of `stable` to a version `beta` has held, which `casey` signed
+- **THEN** `stable` moves, its claim the one `casey` signed, naming `person` as its asker's kind
 
 #### Scenario: A person's move at the head of a channel an after makes
 
@@ -356,7 +356,7 @@ A statement naming no asker's kind SHALL read as no promotion.
 
 #### Scenario: A person's move
 
-- **WHEN** `timber promote 0.2.0 --to stable` asks a move of `stable`, `chuck` signs it, and `timber promote --signed` records it
+- **WHEN** `timber promote 0.2.0 --to stable` asks a move of `stable`, `casey` signs it, and `timber promote --signed` records it
 - **THEN** `stable`'s promotion names `person` as its asker's kind and no cause
 
 ### Requirement: A move moves from where its predecessor moved to
@@ -489,7 +489,7 @@ The first artifact wanting refuses the move, naming it and why (13, 28).
 
 #### Scenario: A person's move asks no build record
 
-- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by `chuck`, a member that may sign it, names a version `beta` has held, whose artifacts carry `main`'s provenance
+- **WHEN** `stable` is bound to `beta`, and a person's move of `stable` by `casey`, a member that may sign it, names a version `beta` has held, whose artifacts carry `main`'s provenance
 - **THEN** the check asks no run of the version's provenance, and judges the version against the claims the policy requires
 
 #### Scenario: Built and moved by one computer
@@ -524,13 +524,13 @@ before its run is asked (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: main's workflow signs a person's move
 
-- **WHEN** `stable` names no approvers, `[signers.main]` lists main's workflow and `[signers.chuck]` a member under `acme`, each may claim a promotion, and the head of `stable`'s chain is a `person` move `main` signed in a run on `main`
-- **THEN** an apply of an installation on `stable` is refused naming `main` and `chuck` as who may sign a person's move of `stable`, and the target is asked nothing
+- **WHEN** `stable` names no approvers, `[signers.main]` lists main's workflow and `[signers.casey]` a member under `acme`, each may claim a promotion, and the head of `stable`'s chain is a `person` move `main` signed in a run on `main`
+- **THEN** an apply of an installation on `stable` is refused naming `main` and `casey` as who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A member's signature told as made in a run
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member that may sign a person's move of `stable`, signed, and the signer seam tells it as made in a run on `main`
-- **THEN** an apply of an installation on `stable` is refused naming `chuck` and the run, and the target is asked nothing
+- **WHEN** the head of `stable`'s chain is a `person` move that `casey`, a member that may sign a person's move of `stable`, signed, and the signer seam tells it as made in a run on `main`
+- **THEN** an apply of an installation on `stable` is refused naming `casey` and the run, and the target is asked nothing
 
 #### Scenario: A person's key
 
@@ -558,7 +558,7 @@ nothing SHALL be appended, attached or moved for it (35, core.6).
 
 #### Scenario: A member's move recorded
 
-- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, `stable`'s approver and a member, signed
+- **WHEN** `timber promote --signed` is given a move of `stable` that `casey`, `stable`'s approver and a member, signed
 - **THEN** the move is told through `stable`'s approvers before the drive store is asked to append it
 
 ### Requirement: A bound channel's move is to a version its bound channel held
@@ -608,8 +608,8 @@ them.
 
 #### Scenario: A person's move of beta that waits
 
-- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` is `chuck`'s, which no head in the ledger holds
-- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and that it waits, and it counts once a head that holds `chuck`'s move is in the ledger
+- **WHEN** `stable` is bound to `beta`, and the one move of `beta` to `0.3.0` is `casey`'s, which no head in the ledger holds
+- **THEN** a move of `stable` to `0.3.0` is refused naming that move of `beta` and that it waits, and it counts once a head that holds `casey`'s move is in the ledger
 
 ### Requirement: A follower holds each move of a bound channel to the whole check
 
@@ -639,17 +639,17 @@ read it at the landed head
 
 #### Scenario: A move back to what a dropped promoter moved
 
-- **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `chuck` moves `stable` back to `0.1.0`
+- **WHEN** `stable` is bound to `beta`, `studio` moved `beta` to `0.1.0`, the landed head lists no `studio`, and `casey` moves `stable` back to `0.1.0`
 - **THEN** the move is refused naming `studio` and the lines that list it again under `[signers.studio]`, and nothing is appended
 
 #### Scenario: A move back to what a dropped person moved
 
-- **WHEN** `stable` is bound to `beta`, `alice`, a person listed under `acme`, moved `beta` to `0.1.0`, `alice` is no counted approver at the landed head, which does not list `alice`, and `chuck` moves `stable` back to `0.1.0`
+- **WHEN** `stable` is bound to `beta`, `alice`, a person listed under `acme`, moved `beta` to `0.1.0`, `alice` is no counted approver at the landed head, which does not list `alice`, and `casey` moves `stable` back to `0.1.0`
 - **THEN** the move is refused naming `alice` and `key = "<principal id>@acme"`, the line that lists `alice` again, and nothing is appended
 
 #### Scenario: A move back to what a dropped promoter built
 
-- **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `chuck` moves `beta` back to `0.1.0`
+- **WHEN** `beta` is bound to no other, `runner` built `0.1.0`, `beta` held it, the landed head lists no `runner`, and `casey` moves `beta` back to `0.1.0`
 - **THEN** the move is refused naming the artifact, `runner` and the lines that list it again, and nothing is appended
 
 ### Requirement: A listing that has ended signs no new move
@@ -689,8 +689,8 @@ whatever list the signer is on (`only-the-gate-accepts-or-promotes`,
 
 #### Scenario: A member's move of stable
 
-- **WHEN** the head of `stable`'s chain is a `person` move that `chuck`, a member under `acme` that may sign a person's move of `stable`, signed and which counts for good, and every other check counts
-- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `chuck` and the member `sha256:7c2f…` as who asked
+- **WHEN** the head of `stable`'s chain is a `person` move that `casey`, a member under `acme` that may sign a person's move of `stable`, signed and which counts for good, and every other check counts
+- **THEN** an apply of an installation on `stable` hands the target the head's version, and names `casey` and the member `sha256:7c2f…` as who asked
 
 #### Scenario: A person's move that a host key signed
 
@@ -706,12 +706,12 @@ signature and on the version that the bound channel held.
 
 #### Scenario: A version built on a laptop moved by a person
 
-- **WHEN** `edge` is bound to no other, `0.2.0`'s artifacts carry provenance from `laptop`, a host key, alone, and `chuck` signs a move of `edge` to `0.2.0`
+- **WHEN** `edge` is bound to no other, `0.2.0`'s artifacts carry provenance from `laptop`, a host key, alone, and `casey` signs a move of `edge` to `0.2.0`
 - **THEN** the move is refused naming the first artifact, the branch `main`, `0.2.0`'s revision and that no promoter's provenance made in a run is found, and nothing is appended
 
 #### Scenario: A bound channel's move
 
-- **WHEN** `stable` is bound to `beta`, `beta` held `0.2.0`, and `chuck` signs a move of `stable` to `0.2.0`
+- **WHEN** `stable` is bound to `beta`, `beta` held `0.2.0`, and `casey` signs a move of `stable` to `0.2.0`
 - **THEN** the check asks no run of `0.2.0`'s provenance, and judges it against the claims the policy requires
 
 #### Scenario: A version that a trusted computer built
@@ -727,12 +727,12 @@ saying a signed move recorded is a person's, and nothing SHALL be appended.
 
 #### Scenario: A signed move of the policy's kind
 
-- **WHEN** `timber promote --signed` is given a move naming `ci` as its asker's kind, which `chuck` signed
+- **WHEN** `timber promote --signed` is given a move naming `ci` as its asker's kind, which `casey` signed
 - **THEN** it is refused naming `ci`, saying a signed move recorded is a person's, and nothing is appended
 
 #### Scenario: A signed statement that names no kind
 
-- **WHEN** `timber promote --signed` is given a statement of the promotion's type naming no asker's kind, which `chuck` signed
+- **WHEN** `timber promote --signed` is given a statement of the promotion's type naming no asker's kind, which `casey` signed
 - **THEN** it is unreadable, saying that it holds no promotion claim of timber's form, and nothing is appended
 
 ### Requirement: A layout's admission counts a promotion through the checks of a move
@@ -768,12 +768,12 @@ widens no list
 
 #### Scenario: A person's move by an approver of the head alone
 
-- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `alice` signed
-- **THEN** an apply of an installation on `stable` is refused, naming `alice`, `chuck` as who may sign and the head's revision as the change that waits, and the target is asked nothing
+- **WHEN** `stable`'s counted approver is `casey`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `alice` signed
+- **THEN** an apply of an installation on `stable` is refused, naming `alice`, `casey` as who may sign and the head's revision as the change that waits, and the target is asked nothing
 
 #### Scenario: A person's move by a counted approver while a change waits
 
-- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed that every other check counts
+- **WHEN** `stable`'s counted approver is `casey`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `casey` signed that every other check counts
 - **THEN** an apply of an installation on `stable` hands the target the head's version, and its answer names the change that waits
 
 #### Scenario: The policy's move while a change waits
@@ -890,22 +890,22 @@ suites, checks and soaks among them
 
 #### Scenario: Back after a failed deploy
 
-- **WHEN** `stable` requires a soak of `staging` for `48h`, held `1.4.1` and is at `1.4.2`, `staging`'s target refused an apply of `1.4.2`, and `chuck` moves `stable` back to `1.4.1` a minute later
+- **WHEN** `stable` requires a soak of `staging` for `48h`, held `1.4.1` and is at `1.4.2`, `staging`'s target refused an apply of `1.4.2`, and `casey` moves `stable` back to `1.4.1` a minute later
 - **THEN** the move is taken, and an apply of an installation on `stable` hands the target `1.4.1`
 
 #### Scenario: A suite and a check that fail today
 
-- **WHEN** `stable` held `1.4.1` and is at `1.4.2`, a check that it requires has failed at `1.4.1` since, the landed head requires a suite that `1.4.1` did not pass, and `chuck` moves `stable` back to `1.4.1`
+- **WHEN** `stable` held `1.4.1` and is at `1.4.2`, a check that it requires has failed at `1.4.1` since, the landed head requires a suite that `1.4.1` did not pass, and `casey` moves `stable` back to `1.4.1`
 - **THEN** the move is taken, and an apply of it hands the target `1.4.1`
 
 #### Scenario: Forward again
 
-- **WHEN** `stable` moved to `1.4.1`, to `1.4.2` and back to `1.4.1`, no soak holds, and `chuck` moves it to `1.4.2`
+- **WHEN** `stable` moved to `1.4.1`, to `1.4.2` and back to `1.4.1`, no soak holds, and `casey` moves it to `1.4.2`
 - **THEN** the move is taken
 
 #### Scenario: No build record
 
-- **WHEN** no promoter that the landed head names made a build record of `1.4.1`, and `chuck` moves `stable`, which is bound to no other, back to it
+- **WHEN** no promoter that the landed head names made a build record of `1.4.1`, and `casey` moves `stable`, which is bound to no other, back to it
 - **THEN** the move is refused naming the build record, whether or not `stable` held `1.4.1`
 
 ### Requirement: Only an earlier move that counted opens a move back
@@ -919,12 +919,12 @@ nothing (`each-apply-checks-the-whole-move-it-runs@f1408988df89`).
 
 #### Scenario: A version never held
 
-- **WHEN** `stable` is at `1.4.2`, no move of its chain names `1.4.0`, the soak of `1.4.0` does not hold, and `chuck` moves `stable` to `1.4.0`
+- **WHEN** `stable` is at `1.4.2`, no move of its chain names `1.4.0`, the soak of `1.4.0` does not hold, and `casey` moves `stable` to `1.4.0`
 - **THEN** the move is refused naming the soak, and nothing is appended
 
 #### Scenario: An earlier move that did not count
 
-- **WHEN** the one earlier move of `stable` to `1.4.1` was signed by no promoter, or was made before the soak held, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **WHEN** the one earlier move of `stable` to `1.4.1` was signed by no promoter, or was made before the soak held, and `casey` moves `stable` back to `1.4.1` while its soak does not hold
 - **THEN** the move is refused naming the soak and the earlier move, and nothing is appended
 
 #### Scenario: Two moves back
@@ -940,7 +940,7 @@ A person's earlier move SHALL count only once it counts for good.
 
 #### Scenario: A dropped promoter's move
 
-- **WHEN** `studio` made the one earlier move of `stable` to `1.4.1`, the landed head lists no `studio`, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **WHEN** `studio` made the one earlier move of `stable` to `1.4.1`, the landed head lists no `studio`, and `casey` moves `stable` back to `1.4.1` while its soak does not hold
 - **THEN** the move is refused naming the soak and `studio`'s move
 
 ### Requirement: A refused move back names the earlier move
@@ -952,7 +952,7 @@ requirement, the check SHALL be unreadable, and never refused.
 
 #### Scenario: The ledger cannot be read
 
-- **WHEN** how the one earlier move of `stable` to `1.4.1` stands cannot be read, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **WHEN** how the one earlier move of `stable` to `1.4.1` stands cannot be read, and `casey` moves `stable` back to `1.4.1` while its soak does not hold
 - **THEN** the answer is unreadable, and nothing is appended
 
 ### Requirement: The policy's own move back meets each requirement
@@ -1119,7 +1119,7 @@ names one. Otherwise it SHALL refuse the move naming both revisions
 
 #### Scenario: A layout's promotion naming another revision
 
-- **WHEN** a version's index names `4f2a9c1`, and the one promotion on it, `main`'s made in a run on `main` or the member `chuck`'s, has a claim that names `7b0e3d9`
+- **WHEN** a version's index names `4f2a9c1`, and the one promotion on it, `main`'s made in a run on `main` or the member `casey`'s, has a claim that names `7b0e3d9`
 - **THEN** a layout refuses the version naming the promotion as the claim found wanting, its words naming `4f2a9c1` and `7b0e3d9`
 
 ### Requirement: The claims each version requires are read at the version's judging revision
@@ -1622,13 +1622,13 @@ workflow signed SHALL ask no ledger.
 
 #### Scenario: A move that waits
 
-- **WHEN** the head of `stable`'s chain is `chuck`'s move, which no head in the ledger holds, and an installation on `stable` is applied
-- **THEN** the apply is refused naming `chuck`'s move and the store's head it waits for, and the target is asked nothing
+- **WHEN** the head of `stable`'s chain is `casey`'s move, which no head in the ledger holds, and an installation on `stable` is applied
+- **THEN** the apply is refused naming `casey`'s move and the store's head it waits for, and the target is asked nothing
 
 #### Scenario: A move whose key was revoked first
 
-- **WHEN** the head of `stable`'s chain is `chuck`'s move, whose key's revocation is in the ledger before any head that holds it
-- **THEN** the apply is refused naming `chuck`, the key's fingerprint and the revocation's entry
+- **WHEN** the head of `stable`'s chain is `casey`'s move, whose key's revocation is in the ledger before any head that holds it
+- **THEN** the apply is refused naming `casey`, the key's fingerprint and the revocation's entry
 
 #### Scenario: The policy's move
 
@@ -1733,8 +1733,8 @@ before a target is asked anything and before the move is appended
 
 #### Scenario: A key that the ledger holds for a person
 
-- **WHEN** `[signers.laptop]` lists by `ssh` the key that `acme`'s domain holds for the member `chuck`, and `laptop` signed the move at `beta`'s head
-- **THEN** an apply is refused naming `laptop`, the key and `chuck`'s principal, and the target is asked nothing
+- **WHEN** `[signers.laptop]` lists by `ssh` the key that `acme`'s domain holds for the member `casey`, and `laptop` signed the move at `beta`'s head
+- **THEN** an apply is refused naming `laptop`, the key and `casey`'s principal, and the target is asked nothing
 
 #### Scenario: A machine's key listed
 

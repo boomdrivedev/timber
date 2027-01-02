@@ -54,7 +54,7 @@ fn beta() -> ChannelId {
 }
 
 /// `channel` following each publish, moved by `studio`'s key and by main's
-/// CI job in its run, and by `chuck` as a person.
+/// CI job in its run, and by `casey` as a person.
 fn follows_publishes(world: &World, channel: &ChannelId) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
@@ -62,7 +62,7 @@ fn follows_publishes(world: &World, channel: &ChannelId) {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![promoter(STUDIO), host()],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
     world.fakes.policy.auto(channel, false);
@@ -432,7 +432,7 @@ fn a_move_to_what_only_an_uncounted_move_took_the_bound_channel_to_is_refused() 
         claims: vec![],
         promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     let of = Audience::Channel(stable());
     world.fakes.policy.require(of, bound);
@@ -445,10 +445,10 @@ fn a_move_to_what_only_an_uncounted_move_took_the_bound_channel_to_is_refused() 
         at: AT,
     };
     appended(&world, &beta(), "stranger", ("0.2.0", &second));
-    refusal(world.chuck_moves(&ask()));
+    refusal(world.casey_moves(&ask()));
     assert_eq!(chain(&world), []);
     appended(&world, &beta(), STUDIO, ("0.2.0", &second));
-    let answer = world.chuck_moves(&ask());
+    let answer = world.casey_moves(&ask());
     assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
 }
 
@@ -466,7 +466,7 @@ fn a_move_on_requirements_passes_over_what_no_counted_move_took_the_bound_channe
         claims: vec![],
         promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     world
         .fakes
@@ -505,7 +505,7 @@ fn a_move_on_requirements_is_made_anew_over_a_head_that_does_not_count() {
         claims: vec![],
         promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     world
         .fakes
@@ -538,7 +538,7 @@ fn stable_behind_beta(world: &World) {
         claims: vec![],
         promotes_from: Some(ChannelName::new("beta")),
         promoted_by: vec![promoter(STUDIO), host()],
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     let of = Audience::Channel(stable());
     world.fakes.policy.require(of, bound);
@@ -592,13 +592,13 @@ fn promoted_at(
         claims: vec![],
         promotes_from: promotes_from.map(ChannelName::new),
         promoted_by: promoters,
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     };
     let of = Audience::Channel(channel.clone());
     world.fakes.policy.require_at(revision, of, required);
 }
 
-/// `chuck`'s ask to move `channel` to `version`.
+/// `casey`'s ask to move `channel` to `version`.
 fn to(world: &World, channel: &ChannelId, version: &str) -> timber_core::PromoteAsk {
     timber_core::PromoteAsk {
         branch: world.main.clone(),
@@ -623,7 +623,7 @@ fn a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_lin
     stable_behind_beta(&world);
     appended(&world, &beta(), STUDIO, ("0.1.0", &first));
     appended(&world, &beta(), STUDIO, ("0.2.0", &second));
-    let answer = world.chuck_moves(&to(&world, &stable(), "0.2.0"));
+    let answer = world.casey_moves(&to(&world, &stable(), "0.2.0"));
     assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
 
     let promoters = |id: &str| vec![promoter(id), host()];
@@ -635,7 +635,7 @@ fn a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_lin
         (&stable(), Some("beta")),
         promoters("studio-2"),
     );
-    let refused = refusal(world.chuck_moves(&to(&world, &stable(), "0.1.0")));
+    let refused = refusal(world.casey_moves(&to(&world, &stable(), "0.1.0")));
     let said = refused.said.unwrap();
     let line = "[signers.studio]: ssh = \"studio's key\", kinds = [\"promotion\"]";
     for word in ["0.1.0", line] {
@@ -645,7 +645,7 @@ fn a_move_back_to_what_a_dropped_promoter_moved_is_refused_naming_it_and_its_lin
 
     let next = world.next("chore: the first computer again");
     promoted_at(&world, &next, (&beta(), None), promoters(STUDIO));
-    let answer = world.chuck_moves(&to(&world, &stable(), "0.1.0"));
+    let answer = world.casey_moves(&to(&world, &stable(), "0.1.0"));
     assert!(matches!(answer, Ok(Promoted::Moved { .. })), "{answer:?}");
 }
 
@@ -664,7 +664,7 @@ fn a_move_back_to_what_a_dropped_promoter_built_is_refused_naming_it_and_its_lin
     for channel in [beta(), stable()] {
         promoted_at(&world, &next, (&channel, None), vec![promoter(STUDIO)]);
     }
-    let refused = refusal(world.chuck_moves(&to(&world, &beta(), "0.1.0")));
+    let refused = refusal(world.casey_moves(&to(&world, &beta(), "0.1.0")));
     assert!(
         matches!(refused.why, Why::BuildRecord { .. }),
         "{refused:?}"
@@ -680,13 +680,13 @@ fn a_move_back_to_what_a_dropped_promoter_built_is_refused_naming_it_and_its_lin
 
 // Requirement: A person's move opens a bound channel once it counts for good
 
-/// `chuck`'s move of `beta` opens nothing while it waits for a head of the
+/// `casey`'s move of `beta` opens nothing while it waits for a head of the
 /// ledger, nor once its key was revoked first, and opens its version once it
 /// counts for good.
 #[test]
 fn a_persons_move_of_the_bound_channel_opens_a_version_only_once_for_good() {
     let Two { world, second, .. } = keyed();
-    let answer = world.chuck_moves(&to(&world, &beta(), "0.2.0"));
+    let answer = world.casey_moves(&to(&world, &beta(), "0.2.0"));
     let Ok(Promoted::Moved { claim, .. }) = &answer else {
         panic!("{answer:?}")
     };
@@ -776,7 +776,7 @@ fn renamed_with_a_check() -> Two {
             claims: vec![world::required_check("e2e")],
             promotes_from: None,
             promoted_by: vec![promoter(STUDIO), host()],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
     for revision in [&world.start, &world.head] {

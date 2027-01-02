@@ -309,13 +309,13 @@ fn lib(name: &str) -> ChannelId {
 }
 
 /// A channel that asks no claim of its own, moved by the host in main's CI
-/// job's run, and by `chuck` as a person.
+/// job's run, and by `casey` as a person.
 fn moved_by_host() -> Required {
     Required::Channel {
         claims: vec![],
         promotes_from: None,
         promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
-        approvers: Approvers::NoneNamed(vec![world::chuck()]),
+        approvers: Approvers::NoneNamed(vec![world::casey()]),
     }
 }
 
@@ -661,7 +661,7 @@ fn a_persons_move_counts_a_claim_once_the_change_that_brought_them_counts_for_go
         let acceptance = Required::Acceptance { claims: provenance };
         world.fakes.policy.require(Audience::Acceptance, acceptance);
         world.approvers_change(&lib("stable"), &moved_by_host());
-        let signed = world.policy_signed(&world.head, world::CHUCK);
+        let signed = world.policy_signed(&world.head, world::CASEY);
         world.fakes.keys.stands(&signed.envelope.digest(), standing);
         world
             .fakes
@@ -699,7 +699,7 @@ fn a_persons_move_that_counted_a_claim_names_its_entry() {
     let acceptance = Required::Acceptance { claims: provenance };
     world.fakes.policy.require(Audience::Acceptance, acceptance);
     world
-        .chuck_moves(&timber_core::PromoteAsk {
+        .casey_moves(&timber_core::PromoteAsk {
             branch: world.main.clone(),
             component: Some(ComponentName::new("lib")),
             channel: ChannelName::new("stable"),

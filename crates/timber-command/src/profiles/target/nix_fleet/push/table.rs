@@ -133,7 +133,7 @@ mod tests {
         Installation {
             name: InstallationName::new("srv"),
             channel: ChannelId::new(
-                Some(ComponentName::new("swancloud-srv")),
+                Some(ComponentName::new("example-srv")),
                 ChannelName::new("stable"),
             ),
             waits: true,

@@ -373,7 +373,7 @@ mod tests {
     use crate::profiles::run::{under_env, Call};
 
     const API: &str = "https://api.us-east-1.aws.dash0.com";
-    const DATASET: &str = "deneb";
+    const DATASET: &str = "production";
 
     /// The program the profile is handed, as `Dash0::new` names it.
     const PROGRAM: &str = "dash0";
@@ -529,11 +529,11 @@ mod tests {
 
     fn marker() -> Marker {
         let repository = RepositoryName {
-            owner: "madswan-dev".into(),
+            owner: "example".into(),
             name: "dashboards".into(),
         };
         let installation = Installation {
-            name: InstallationName::new("deneb"),
+            name: InstallationName::new("production"),
             channel: ChannelId::new(
                 Some(ComponentName::new("dashboards")),
                 ChannelName::new("stable"),

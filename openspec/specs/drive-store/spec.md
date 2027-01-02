@@ -803,8 +803,8 @@ order.
 
 #### Scenario: A signed policy's event
 
-- **WHEN** `chuck` signs the policy at revision `4f2a9c1` on `main`, and it is recorded
-- **THEN** the store holds one `v1.PolicySigned` event naming `4f2a9c1`, `main` and the policy's digest, whose envelope is byte for byte the one `chuck` signed
+- **WHEN** `casey` signs the policy at revision `4f2a9c1` on `main`, and it is recorded
+- **THEN** the store holds one `v1.PolicySigned` event naming `4f2a9c1`, `main` and the policy's digest, whose envelope is byte for byte the one `casey` signed
 
 #### Scenario: A signed policy that moves no installation
 
@@ -940,7 +940,7 @@ cloud. The command SHALL print the words as they were said.
 
 #### Scenario: A path in a synced store
 
-- **WHEN** an act on the synced drive `d1` is refused with words that name `/Users/chuck/app`
+- **WHEN** an act on the synced drive `d1` is refused with words that name `/Users/casey/app`
 - **THEN** the event of `timber_d1` holds the words with `<path>` in its place, and the command prints them whole
 
 #### Scenario: A path in a store with no sync

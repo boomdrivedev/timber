@@ -21,8 +21,8 @@ person's move counts under it.
 
 #### Scenario: The first policy that lists a member
 
-- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `chuck` as a member that may claim a promotion, `stable` naming no approvers, and `chuck` signs a move of `stable`
-- **THEN** the later revision is the first policy, `chuck`'s move counts, and no signed policy is asked for
+- **WHEN** the branch's first policy lists `main`, a workflow, alone, a later revision lists `casey` as a member that may claim a promotion, `stable` naming no approvers, and `casey` signs a move of `stable`
+- **THEN** the later revision is the first policy, `casey`'s move counts, and no signed policy is asked for
 
 #### Scenario: A line where no policy lists a member
 
@@ -41,7 +41,7 @@ count as it lands.
 
 #### Scenario: A claim required as it lands
 
-- **WHEN** `stable`'s counted approver is `chuck`, and a revision lands that adds a review to the claims `stable` requires and leaves its approvers as they were
+- **WHEN** `stable`'s counted approver is `casey`, and a revision lands that adds a review to the claims `stable` requires and leaves its approvers as they were
 - **THEN** each check of a move of `stable` requires the review at once, and no signed policy is asked for
 
 #### Scenario: The approvers written in another order
@@ -51,7 +51,7 @@ count as it lands.
 
 #### Scenario: The members listed in another order
 
-- **WHEN** `stable` names no approvers, its counted approvers are the members `chuck` and `dana`, and a revision lands listing `dana` before `chuck`, each with its listing and root as before
+- **WHEN** `stable` names no approvers, its counted approvers are the members `casey` and `dana`, and a revision lands listing `dana` before `casey`, each with its listing and root as before
 - **THEN** that revision's policy counts for `stable` as it lands, and no change waits
 
 ### Requirement: A change of a channel's approvers counts once a counted approver signs it
@@ -66,32 +66,32 @@ signed policy counts for counted teams
 
 #### Scenario: An approver added, unsigned
 
-- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice` to `stable`'s approvers, and `alice` signs a move of `stable`
-- **THEN** the move is refused, naming `alice`, `chuck` as who may sign, and the change that waits, and nothing is appended
+- **WHEN** `stable`'s counted approver is `casey`, a revision lands that adds `alice` to `stable`'s approvers, and `alice` signs a move of `stable`
+- **THEN** the move is refused, naming `alice`, `casey` as who may sign, and the change that waits, and nothing is appended
 
 #### Scenario: An approver added, signed by a counted approver
 
-- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, the drive store holds `chuck`'s signed policy over that revision, and `alice` signs a move of `stable`
+- **WHEN** `stable`'s counted approver is `casey`, a revision lands that adds `alice`, the drive store holds `casey`'s signed policy over that revision, and `alice` signs a move of `stable`
 - **THEN** the move counts, and no change waits for `stable`
 
 #### Scenario: An approver removed, unsigned
 
-- **WHEN** `stable`'s counted approvers are `chuck` and `dana`, a revision lands that removes `dana`, and no signed policy over it is held
+- **WHEN** `stable`'s counted approvers are `casey` and `dana`, a revision lands that removes `dana`, and no signed policy over it is held
 - **THEN** a move of `stable` that `dana` signs counts, and each check names the change that waits
 
 #### Scenario: A root file replaced, unsigned
 
-- **WHEN** `chuck` is `stable`'s counted approver under `acme`, a revision lands that pins another domain under `acme`, and a move of `stable` is signed by a principal of that domain
+- **WHEN** `casey` is `stable`'s counted approver under `acme`, a revision lands that pins another domain under `acme`, and a move of `stable` is signed by a principal of that domain
 - **THEN** the move is refused under the counted domain, and nothing is appended
 
 #### Scenario: A signed policy by a signer who is no counted approver
 
-- **WHEN** `stable`'s counted approver is `chuck`, a revision lands that adds `alice`, and the drive store holds a signed policy over it that `alice` alone signed
-- **THEN** that signed policy counts for nothing, and `chuck` alone may sign a move of `stable`
+- **WHEN** `stable`'s counted approver is `casey`, a revision lands that adds `alice`, and the drive store holds a signed policy over it that `alice` alone signed
+- **THEN** that signed policy counts for nothing, and `casey` alone may sign a move of `stable`
 
 #### Scenario: A change of a channel that names a team
 
-- **WHEN** `stable`'s counted approvers are the team `@release`, a revision lands naming `@ops` in its place, and `chuck`, a member, signs a policy over it
+- **WHEN** `stable`'s counted approvers are the team `@release`, a revision lands naming `@ops` in its place, and `casey`, a member, signs a policy over it
 - **THEN** that signed policy counts for nothing, and the change waits with no member who may sign it
 
 ### Requirement: A channel that a policy does not declare has its members as approvers
@@ -103,12 +103,12 @@ later with approvers of its own is a change of them.
 
 #### Scenario: A channel declared later
 
-- **WHEN** the counted policy declares no `edge` and lets `chuck` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["@release"]`
-- **THEN** `edge`'s counted approver is `chuck`, its change waits for `chuck`'s signature, and a move of `edge` that `alice` signs is refused
+- **WHEN** the counted policy declares no `edge` and lets `casey` alone among members claim a promotion, and a revision lands declaring `edge` with `approvers = ["@release"]`
+- **THEN** `edge`'s counted approver is `casey`, its change waits for `casey`'s signature, and a move of `edge` that `alice` signs is refused
 
 #### Scenario: A channel declared later with no approvers
 
-- **WHEN** the counted policy declares no `edge` and lets `chuck` claim a promotion, and a revision lands declaring `edge` with no approvers and with the members as before
+- **WHEN** the counted policy declares no `edge` and lets `casey` claim a promotion, and a revision lands declaring `edge` with no approvers and with the members as before
 - **THEN** `edge`'s approvers are the counted ones, and its policy counts as it lands
 
 ### Requirement: Signed policies count in the order the drive store holds them
@@ -123,12 +123,12 @@ count SHALL be passed over.
 
 #### Scenario: Two changes, each signed in turn
 
-- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs it, then revision B removes `chuck` and `alice` signs it, recorded in that order
-- **THEN** `stable`'s counted approver is `alice` alone, and a move that `chuck` signs is refused
+- **WHEN** `stable`'s first approver is `casey`, revision A adds `alice` and `casey` signs it, then revision B removes `casey` and `alice` signs it, recorded in that order
+- **THEN** `stable`'s counted approver is `alice` alone, and a move that `casey` signs is refused
 
 #### Scenario: A signed policy over a revision before the counted one
 
-- **WHEN** `stable`'s counted policy is at revision B through `chuck`'s signed policy over B, and the drive store then holds `chuck`'s signed policy over revision A, which B reaches
+- **WHEN** `stable`'s counted policy is at revision B through `casey`'s signed policy over B, and the drive store then holds `casey`'s signed policy over revision A, which B reaches
 - **THEN** the signed policy over A is passed over, and `stable`'s counted policy stays at B
 
 ### Requirement: A signed policy of a branch counts for that branch's own channel alone
@@ -150,8 +150,8 @@ revision is a change of the counted approvers, which waits.
 
 #### Scenario: A signed policy held before a later revision names the first approvers again
 
-- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice`, `chuck`'s signed policy over A is held while A is the head, and revision B then lands naming `chuck` alone
-- **THEN** `stable`'s counted policy stays at A with `alice` and `chuck`, and B's removal of `alice` waits
+- **WHEN** `stable`'s first approver is `casey`, revision A adds `alice`, `casey`'s signed policy over A is held while A is the head, and revision B then lands naming `casey` alone
+- **THEN** `stable`'s counted policy stays at A with `alice` and `casey`, and B's removal of `alice` waits
 
 ### Requirement: Each check names the change that waits
 
@@ -165,8 +165,8 @@ counted approvers are teams.
 
 #### Scenario: The ask names the change
 
-- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and `timber promote 0.2.0 --to stable` runs
-- **THEN** the answer is the move for a member to sign, and it names the change that waits: the head, the policy's digest, `alice` added and `chuck` as who may sign it
+- **WHEN** `stable`'s counted approver is `casey`, the head adds `alice` with no signed policy over it, and `timber promote 0.2.0 --to stable` runs
+- **THEN** the answer is the move for a member to sign, and it names the change that waits: the head, the policy's digest, `alice` added and `casey` as who may sign it
 
 #### Scenario: No change waits
 
@@ -198,13 +198,13 @@ and nothing SHALL be recorded.
 
 #### Scenario: A counted approver's signed policy recorded
 
-- **WHEN** `stable`'s change adding `alice` waits, and `chuck`, its counted approver, signs the statement and it is recorded
+- **WHEN** `stable`'s change adding `alice` waits, and `casey`, its counted approver, signs the statement and it is recorded
 - **THEN** the drive store holds the signed policy as made, and the answer names `stable` as the channel it counts for
 
 #### Scenario: A signed policy by a signer who is no counted approver
 
 - **WHEN** `stable`'s change adding `alice` waits, and `alice` signs the statement and it is recorded
-- **THEN** it is refused, naming `alice` and, for `stable`, `chuck` as who may sign, and nothing is held
+- **THEN** it is refused, naming `alice` and, for `stable`, `casey` as who may sign, and nothing is held
 
 #### Scenario: A signed policy over other bytes
 
@@ -232,9 +232,9 @@ answer and hold each installation that the signed policy moves.
 
 #### Scenario: A merge that points an installation at another channel
 
-- **WHEN** `production` follows `stable`, which `chuck` approves, in the signed policy, a merge points it at `alpha`, which `alice` approves, and changes `alpha`'s approvers too, and `alice` signs the head's statement
-- **THEN** her signed policy moves `alpha` and no installation, and `production`'s change waits for `chuck`
-- **AND** `chuck`'s signed policy over the same head moves `production`
+- **WHEN** `production` follows `stable`, which `casey` approves, in the signed policy, a merge points it at `alpha`, which `alice` approves, and changes `alpha`'s approvers too, and `alice` signs the head's statement
+- **THEN** her signed policy moves `alpha` and no installation, and `production`'s change waits for `casey`
+- **AND** `casey`'s signed policy over the same head moves `production`
 
 #### Scenario: A signature that moves an installation alone
 
@@ -260,8 +260,8 @@ from then on.
 
 #### Scenario: The first signed policy
 
-- **WHEN** no approver signed the policy, a revision lands that adds `dana` to `stable`'s approvers, `production` follows `stable`, and `chuck`, who approves `stable`, signs the head's statement
-- **THEN** his signed policy moves `stable` and `production`
+- **WHEN** no approver signed the policy, a revision lands that adds `dana` to `stable`'s approvers, `production` follows `stable`, and `casey`, who approves `stable`, signs the head's statement
+- **THEN** their signed policy moves `stable` and `production`
 
 ### Requirement: A record counts a revision that counted as it landed
 
@@ -274,23 +274,23 @@ each check counts a held signed policy for every channel.
 
 #### Scenario: A signed policy over a revision before one that counted as it landed
 
-- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs its statement, revision B then lands removing `alice`, so B counts as it lands, and `chuck`'s signed policy over A is recorded
+- **WHEN** `stable`'s first approver is `casey`, revision A adds `alice` and `casey` signs its statement, revision B then lands removing `alice`, so B counts as it lands, and `casey`'s signed policy over A is recorded
 - **THEN** it is refused, saying no change waits, nothing is held, `stable`'s counted policy stays at B, and a move of `stable` that `alice` signs is refused
 
 #### Scenario: A signed policy over a revision before one that counted as it landed, while a later change waits
 
-- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice` and `chuck` signs its statement, revision B removes `alice`, revision C adds `dana`, and `chuck`'s signed policy over A is recorded with C as the head
-- **THEN** it is refused, naming `stable` with `chuck` as who may sign, nothing is held, and `stable`'s counted approver stays `chuck`
+- **WHEN** `stable`'s first approver is `casey`, revision A adds `alice` and `casey` signs its statement, revision B removes `alice`, revision C adds `dana`, and `casey`'s signed policy over A is recorded with C as the head
+- **THEN** it is refused, naming `stable` with `casey` as who may sign, nothing is held, and `stable`'s counted approver stays `casey`
 
 #### Scenario: A signed policy over a revision before one that counted as it landed for one channel of two
 
-- **WHEN** `stable`'s and `edge`'s first approver is `chuck`, revision A adds `alice` to `stable` and `dana` to `edge` and `chuck` signs its statement, revision B then lands removing `alice` from `stable` and keeping `dana` on `edge`, so B counts for `stable` as it lands, and `chuck`'s signed policy over A is recorded with B as the head
-- **THEN** it is refused, naming `edge` with `chuck` as who may sign, nothing is held, `stable`'s counted policy stays at B with `chuck` alone, and a move of `stable` that `alice` signs is refused; once `chuck`'s signed policy over B is recorded, it is held naming `edge` alone, and `stable`'s counted policy stays at B with `chuck` alone
+- **WHEN** `stable`'s and `edge`'s first approver is `casey`, revision A adds `alice` to `stable` and `dana` to `edge` and `casey` signs its statement, revision B then lands removing `alice` from `stable` and keeping `dana` on `edge`, so B counts for `stable` as it lands, and `casey`'s signed policy over A is recorded with B as the head
+- **THEN** it is refused, naming `edge` with `casey` as who may sign, nothing is held, `stable`'s counted policy stays at B with `casey` alone, and a move of `stable` that `alice` signs is refused; once `casey`'s signed policy over B is recorded, it is held naming `edge` alone, and `stable`'s counted policy stays at B with `casey` alone
 
 #### Scenario: A signed policy over a revision before another change
 
-- **WHEN** `stable`'s first approver is `chuck`, revision A adds `alice`, revision B adds `dana`, and `chuck`'s signed policy over A is recorded with B as the head
-- **THEN** it is held, naming `stable`, the counted policy of `stable` is at A with `alice` and `chuck`, and B's change waits
+- **WHEN** `stable`'s first approver is `casey`, revision A adds `alice`, revision B adds `dana`, and `casey`'s signed policy over A is recorded with B as the head
+- **THEN** it is held, naming `stable`, the counted policy of `stable` is at A with `alice` and `casey`, and B's change waits
 
 ### Requirement: A check reads the signed policies from the drive store's source
 
@@ -324,12 +324,12 @@ the policy before it left them.
 
 #### Scenario: Revoked before its head
 
-- **WHEN** `chuck`'s signed policy adding `alice` is held, and the ledger takes the revocation of `chuck`'s key before a head that holds it
+- **WHEN** `casey`'s signed policy adding `alice` is held, and the ledger takes the revocation of `casey`'s key before a head that holds it
 - **THEN** `alice` is no counted approver, a move `alice` signs is refused naming the change that waits, and the change waits again
 
 #### Scenario: Revoked after its head
 
-- **WHEN** the ledger takes a head that holds `chuck`'s signed policy, and then the revocation of `chuck`'s key
+- **WHEN** the ledger takes a head that holds `casey`'s signed policy, and then the revocation of `casey`'s key
 - **THEN** `alice` stays a counted approver
 
 ### Requirement: A signed policy by a revoked key is not recorded
@@ -340,8 +340,8 @@ fingerprint and the revocation's entry, and nothing SHALL be held.
 
 #### Scenario: A revoked key's statement
 
-- **WHEN** `chuck`'s key was revoked at entry 35, and a policy signed with it is given to `timber policy --signed`
-- **THEN** it is refused naming `chuck`, the fingerprint and entry 35, and nothing is held
+- **WHEN** `casey`'s key was revoked at entry 35, and a policy signed with it is given to `timber policy --signed`
+- **THEN** it is refused naming `casey`, the fingerprint and entry 35, and nothing is held
 
 ### Requirement: A move settles the signed policies it rests on
 
@@ -352,5 +352,5 @@ waits.
 
 #### Scenario: A policy and a move under one head
 
-- **WHEN** `chuck`'s signed policy adding `alice` is event 40, `alice`'s move is event 41, and the first head of the store in the ledger is at size 41
+- **WHEN** `casey`'s signed policy adding `alice` is event 40, `alice`'s move is event 41, and the first head of the store in the ledger is at size 41
 - **THEN** the policy and the move count for good together

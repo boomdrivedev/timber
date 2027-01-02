@@ -837,8 +837,8 @@ attached to the index and `stable`'s name at it (33, 39, 101); S7 (35,
 
 #### Scenario: S6 over the fakes
 
-- **WHEN** `chuck`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
-- **THEN** the drive store's append comes before every store write, the promotion claim is the one `chuck` signed, names its asker's kind `person` and no cause, and is attached to the index, and `stable`'s name resolves to it
+- **WHEN** `casey`, the one member the policy for `stable`, which names no approvers, lets sign a person's move of it, signs a move of `stable` to a version whose index carries every claim each version requires and a second signer's rebuild claim the policy for `stable` requires, and the move is recorded
+- **THEN** the drive store's append comes before every store write, the promotion claim is the one `casey` signed, names its asker's kind `person` and no cause, and is attached to the index, and `stable`'s name resolves to it
 
 #### Scenario: S7 over the fakes
 
@@ -1138,8 +1138,8 @@ and the first SHALL also cite 11 (rule core.33).
 ### Requirement: S16 over the fakes
 
 The `after` group SHALL play S16 over the fakes, with `first` a manual
-installation on `stable` whose channel `chuck`, a member, alone may
-move, and `second` after `first`. An asking by `chuck` moves `first`'s
+installation on `stable` whose channel `casey`, a member, alone may
+move, and `second` after `first`. An asking by `casey` moves `first`'s
 channel and not `second`'s; `first` is applied and reports, moving no
 channel, and `timber follow` with no version moves `second`'s channel;
 `first` is moved back, applied and reports, and `timber follow` moves
@@ -1381,22 +1381,22 @@ cite the clauses it exercises.
 
 #### Scenario: A host that is not the promoter
 
-- **WHEN** the policy for `stable` names no approvers and lets `chuck`, a member, and `ci` claim its promotion, and a move of `stable` the host's key signed as `desk`, which the fake signer tells as no member, is recorded
+- **WHEN** the policy for `stable` names no approvers and lets `casey`, a member, and `ci` claim its promotion, and a move of `stable` the host's key signed as `desk`, which the fake signer tells as no member, is recorded
 - **THEN** the record is refused naming `desk`, with nothing appended
 
 #### Scenario: A member that may not claim a promotion
 
-- **WHEN** the policy for `stable` names no approvers and lets `chuck`, a member, alone claim its promotion, and `dana`, a member the fake signer tells, signs a move of `stable` to a version `beta` held, which is recorded
-- **THEN** the record is refused naming `dana` and `chuck`, with nothing appended
+- **WHEN** the policy for `stable` names no approvers and lets `casey`, a member, alone claim its promotion, and `dana`, a member the fake signer tells, signs a move of `stable` to a version `beta` held, which is recorded
+- **THEN** the record is refused naming `dana` and `casey`, with nothing appended
 
 #### Scenario: An asker the policy does not let sign
 
-- **WHEN** the policy for `stable` names no approvers and lets `dana`, a member, alone sign a person's move of it, and `chuck` signs a move of `stable` to a version `beta` held
-- **THEN** the move is refused naming `chuck` and `dana`, with nothing written or signed and `stable`'s chain unwritten
+- **WHEN** the policy for `stable` names no approvers and lets `dana`, a member, alone sign a person's move of it, and `casey` signs a move of `stable` to a version `beta` held
+- **THEN** the move is refused naming `casey` and `dana`, with nothing written or signed and `stable`'s chain unwritten
 
 #### Scenario: A person's move of a channel that names a team
 
-- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `chuck`, a member, signs a move of `stable` to a version `beta` held
+- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `casey`, a member, signs a move of `stable` to a version `beta` held
 - **THEN** the move is refused naming `stable` and `@release`, with nothing written or signed and `stable`'s chain unwritten
 
 ### Requirement: Serve is not applicable where the clients read files
@@ -1742,13 +1742,13 @@ told before it is appended, nothing appended for one refused (9, 13,
 
 #### Scenario: A person's move by main's CI job
 
-- **WHEN** `stable` names no approvers, `ci` and `chuck`, a member, may claim a promotion, `ci` signs in a run on the governed branch, and a `person` head of `stable` signed by `ci` is checked
-- **THEN** it is refused naming `ci` and `chuck` as who may sign a person's move of `stable`
+- **WHEN** `stable` names no approvers, `ci` and `casey`, a member, may claim a promotion, `ci` signs in a run on the governed branch, and a `person` head of `stable` signed by `ci` is checked
+- **THEN** it is refused naming `ci` and `casey` as who may sign a person's move of `stable`
 
 #### Scenario: A member's person's move made in a run
 
-- **WHEN** the fake signer scripts `chuck`, who may sign a person's move of `stable`, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `chuck` is checked
-- **THEN** it is refused naming `chuck` and the run
+- **WHEN** the fake signer scripts `casey`, who may sign a person's move of `stable`, as a member signing in a run on the governed branch, and a `person` head of `stable` signed by `casey` is checked
+- **THEN** it is refused naming `casey` and the run
 
 #### Scenario: Told before it is appended
 
@@ -1861,8 +1861,8 @@ is no longer the head, refused naming the head with nothing appended
 
 #### Scenario: Asked, signed and recorded
 
-- **WHEN** a move of `stable` is asked over the fakes, the fake signer signs the answered move as `chuck`, scripted as a member, and the signed move is recorded
-- **THEN** the ask asked the drive store and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `chuck` signed, unchanged
+- **WHEN** a move of `stable` is asked over the fakes, the fake signer signs the answered move as `casey`, scripted as a member, and the signed move is recorded
+- **THEN** the ask asked the drive store and the store to write nothing; the record's append comes before every store write, and the chain's head is the envelope `casey` signed, unchanged
 
 #### Scenario: Recorded after another move
 
@@ -1904,7 +1904,7 @@ admit a version SHALL so count
 
 #### Scenario: A person promotion counted as its move over the fakes
 
-- **WHEN** the fake policy answers a given policy for layouts whose file names `chuck`, a member under `acme`, and `desk`, listed by a host key, for promotion, the fake signer tells `chuck`'s signatures as a member's, and two pinned versions' indexes carry a promotion naming `person`, one by `chuck` and one by `desk`, neither version's artifact carrying a provenance made in a run
+- **WHEN** the fake policy answers a given policy for layouts whose file names `casey`, a member under `acme`, and `desk`, listed by a host key, for promotion, the fake signer tells `casey`'s signatures as a member's, and two pinned versions' indexes carry a promotion naming `person`, one by `casey` and one by `desk`, neither version's artifact carrying a provenance made in a run
 - **THEN** the first is held under the consumer's given, and the second is refused naming the promotion as the claim found wanting, the words naming `desk` and that a person's move is signed by a member
 
 ### Requirement: The target's group holds a target to its contract for an installation
@@ -2096,32 +2096,32 @@ exercises (60, 61, 63).
 ### Requirement: The counted policy over the fakes
 
 The ledger's and apply's groups SHALL hold over the fakes a change of
-`stable`'s approvers that waits. A move that `chuck`, its counted
+`stable`'s approvers that waits. A move that `casey`, its counted
 approver, signs SHALL count, and the answer SHALL name the change. A move
 that `alice`, an approver at the head alone, signs SHALL be refused. Once
-`chuck`'s signed policy is recorded, `alice`'s move SHALL count. Each
+`casey`'s signed policy is recorded, `alice`'s move SHALL count. Each
 scenario SHALL cite the clauses it exercises (9, 143,
 `a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it`).
 
 #### Scenario: A change that waits at an apply
 
-- **WHEN** the fake policy sets `chuck` as `stable`'s approver at the first policy and adds `alice` at the head, the fake drive store holds no signed policy, and an installation on `stable` whose head `alice` signed is applied
-- **THEN** the apply is refused naming `alice`, `chuck` and the head's revision, and the fake target is asked nothing
+- **WHEN** the fake policy sets `casey` as `stable`'s approver at the first policy and adds `alice` at the head, the fake drive store holds no signed policy, and an installation on `stable` whose head `alice` signed is applied
+- **THEN** the apply is refused naming `alice`, `casey` and the head's revision, and the fake target is asked nothing
 
 #### Scenario: A counted approver's move while a change waits
 
-- **WHEN** the same change waits, and a move of `stable` that `chuck` signed is asked and recorded
+- **WHEN** the same change waits, and a move of `stable` that `casey` signed is asked and recorded
 - **THEN** `stable` moves, and both the ask's answer and the record's answer name the change that waits
 
 #### Scenario: The change signed, then the move recorded
 
-- **WHEN** `chuck` signs the statement of the change that waits, the signed policy is recorded, and a move of `stable` that `alice` signed is recorded
+- **WHEN** `casey` signs the statement of the change that waits, the signed policy is recorded, and a move of `stable` that `alice` signed is recorded
 - **THEN** the drive store holds the signed policy, `stable` moves to the move `alice` signed, and no change waits
 
 #### Scenario: A signed policy by an approver of the head alone
 
 - **WHEN** `alice` signs the statement of the change that waits, and the signed policy is recorded
-- **THEN** it is refused naming `alice` and `chuck`, the fake drive store holds no signed policy, and it holds a refusal of the act `policy`
+- **THEN** it is refused naming `alice` and `casey`, the fake drive store holds no signed policy, and it holds a refusal of the act `policy`
 
 ### Requirement: The policy group holds the digests and the first policy
 

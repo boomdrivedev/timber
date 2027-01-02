@@ -61,7 +61,7 @@ fn from_ci(check: &str) -> RequiredClaim {
     }
 }
 
-/// `channel`, moved by `chuck`, requiring each of `checks` from `ci`.
+/// `channel`, moved by `casey`, requiring each of `checks` from `ci`.
 fn requires(world: &World, channel: &ChannelId, promotes_from: Option<&str>, checks: &[&str]) {
     world.fakes.policy.require(
         Audience::Channel(channel.clone()),
@@ -69,7 +69,7 @@ fn requires(world: &World, channel: &ChannelId, promotes_from: Option<&str>, che
             claims: checks.iter().map(|c| from_ci(c)).collect(),
             promotes_from: promotes_from.map(ChannelName::new),
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
 }
@@ -419,7 +419,7 @@ fn a_named_version_that_the_channels_move_counted_answers_as_last_fetched() {
     let pass = passed(&world, LOAD);
     // A move of `beta` that counts took it to the version first.
     for channel in [beta(), live()] {
-        moved_by(&world, &channel, world::CHUCK, None, &moved("2.4.0"), &pass);
+        moved_by(&world, &channel, world::CASEY, None, &moved("2.4.0"), &pass);
     }
     out_of_reach(&world);
     let answer = named(&world).unwrap();

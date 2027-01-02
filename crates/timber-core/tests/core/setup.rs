@@ -211,17 +211,17 @@ fn two_keys_are_answered_in_order() {
 fn a_target_that_cannot_be_read_is_its_installations_answer_alone() {
     let mut world = world_of(&["api", "site"]);
     declare(&world, "site", "live", "cloudflare", in_ci());
-    declare(&world, "api", "deneb", "nowhere", None);
+    declare(&world, "api", "edge", "nowhere", None);
     names(&mut world, "cloudflare", "live", &["CLOUDFLARE_API"]);
     let answer = asked(&world).unwrap();
-    let [deneb, live] = answer.installations.as_slice() else {
+    let [edge, live] = answer.installations.as_slice() else {
         panic!("{answer:?}")
     };
-    assert_eq!((deneb.name.as_str(), live.name.as_str()), ("deneb", "live"));
-    assert_eq!(deneb.applied_by, None);
+    assert_eq!((edge.name.as_str(), live.name.as_str()), ("edge", "live"));
+    assert_eq!(edge.applied_by, None);
     assert!(
-        matches!(&deneb.credentials, Err(SeamError::Absent(a)) if a.what == "target profile nowhere"),
-        "{deneb:?}"
+        matches!(&edge.credentials, Err(SeamError::Absent(a)) if a.what == "target profile nowhere"),
+        "{edge:?}"
     );
     assert_eq!(
         live.credentials.as_ref().unwrap().keys,
