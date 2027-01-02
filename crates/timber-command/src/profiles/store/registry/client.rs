@@ -45,7 +45,7 @@ use ureq::http::{HeaderMap, Method, Request, StatusCode, Uri};
 use ureq::ResponseExt as _;
 
 use super::hosted::{none_given, Attached, Hosted};
-use crate::profiles::run::Tool;
+use crate::profiles::run::{hour, Tool};
 use crate::profiles::sent::{status_line, Sent};
 use crate::profiles::store::oci::{self, Referrers};
 use crate::profiles::store::registry::login::Home;
@@ -966,7 +966,10 @@ impl Client {
             let what = format!("the credential for {}", self.host);
             SeamError::unreadable(&self.source, what, Some(said))
         };
+        // The crate starts a helper that nothing ends with timber, so in a run
+        // timber starts it itself, for what is left of the hour.
         let left = self.end.left().map_err(|e| unread(e.to_string()))?;
+        let left = left.or_else(hour::left);
         let asked = match (std::fs::read(file), left) {
             (Err(_), _) => Err(CredentialRetrievalError::ConfigReadError),
             (Ok(text), None) => {
@@ -1510,6 +1513,19 @@ pub(super) mod tests {
         let none = Ran::exited(1, "credentials not found in native keychain\n", "");
         let (found, _) = found(r#"{"credsStore":"every"}"#, minute, &none);
         assert_eq!(found, Ok(None));
+    }
+
+    /// In a run a read with no end of its own asks the helper through timber,
+    /// which ends it with the run. The crate would start it, and no stand-in
+    /// would be asked.
+    #[test]
+    fn a_credential_helper_of_a_run_is_started_by_timber_itself() {
+        let ran = Ran::exited(0, r#"{"Username":"user","Secret":"held"}"#, "");
+        hour::begins(hour::since_boot);
+        let (found, asked) = found(r#"{"credsStore":"every"}"#, End::default(), &ran);
+        hour::ends();
+        assert!(matches!(found, Ok(Some(_))), "{found:?}");
+        assert_eq!(asked, 1);
     }
 
     /// A hosted registry's realm at another origin is refused by its

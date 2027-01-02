@@ -631,19 +631,54 @@ pub static SIGNED_POLICIES: LazyLock<Table> = LazyLock::new(|| {
         .column(Column::json("installations"))
 });
 
+/// Each event of when an apply starts and how its run went, a start, a
+/// run's begin and end, a lapse and an ask, by the sequence of its event and
+/// as the store holds it, whoever wrote it. No row says that it counts, since
+/// timber's rule of when alone says so
+/// (timber-records-each-apply-start-in-its-own-store,
+/// a-start-counts-only-where-timbers-rule-makes-it).
+pub static STARTS: LazyLock<Table> = LazyLock::new(|| {
+    Table::new("starts")
+        .column(Column::integer("seq").primary_key())
+        .column(Column::text("repository"))
+        .column(Column::text("component"))
+        .column(Column::text("installation"))
+        .column(Column::text("start"))
+        .column(Column::text("name"))
+        .column(Column::json("event"))
+});
+
+/// The row of `STARTS` of the event `e`, which names `start`.
+macro_rules! start_row {
+    ($e:expr, $start:expr, $context:expr) => {
+        row(
+            &STARTS,
+            [
+                ("seq", seq($context)),
+                ("repository", json!($e.repository.0)),
+                ("component", json!($e.component.0)),
+                ("installation", json!($e.installation.0)),
+                ("start", json!($start.0)),
+                ("name", json!($context.event.name)),
+                ("event", json!($e)),
+            ],
+        )
+    };
+}
+
 /// The sequence of the event a materializer is given, its place in the
 /// store's log.
 fn seq(context: &MaterializeContext<'_>) -> Value {
     json!(context.event.seq_num.global)
 }
 
-/// The store's LiveStore schema, which weir builds at the opening: its six
+/// The store's LiveStore schema, which weir builds at the opening: its seven
 /// tables, and the materializer of
 /// each event, which writes the event's row by its sequence, so an event
 /// read again leaves one row
 /// (timbers-records-are-events-of-its-store-for-each-drive). An event that
-/// no question of timber's reads from a table, those of an apply's start
-/// among them, is no row: its materializer writes nothing.
+/// no question of timber's reads from a table is no row: its materializer
+/// writes nothing.
 pub fn schema() -> SchemaBuilder {
     let (publishes, promotions, reports, refusals, policies, signed) = (
         &*PUBLISHES,
@@ -660,11 +695,12 @@ pub fn schema() -> SchemaBuilder {
         .table(refusals.clone())
         .table(policies.clone())
         .table(signed.clone())
-        .materialize::<v1::ApplyStarted, _>(|_, _| Ok(()))
-        .materialize::<v1::ApplyJobStarted, _>(|_, _| Ok(()))
-        .materialize::<v1::ApplyFinished, _>(|_, _| Ok(()))
-        .materialize::<v1::ApplyTimedOut, _>(|_, _| Ok(()))
-        .materialize::<v1::ApplyRetryRequested, _>(|_, _| Ok(()))
+        .table(STARTS.clone())
+        .materialize::<v1::ApplyStarted, _>(|e, context| start_row!(e, e.id, context))
+        .materialize::<v1::ApplyJobStarted, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyFinished, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyTimedOut, _>(|e, context| start_row!(e, e.start, context))
+        .materialize::<v1::ApplyRetryRequested, _>(|e, context| start_row!(e, e.start, context))
         .materialize::<v1::ChannelClosed, _>(|_, _| Ok(()))
         .materialize::<v1::PolicyLanded, _>(|_, _| Ok(()))
         .materialize::<v1::RunCarried, _>(|_, _| Ok(()))
@@ -1224,6 +1260,7 @@ pub(super) mod tests {
                 ("refusals", 2),
                 ("policies", 3),
                 ("signed_policies", 1),
+                ("starts", 5),
             ] {
                 assert_eq!(rows(&store, table).len(), count, "{table}");
             }
@@ -1242,6 +1279,9 @@ pub(super) mod tests {
             ] {
                 assert_eq!(signed[0][column], first[column], "{column}");
             }
+            let starts = rows(&store, "starts");
+            assert_eq!(starts[0]["seq"], 10);
+            assert_eq!(starts[0]["start"], example_of("ApplyStarted", 0)["id"]);
             let publishes = rows(&store, "publishes");
             let published = example_of("Published", 0);
             assert_eq!(json_of(&publishes[0]["outputs"]), published["outputs"]);

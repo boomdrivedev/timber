@@ -312,8 +312,8 @@ impl Gh {
         if answer.ran.code == Some(0) {
             return Ok(Some(answer));
         }
-        let said = String::from_utf8_lossy(&answer.ran.stderr);
-        if said.lines().any(|line| line.trim() == missing) {
+        let holds_none = |said: &str| said.lines().any(|line| line.trim() == missing);
+        if answer.ran.facts.say(holds_none) {
             return Ok(None);
         }
         Err(answer.failed())
@@ -1500,6 +1500,12 @@ mod tests {
                         u.what
                     );
                     assert!(!u.what.contains(TOKEN), "{}", u.what);
+                    // The create alone was to put something there.
+                    let tried = match command.starts_with("release create") {
+                        true => timber_seams::Tried::Deploy,
+                        false => timber_seams::Tried::Read,
+                    };
+                    assert_eq!(u.tried, tried, "{command}");
                 }
                 other => panic!("answered {other:?}, not unreadable"),
             }

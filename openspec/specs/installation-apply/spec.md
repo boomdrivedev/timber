@@ -98,20 +98,25 @@ SHALL be absent, naming the pattern
 
 ### Requirement: A CI job puts out no bolt's preview
 
-In a CI job, whichever service's, the apply of an installation that follows a
+In a CI job, whichever service's, the apply under a start of an installation that follows a
 pattern, or a channel that a pattern makes, SHALL be refused by whichever branch it
 goes, before a key is read or a program started. The refusal SHALL say in one line
 which variable shows the job, and to run the apply from a computer. Every other
 installation SHALL be applied there as elsewhere.
 
+#### Scenario: A preview that the policy gives to a computer
+
+- **WHEN** the policy names `runs = { preview = "sluice" }` for the preview, and a job of GitHub Actions is given its start
+- **THEN** the job leaves the start to that computer, as `apply-runs` has it, and refuses nothing
+
 #### Scenario: A job of the default branch's
 
 - **WHEN** `CI` is `true`, `bolt/x` published, and `timber apply preview` or `timber apply preview --branch bolt/x` runs
-- **THEN** it is refused naming `preview`, `CI` and the same command from a computer, and no program is run
+- **THEN** no program is run: under a start it is refused naming `preview`, `CI` and `timber apply preview --branch bolt/x --again` from a computer, and with none it applies nothing, as each apply of a job (`apply-runs`)
 
 #### Scenario: The live installation
 
-- **WHEN** the same job runs `timber apply production`, which follows `beta`
+- **WHEN** the same job runs `timber apply production`, which follows `beta`, under a start of it
 - **THEN** its version goes out
 
 #### Scenario: A computer
@@ -1071,7 +1076,7 @@ carry its words (58).
 
 #### Scenario: Applied again
 
-- **WHEN** `job` applies `production` a second time, and no counted report names the head's index
+- **WHEN** `job` applies `production` a second time with `--again`, and no counted report names the head's index
 - **THEN** the target is asked no apply, a report is signed again, and the answer names `job` as before
 
 ### Requirement: Apply reads every credential before the target's tool starts

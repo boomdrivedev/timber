@@ -60,6 +60,7 @@ mod landing_sluice;
 mod laptop;
 mod ledger;
 mod machine;
+mod masks;
 mod merges;
 mod newer_sluice;
 mod nix_cache;
@@ -82,6 +83,7 @@ mod serve;
 mod setups;
 mod shared_history;
 mod signed_results;
+mod starts;
 mod status_across_machines;
 mod surfaces;
 

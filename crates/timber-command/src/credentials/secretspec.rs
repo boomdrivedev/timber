@@ -17,19 +17,29 @@
 //! A GitHub release's credential in a job is the job's own token, which it
 //! reads from the job's variable and not through SecretSpec
 //! (a-github-release-target-runs-gh-with-a-token-read-at-use).
+//!
+//! In a job it has each key masked before it hands one on
+//! ([`super::mask`]), so no program has a key that the log would show, and it
+//! reads none where nobody can mask it. The job's own token it leaves, since
+//! GitHub masks that itself. Wherever it runs, no answer repeats what it read,
+//! the sign-ins among it ([`keep_out_of_words`]).
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
+use std::io::Write;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use timber_seams::{
-    CredentialName, Credentials, Given, Installation, Place, Seam, SeamError, SeamResult, Secret,
-    Source,
+    is_too_short_to_hide, keep_out_of_words, CredentialName, Credentials, Given, Installation,
+    Place, Seam, SeamError, SeamResult, Secret, Source,
 };
 use zeroize::Zeroizing;
 
+use super::mask::Masks;
 use super::reader::{Answer, Request, WORD};
 use super::sign_in::{blank, SignIns};
 use crate::profiles::run::Tool;
@@ -53,7 +63,17 @@ const DROPPED: [&str; 5] = [
 pub struct SecretSpec {
     tool: Tool,
     sign_ins: SignIns,
+    /// Who masks a job's keys.
+    masks: Masks,
+    /// Each key that [`SecretSpec::keeps_out`] told of, by its name.
+    short: RefCell<BTreeSet<String>>,
+    /// Where it says so: timber's own stderr.
+    says: fn(&str),
 }
+
+/// What timber says once of a key that it can't hide.
+const SHORT: &str = "This key is shorter than four characters. Timber can't keep it out of its \
+                     words.";
 
 /// Unreadable naming the credential `name` of `installation`, for `said`.
 fn unread(installation: &Installation, name: &str, said: String) -> SeamError {
@@ -64,6 +84,22 @@ fn unread(installation: &Installation, name: &str, said: String) -> SeamError {
     )
 }
 
+/// Absent, for `not`: a job that lacks what masks the key `name` of `installation`.
+/// A start tries an unreadable end again with no end, and no wait makes an older
+/// action newer, so this one ends it until somebody asks
+/// (a-refused-apply-starts-again-only-on-a-new-fact).
+fn unmasked(installation: &Installation, name: &CredentialName, not: &str) -> SeamError {
+    SeamError::absent(
+        &SecretSpec::source(),
+        format!(
+            "way to hide the credential {name} of {} in the job's log: {not}. Then ask for the \
+             deploy once more, with `timber apply {} --again` at a computer",
+            Named(installation),
+            installation.name
+        ),
+    )
+}
+
 impl SecretSpec {
     /// The reader over the sign-ins that `sign_ins` finds, running timber's
     /// own binary at `program`.
@@ -71,7 +107,28 @@ impl SecretSpec {
         SecretSpec {
             tool: Tool::new(program, SecretSpec::source()),
             sign_ins,
+            masks: Masks::bound(),
+            short: RefCell::default(),
+            says: |line| {
+                // A closed stderr takes no deploy down.
+                let _ = writeln!(std::io::stderr().lock(), "{line}");
+            },
         }
+    }
+
+    /// `key`, by its `name`, is in no word from now on, or is told of once where it
+    /// is too short for that.
+    fn keeps_out(&self, name: &str, key: &[u8]) {
+        keep_out_of_words(key);
+        if is_too_short_to_hide(key) && self.short.borrow_mut().insert(name.to_string()) {
+            (self.says)(&format!("timber apply: {name}: {SHORT}"));
+        }
+    }
+
+    /// It with `masks` in place of this job's action.
+    #[cfg(test)]
+    pub(crate) fn masking(self, masks: Masks) -> SecretSpec {
+        SecretSpec { masks, ..self }
     }
 
     /// The reader of this process, over `sign_ins`.
@@ -99,10 +156,17 @@ impl Credentials for SecretSpec {
         let Some(first) = names.first() else {
             return Ok(Given::none());
         };
+        if self.sign_ins.in_a_job() {
+            let ready = self.masks.ready();
+            ready.map_err(|not| unmasked(installation, first, &not))?;
+        }
         let sign_ins = self
             .sign_ins
             .of(installation, &place.sign_in)
             .map_err(|said| unread(first.as_str(), said))?;
+        for (variable, sign_in) in &sign_ins {
+            self.keeps_out(variable, sign_in.as_bytes());
+        }
         let request = Request {
             address: place.address.clone(),
             sign_in: place.sign_in.clone(),
@@ -145,6 +209,11 @@ impl Credentials for SecretSpec {
                     "timber's own reader answered no value of it".into(),
                 )
             })?;
+            self.keeps_out(name.as_str(), &value);
+            if self.sign_ins.in_a_job() {
+                let asked = self.masks.ask(&value);
+                asked.map_err(|not| unread(name.as_str(), not))?;
+            }
             Ok(given.with(name.clone(), Secret::new(value), fingerprint))
         })
     }
@@ -174,6 +243,7 @@ impl Credentials for SecretSpec {
                 };
                 unread(installation, name.as_str(), said)
             })?;
+            self.keeps_out(name.as_str(), token.as_bytes());
             Ok(given.with_job_token(name.clone(), token))
         })
     }
@@ -185,6 +255,7 @@ mod tests {
     use timber_seams::{ChannelId, ChannelName, ComponentName, InstallationName};
 
     use super::*;
+    use crate::credentials::mask;
     use crate::profiles::run::stand_in::StandIn;
     use crate::profiles::run::{under_env, Call, Ran};
 
@@ -218,6 +289,7 @@ mod tests {
             status: format!("exit status: {code}"),
             stdout: stdout.to_vec(),
             stderr: stderr.to_vec(),
+            facts: Default::default(),
         }
     }
 
@@ -228,6 +300,7 @@ mod tests {
                 .then(|| Secret::new(TOKEN.as_bytes().to_vec()))
         };
         SecretSpec::new(TIMBER, SignIns::Job(Box::new(held)))
+            .masking(mask::answering("masked\n", |_| ()))
     }
 
     /// The reader on a host whose weir's store no test here may ask.
@@ -386,6 +459,115 @@ mod tests {
         }
     }
 
+    // Requirement: A job has each key masked before a program has it
+
+    /// What a job's action was asked to mask.
+    type Asked = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
+
+    /// An action that masks each line, and what it was asked for.
+    fn masked() -> (Masks, Asked) {
+        let asked = Asked::default();
+        let kept = asked.clone();
+        let masks = mask::answering("masked\n", move |line| {
+            kept.lock().unwrap().push(line.to_string());
+        });
+        (masks, asked)
+    }
+
+    #[test]
+    fn a_job_asks_for_a_mask_of_each_key_and_a_computer_for_none() {
+        let two = |_: &Call| {
+            let key = |value: &str| json!({ "value": STANDARD.encode(value), "fingerprint": "hmac-sha256:00" });
+            let read = json!({ "A": key("made-up-a\n"), "B": key("made\nup-b") });
+            Ok(printed(
+                0,
+                json!({ "read": read }).to_string().as_bytes(),
+                b"",
+            ))
+        };
+        let _reader = StandIn::new(TIMBER, two);
+        let names = names(&["A", "B"]);
+        for (reader, sign_in, lines) in [
+            (
+                in_a_job(),
+                &["service_account_token"][..],
+                &["made-up-a", "made", "up-b", "bWFkZQp1cC1i"][..],
+            ),
+            (on_a_host(), &[], &[]),
+        ] {
+            let (masks, asked) = masked();
+            let reader = reader.masking(masks);
+            reader
+                .read(&live(), &place(VAULT, sign_in), &names)
+                .unwrap();
+            assert_eq!(*asked.lock().unwrap(), lines);
+        }
+    }
+
+    /// With no mask no key is handed on, so no program is started with one.
+    #[test]
+    fn a_job_whose_action_masks_nothing_hands_on_no_key() {
+        let _reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_SITES")));
+        let given = in_a_job().masking(mask::answering("no\n", |_| ())).read(
+            &live(),
+            &place(VAULT, &["service_account_token"]),
+            &names(&["CLOUDFLARE_SITES"]),
+        );
+        let (what, said) = unreadable(given);
+        assert!(what.contains("CLOUDFLARE_SITES"), "{what}");
+        assert!(said.contains("another answer"), "{said}");
+        assert!(!said.contains("cf-token"), "{said}");
+    }
+
+    // Requirement: A key of fewer than four characters is not hidden
+
+    thread_local! {
+        static SAID: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    }
+
+    #[test]
+    fn a_key_too_short_to_hide_is_told_of_once_by_its_name() {
+        for (key, told) in [("443\n", 1), ("4430", 0)] {
+            let _reader = StandIn::new(
+                TIMBER,
+                answering(json!({ "read": { "PORT": {
+                    "value": STANDARD.encode(key),
+                    "fingerprint": "hmac-sha256:00",
+                } } })),
+            );
+            let says = |line: &str| SAID.with_borrow_mut(|said| said.push(line.to_string()));
+            let reader = SecretSpec { says, ..in_a_job() };
+            for _ in 0..2 {
+                let place = place(VAULT, &["service_account_token"]);
+                reader.read(&live(), &place, &names(&["PORT"])).unwrap();
+            }
+            let line = "timber apply: PORT: This key is shorter than four characters. Timber \
+                        can't keep it out of its words.";
+            assert_eq!(SAID.take(), vec![line; told], "{key}");
+        }
+    }
+
+    // Requirement: A job whose action can mask no key reads none
+
+    #[test]
+    fn a_job_with_no_one_to_mask_a_key_reads_none() {
+        let reader = StandIn::new(TIMBER, answering(read_one("CLOUDFLARE_SITES")));
+        let given = in_a_job().masking(Masks::bound()).read(
+            &live(),
+            &place(VAULT, &["service_account_token"]),
+            &names(&["CLOUDFLARE_SITES"]),
+        );
+        // No wait makes an older action newer, so it is absent, which no timer tries
+        // again.
+        let Err(SeamError::Absent(none)) = given else {
+            panic!("answered {given:?}")
+        };
+        for part in ["CLOUDFLARE_SITES", mask::MASKS] {
+            assert!(none.what.contains(part), "no {part} in {}", none.what);
+        }
+        assert!(reader.calls().is_empty(), "the place was read");
+    }
+
     // Requirement: A GitHub release's credential in a job is the job's own
     // token
 
@@ -393,10 +575,16 @@ mod tests {
     fn a_jobs_token_is_read_from_its_variable_with_no_fingerprint() {
         let reader = StandIn::quiet(TIMBER);
         let asked = names(&["TIMBER_RELEASES"]);
+        let (masks, masked) = masked();
         let given = under_env(&[("TIMBER_RELEASES", "ghs_1")], || {
-            in_a_job().job_token(&live(), &asked)
+            let reader = in_a_job().masking(masks);
+            reader.job_token(&live(), &asked)
         })
         .unwrap();
+        assert!(
+            masked.lock().unwrap().is_empty(),
+            "GitHub masks it by itself"
+        );
         assert_eq!(given.secret(&asked[0]).unwrap().as_bytes(), b"ghs_1");
         assert!(given.fingerprints().is_empty());
         assert!(reader.calls().is_empty(), "the reader was run");

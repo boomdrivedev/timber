@@ -40,10 +40,10 @@ const GATE: &str = "gate";
 const REBUILD: &str = "rebuild";
 
 /// The moment the promotion is asked at.
-const AT: u64 = 1_767_225_600;
+pub(crate) const AT: u64 = 1_767_225_600;
 
 /// The moment the apply is asked at, an hour after.
-const APPLIED_AT: u64 = AT + 3_600;
+pub(crate) const APPLIED_AT: u64 = AT + 3_600;
 
 /// When the fake target's apply converges.
 const CONVERGED: &str = "2026-11-05T09:00:00Z";
@@ -93,7 +93,7 @@ fn builder() -> NamedSigner {
 /// `stable` requires the gate's test and a rebuild by
 /// `rebuilt_by`, is promoted by the gate and the host, and moved by a
 /// person through `chuck`, the one member that may claim a promotion.
-fn stable_policy(rebuilt_by: &str) -> Required {
+pub(crate) fn stable_policy(rebuilt_by: &str) -> Required {
     Required::Channel {
         claims: vec![wanted(
             ClaimKind::Rebuild,
@@ -120,11 +120,11 @@ fn promoted_by_chuck(world: &World, component: &str, channel: ChannelName, to: T
 }
 
 /// The channel `name` of `component`, as the world declares components.
-fn of(component: &str, name: &str) -> ChannelId {
+pub(crate) fn of(component: &str, name: &str) -> ChannelId {
     ChannelId::new(Some(ComponentName::new(component)), ChannelName::new(name))
 }
 
-fn stable() -> ChannelId {
+pub(crate) fn stable() -> ChannelId {
     of("lib", "stable")
 }
 
@@ -132,7 +132,7 @@ fn fake() -> TargetProfile {
     TargetProfile::new("fake")
 }
 
-fn cache() -> InstallationName {
+pub(crate) fn cache() -> InstallationName {
     InstallationName::new("cache")
 }
 
@@ -144,7 +144,7 @@ fn settings() -> Value {
 
 /// `cache` following `channel`, its target the profile `profile` names
 /// with the settings, or none.
-fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
+pub(crate) fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
     DeclaredInstallation {
         name: cache(),
         channel,
@@ -164,11 +164,11 @@ fn cache_on(channel: ChannelId, profile: Option<&str>) -> DeclaredInstallation {
 
 /// The world, the fake target bound under `fake`, and `lib`'s two
 /// indexes.
-struct Applying {
-    world: World,
-    target: FakeTarget,
-    first: Digest,
-    second: Digest,
+pub(crate) struct Applying {
+    pub(crate) world: World,
+    pub(crate) target: FakeTarget,
+    pub(crate) first: Digest,
+    pub(crate) second: Digest,
 }
 
 /// `lib` published at `start` as 0.1.0 and at the head as 0.2.0, each
@@ -176,7 +176,7 @@ struct Applying {
 /// `stable` promoted to 0.2.0 by the gate under its policy; `cache`
 /// declared at the head following `stable` on the fake target, which
 /// runs 0.1.0.
-fn applying() -> Applying {
+pub(crate) fn applying() -> Applying {
     applying_recorded_as(&crate::world::store().profile)
 }
 
@@ -290,7 +290,7 @@ fn index_of(published: &Published, version: &str) -> Digest {
     index.clone()
 }
 
-fn ask() -> ApplyAsk {
+pub(crate) fn ask() -> ApplyAsk {
     ApplyAsk {
         branch: Branch::new("main"),
         component: Some(ComponentName::new("lib")),
@@ -304,13 +304,13 @@ fn applied(world: &World) -> SeamResult<Applied> {
     apply(&world.fakes.seams(), &world.history(), &ask())
 }
 
-fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
+pub(crate) fn applied_over(world: &World, seams: &Seams, ask: &ApplyAsk) -> SeamResult<Applied> {
     apply(seams, &world.history(), ask)
 }
 
 /// The envelopes of report claims attached to `index`, in the order
 /// attached.
-fn reports_on(world: &World, index: &Digest) -> Vec<Envelope> {
+pub(crate) fn reports_on(world: &World, index: &Digest) -> Vec<Envelope> {
     world
         .fakes
         .store
@@ -353,7 +353,7 @@ fn asked(target: &FakeTarget) -> Vec<Call<TargetOp>> {
 }
 
 /// The operations of [`asked`], in order.
-fn ops(target: &FakeTarget) -> Vec<TargetOp> {
+pub(crate) fn ops(target: &FakeTarget) -> Vec<TargetOp> {
     asked(target).into_iter().map(|c| c.op).collect()
 }
 
@@ -426,10 +426,12 @@ impl Target for ReadsItself {
 }
 
 /// A target whose report answers `reports`, whatever it applied, and
-/// asks the fake target everything else.
+/// asks the fake target everything else. The store in `silences`, where there is
+/// one, answers no claims from that report on.
 struct ReportsOther {
     inner: FakeTarget,
     reports: Digest,
+    silences: Option<timber_fakes::FakeStore>,
 }
 
 impl Target for ReportsOther {
@@ -453,6 +455,10 @@ impl Target for ReportsOther {
     fn report(&self, installation: &Installation, given: &Given) -> SeamResult<Running> {
         let mut running = self.inner.report(installation, given)?;
         running.digest = self.reports.clone();
+        if let Some(store) = &self.silences {
+            let silent = Fault::Unreadable(WORDS.into());
+            store.fault(StoreOp::ClaimsOf, silent, Times::UntilHealed);
+        }
         Ok(running)
     }
 
@@ -1165,6 +1171,7 @@ fn a_report_that_names_another_digest_signs_nothing_and_is_unread_naming_both() 
         Box::new(ReportsOther {
             inner: target.clone(),
             reports: first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&world, &seams, &ask()).unwrap();
@@ -1254,13 +1261,22 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         .store
         .fault(StoreOp::Attach, Fault::Refused(WORDS.into()), Times::Once);
     let lost = applied(&world).unwrap();
-    assert!(lost.applied && lost.report.is_err(), "{lost:?}");
+    let signed_once = world.fakes.drive_store.reports_recorded()[0]
+        .envelope
+        .digest();
+    assert!(lost.applied, "{lost:?}");
+    assert_eq!(lost.report, Ok(signed_once), "the report is recorded");
+    let Some(SeamError::Refused(refused)) = &lost.unattached else {
+        panic!("the refusal of the copy answered {lost:?}")
+    };
+    assert_eq!(refused.said.as_deref(), Some(WORDS));
     assert!(reports_on(&world, &second).is_empty());
 
     let again = applied(&world).unwrap();
     assert!(!again.applied, "{again:?}");
     let [report] = <[Envelope; 1]>::try_from(reports_on(&world, &second)).unwrap();
     assert_eq!(again.report, Ok(report.digest()));
+    assert_eq!(again.unattached, None);
     assert_eq!(
         ops(&target)
             .iter()
@@ -1278,6 +1294,48 @@ fn a_report_the_store_refused_to_hold_is_attached_again_by_the_next_apply_and_si
         kept[0].envelope, report,
         "the attach is not the drive store's report"
     );
+}
+
+/// The registry that is silent as the version's claims are asked whether the copy is
+/// among them: the installation runs the version and its report is recorded.
+#[test]
+fn a_store_that_does_not_say_whether_it_holds_the_copy_leaves_the_report_the_answer() {
+    let Applying {
+        world,
+        target,
+        second,
+        ..
+    } = applying();
+    let store = &world.fakes.store;
+    store.fault(
+        StoreOp::Attach,
+        Fault::Unreadable(WORDS.into()),
+        Times::Once,
+    );
+    let first = applied(&world).unwrap();
+    assert!(first.applied && first.report.is_ok(), "{first:?}");
+    assert!(matches!(first.unattached, Some(SeamError::Unreadable(_))));
+
+    let mut seams = world.fakes.seams();
+    let silencing = ReportsOther {
+        inner: target.clone(),
+        reports: second.clone(),
+        silences: Some(store.clone()),
+    };
+    seams.targets.insert(fake(), Box::new(silencing));
+    let silent = applied_over(&world, &seams, &ask()).unwrap();
+    assert!(!silent.applied, "{silent:?}");
+    assert_eq!(silent.report, first.report);
+    assert!(
+        matches!(silent.unattached, Some(SeamError::Unreadable(_))),
+        "{silent:?}"
+    );
+
+    store.heal(StoreOp::ClaimsOf);
+    let again = applied(&world).unwrap();
+    assert_eq!((&again.report, again.unattached), (&first.report, None));
+    assert_eq!(reports_on(&world, &second).len(), 1);
+    assert_eq!(signed(&world).len(), 1, "a report was signed twice");
 }
 
 #[test]
@@ -1330,7 +1388,7 @@ fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index
 }
 
 /// `stable` moved by `chuck` to `to` at `at`.
-fn promote_to(world: &World, to: To, at: u64) {
+pub(crate) fn promote_to(world: &World, to: To, at: u64) {
     promoted_by_chuck(world, "lib", stable().name, to, at);
 }
 
@@ -2842,7 +2900,7 @@ fn credential(name: &str) -> (String, String) {
 
 /// [`credentialed`], in a policy that names a store whose address the setup
 /// kept for `cache`.
-fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
+pub(crate) fn keyed(world: &World, target: &FakeTarget, names: &[&str], held: &[&str]) {
     names_store(world);
     world
         .fakes
@@ -3703,7 +3761,7 @@ fn told(world: &World) -> Vec<String> {
 }
 
 /// `it`'s installation running the head, by no apply of timber's.
-fn runs_the_head(it: &Applying) {
+pub(crate) fn runs_the_head(it: &Applying) {
     let running = Running {
         digest: it.second.clone(),
         converged_at: "2026-01-01T00:00:00Z".into(),
@@ -3948,6 +4006,7 @@ fn tells_failed_where_the_deploy_signs_no_report() {
         Box::new(ReportsOther {
             inner: it.target.clone(),
             reports: it.first.clone(),
+            silences: None,
         }),
     );
     let answer = applied_over(&it.world, &seams, &ask()).unwrap();
@@ -4000,14 +4059,15 @@ fn tells_failed_where_the_versions_store_does_not_open_again() {
 }
 
 /// The version runs and its report counts once it is recorded, so a refused
-/// attach is told as no failure and is the apply's own answer; the apply
+/// attach is told as no failure and stands beside the report; the apply
 /// that attaches the same report tells nothing.
 #[test]
 fn tells_succeeded_once_where_the_store_refuses_the_report() {
     let it = applying_told();
     refuses_the_attach(&it);
     let lost = applied(&it.world).unwrap();
-    let not = lost.report.unwrap_err().to_string();
+    assert!(lost.report.is_ok());
+    let not = lost.unattached.unwrap().to_string();
     assert!(lost.applied && not.contains(WORDS), "{not}");
     assert!(reports_on(&it.world, &it.second).is_empty());
     assert_eq!(told(&it.world), ["started", "succeeded"]);
@@ -4121,7 +4181,12 @@ fn tells_each_end_after_the_judging_by_its_row() {
             brought: |it, seams| {
                 let inner = it.target.clone();
                 let reports = it.first.clone();
-                let other = ReportsOther { inner, reports };
+                let silences = None;
+                let other = ReportsOther {
+                    inner,
+                    reports,
+                    silences,
+                };
                 seams.targets.insert(fake(), Box::new(other));
             },
             told: &["started", "failed"],
@@ -4963,7 +5028,7 @@ fn applied_after(it: &Applying, after: u64) -> SeamResult<Applied> {
 
 /// A report that `cache` ran 0.1.0 from `channel` before the first apply,
 /// signed as `signer` and recorded.
-fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
+pub(crate) fn ran_the_first(it: &Applying, channel: &str, signer: &str) {
     let claim = Reported {
         installation: cache(),
         component: ComponentName::new("lib"),
@@ -5915,11 +5980,11 @@ fn names_of_another_repositorys_build_record_show_no_builder() {
 // Requirement: Another branch than the default one applies its own preview alone
 
 /// A bolt, and the version of `lib` that it published in a run of its own.
-struct Bolt {
-    it: Applying,
+pub(crate) struct Bolt {
+    pub(crate) it: Applying,
     /// The target that the bolt's policy names for its preview.
-    others: FakeTarget,
-    ask: ApplyAsk,
+    pub(crate) others: FakeTarget,
+    pub(crate) ask: ApplyAsk,
     head: Revision,
     index: Digest,
 }
@@ -5946,7 +6011,7 @@ fn preview_on(channel: &str, profile: &str, at: &str) -> DeclaredInstallation {
 /// commit after `main`, published [`BOLTS`] and moved `alpha/x` to it. The bolt's
 /// policy gives `preview` the target, the place and the store of another, and
 /// has `cache` follow `alpha/x`.
-fn bolt() -> Bolt {
+pub(crate) fn bolt() -> Bolt {
     bolt_of("x")
 }
 
@@ -6174,7 +6239,7 @@ fn a_job_puts_out_no_preview_and_mains_own_installation() {
         let Err(SeamError::Refused(not)) = answer else {
             panic!("{follows} by {branch}: answered {answer:?}, not a refusal")
         };
-        let to_do = format!("run `timber apply preview{by}` from a computer");
+        let to_do = format!("run `timber apply preview{by} --again` from a computer");
         let said = not.said.unwrap();
         for words in ["lib/preview is a preview", "as CI says", to_do.as_str()] {
             assert!(said.contains(words), "{words} is not in {said}");

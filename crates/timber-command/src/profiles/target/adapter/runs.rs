@@ -40,7 +40,7 @@
 //! read, and a role its code runs, never has the terminal, since timber
 //! reads what it prints.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStrExt;
@@ -49,9 +49,10 @@ use std::path::{Component, Path, PathBuf};
 use tempfile::TempDir;
 use timber_seams::{
     utc, CredentialName, Given, Installation, RepositoryName, SeamError, SeamResult, Secret,
-    Source, Verified,
+    Source, Tried, Verified,
 };
 
+use super::code;
 use super::definition::{
     filled, pieces, Definition, Handed, Piece, Run, ASKING, CHANNEL, CHANNEL_SLUG,
 };
@@ -62,7 +63,7 @@ use super::table::{Named, Table, TIMBER};
 use super::REPOSITORY;
 use crate::credentials::file::{self, File};
 use crate::credentials::sign_in::trimmed;
-use crate::profiles::run::{in_terminal, Ran, Tool};
+use crate::profiles::run::{in_terminal, Facts, Ran, Tool};
 use crate::profiles::worktree;
 
 /// The part of the reference that says where a run runs.
@@ -158,6 +159,8 @@ pub struct Operation<'a> {
     scratch: TempDir,
     credentials: Vec<(String, Held)>,
     at: OnceCell<String>,
+    /// What the newest run of [`run`](Operation::run) said.
+    facts: RefCell<Facts>,
 }
 
 /// What a code fills in a placeholder of its role's run: one text, inside
@@ -175,6 +178,7 @@ pub(crate) struct Answer {
     pub ran: Ran,
     tool: Tool,
     args: Vec<String>,
+    tried: Tried,
     /// What its folder holds, where a failure is answered with that.
     folder: Option<String>,
 }
@@ -184,7 +188,8 @@ impl Answer {
     /// trimmed, or its exit where it printed nothing, and what its folder holds
     /// where that is said.
     pub fn failed(&self) -> SeamError {
-        beside(self.folder.clone(), self.tool.failed(&self.args, &self.ran))
+        let not = self.tool.failed(&self.args, &self.ran);
+        beside(self.folder.clone(), not.tried(self.tried))
     }
 
     /// Unreadable naming `what` of the run, for `said`, as the operation's
@@ -281,6 +286,7 @@ impl<'a> Runs<'a> {
             scratch,
             credentials: Vec::new(),
             at: OnceCell::new(),
+            facts: RefCell::default(),
         })
     }
 }
@@ -512,7 +518,7 @@ impl Operation<'_> {
     /// timber runs in a terminal, the terminal, so what it printed there
     /// is the person's and none is answered. The first run that exits
     /// other than zero, or cannot start, answers unreadable naming its
-    /// command and carrying its words, and no later run is run.
+    /// command, whether it was to read or to deploy, and carrying its words, and no later run is run.
     pub fn run(&self, runs: &[Run], applying: Option<&Applying<'_>>) -> SeamResult<Vec<u8>> {
         let at = applying.map(|_| self.at());
         let values = self.values(applying.zip(at));
@@ -532,6 +538,10 @@ impl Operation<'_> {
         let fill = |text: &String| {
             filled(text, &values).expect("a definition read names only what a run is given")
         };
+        let tried = match applying {
+            Some(_) => Tried::Deploy,
+            None => Tried::Read,
+        };
         let mut last = None;
         for run in runs {
             let mut filled_run = Vec::new();
@@ -549,14 +559,29 @@ impl Operation<'_> {
                 .expect("a definition read has no empty run");
             let args: Vec<String> = filled_run.collect();
             let tool = self.tool(&program);
+            self.facts.take();
             let ran = match terminal {
                 true => tool.attended(Some(&dir), &args, &drop, &set, &[0]),
-                false => tool.output(Some(&dir), &args, &drop, &set, &[0]),
+                false => tool
+                    .ran(Some(&dir), &args, &drop, &set)
+                    .and_then(|ran| match ran.code {
+                        Some(0) => Ok(ran),
+                        _ => {
+                            self.facts.replace(ran.facts.clone());
+                            Err(tool.failed(&args, &ran))
+                        }
+                    }),
             };
-            let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+            let ran = ran.map_err(|not| self.beside_its_folder(&program, not.tried(tried)))?;
             last = Some(ran.stdout);
         }
         Ok(last.expect("a definition read has no empty list of runs"))
+    }
+
+    /// Whether the newest run of [`run`](Operation::run), which had no terminal,
+    /// failed and said `words`, as the program wrote them.
+    pub fn failed_saying(&self, words: &str) -> bool {
+        self.facts.borrow().say(|said| said.contains(words))
     }
 
     /// The definition's run of the role `role`, run once in the
@@ -632,12 +657,19 @@ impl Operation<'_> {
             .ok_or_else(|| unfilled(format!("the run of {role} filled to no program")))?;
         let args: Vec<String> = filled_run.collect();
         let tool = self.tool(&program);
+        // A code asks some roles in an apply only to see what is there.
+        let declared = definition.code.as_deref().and_then(code::declared);
+        let tried = match declared.and_then(|code| code.role(role)) {
+            Some(role) if role.writes => Tried::Deploy,
+            _ => Tried::Read,
+        };
         let ran = tool.ran(Some(&dir), &args, &drop, &set);
-        let ran = ran.map_err(|not| self.beside_its_folder(&program, not))?;
+        let ran = ran.map_err(|not| self.beside_its_folder(&program, not.tried(tried)))?;
         Ok(Answer {
             ran,
             tool,
             args,
+            tried,
             folder: self.holds(),
         })
     }

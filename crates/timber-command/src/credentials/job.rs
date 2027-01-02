@@ -2,6 +2,11 @@
 //! thread or program starts and held in wiped memory for the one read, so
 //! no program but SecretSpec's read sees one (timber-keeps-no-credential).
 //! Their prefix alone picks them, so taking them needs no policy.
+//!
+//! One way is open: on Linux a program of the same user can read the variables that
+//! timber was started with in `/proc/<number>/environ`, which taking one out does not
+//! wipe. To close it, timber would start itself once more without them, or its
+//! action would hand them over the socket of [`super::mask`].
 
 use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;

@@ -27,9 +27,12 @@ use std::process::Command;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::Value;
+use timber_command::profiles::drive_store::drive::client::Client;
 
 use crate::keyless::StandIn;
+use crate::masks;
 use crate::scratch::{git_command, moon_workspace, on_path, policy_file, Scratch, Task};
+use crate::starts;
 
 /// The identity main's CI job signs as by its workflow identity.
 const MAIN: &str = "main";
@@ -109,7 +112,7 @@ pub struct World {
     scratch: Scratch,
     stand_in: StandIn,
     pub at: PathBuf,
-    store: Option<String>,
+    kept: Option<String>,
 }
 
 impl World {
@@ -175,7 +178,7 @@ impl World {
             scratch,
             stand_in,
             at,
-            store,
+            kept: store,
         };
         world.write(
             "config/timber/config.toml",
@@ -246,6 +249,9 @@ impl World {
             };
         }
         let path = std::env::var("PATH").unwrap();
+        if variables.contains(&("GITHUB_ACTIONS", "true")) {
+            masks::answered(&mut command);
+        }
         let out = command
             .args(args)
             .arg("--json")
@@ -297,8 +303,15 @@ impl World {
         self.write(&format!("repository-{installation}.env"), text);
     }
 
-    /// The binary applying `installation` in a job, whose variables are the
-    /// address that the setup kept for it and `variables`.
+    /// The drive's store, which this holds until it is dropped.
+    pub fn store(&self) -> Client {
+        let state = self.at.join("state/timber");
+        starts::store(&state, None, &self.scratch.repo.path)
+    }
+
+    /// The binary applying `installation` in a job, under a start that the
+    /// job's dispatch names, whose variables are the address that the setup
+    /// kept for it and `variables`.
     fn apply(&self, installation: &str, variables: &[(&str, &str)]) -> (Option<i32>, Value) {
         let (code, json, _) = self.applied(installation, variables);
         (code, json)
@@ -312,13 +325,14 @@ impl World {
         variables: &[(&str, &str)],
     ) -> (Option<i32>, Value, String) {
         let kept = self
-            .store
+            .kept
             .as_ref()
             .map(|store| store.replace("{installation}", &format!("repository-{installation}")));
         let mut job = vec![("GITHUB_ACTIONS", "true")];
         job.extend(kept.as_deref().map(|kept| ("SECRETSPEC_PROVIDER", kept)));
         job.extend(variables);
-        self.ran(&["apply", installation], &job)
+        let start = starts::started(&self.store(), "repository", installation);
+        self.ran(&["apply", installation, "--start", &start], &job)
     }
 
     /// `installation` applied anew, whatever it runs, with `variables`:
@@ -339,6 +353,7 @@ impl World {
                 .any(|line| line == format!("DEPLOY_TOKEN={VALUE}")),
             "deploy.sh was not handed the credential"
         );
+        assert!(!handed.contains(masks::MASKS), "deploy.sh saw the socket");
         let report = applied["value"]["report"]["value"].as_str().unwrap();
         let claim = self.claim(report);
         let fingerprints = within(&claim, "credentials").and_then(Value::as_object);
@@ -552,6 +567,10 @@ fn a_vault_is_opened_by_a_sign_in_that_op_alone_sees() {
     let nowhere = world.at.join("no-op");
     let absent = [("SECRETSPEC_OPCLI_PATH", path(&nowhere)), job[2]];
     world.unread(&absent, &[NAME, VAULT, "1Password CLI"]);
+
+    let unmasked = [job[0], job[1], job[2], (masks::MASKS, "")];
+    world.stopped("absent", &unmasked, &[NAME, masks::MASKS]);
+    assert_eq!(world.read("op.asked"), "", "op was run with no one to mask");
 }
 
 /// The first value under `key` anywhere in `value`.

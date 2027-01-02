@@ -30,9 +30,8 @@ fn variables(text: &str) -> Vec<&str> {
 /// The description of each snapshot of the whole text: the version whose
 /// group the text holds.
 const GROUP: &str = "The job's group is that of \
-    every-merge-and-each-deploy-runs-one-timber-workflow@7f26827cd36a, proposed, \
-    which ends it with the component. It departs from the accepted @cd1675e7209f \
-    until the person accepts @7f26827cd36a.";
+    every-merge-and-each-deploy-runs-one-timber-workflow, without its part for a \
+    deletion, which runs nothing.";
 
 fn main() -> Branch {
     Branch::new("main")
@@ -321,34 +320,20 @@ fn actions_a_pattern_of_branches_that_are_no_bolts_starts_nothing() {
     assert_eq!(text(&fakes), text(&Fakes::new()));
 }
 
-// Requirement: The workflow runs on the deletion of a branch a channel
-// pattern names
+// Requirement: No deletion of a branch runs the workflow
 
 #[test]
-fn actions_a_patterns_branches_deleted() {
+fn actions_no_deletion_runs_the_workflow() {
     let fakes = Fakes::new();
     patterned(&fakes, pattern(Some("flake"), "alpha/*", "bolt/*"));
-    let text = text(&fakes);
-    assert!(holds_line(&text, "  delete:"), "{text}");
-    assert!(
-        holds_line(
-            &text,
-            "    if: github.event_name != 'delete' || (github.event.ref_type == 'branch' && (startsWith(github.event.ref, 'bolt/')))"
-        ),
-        "{text}"
-    );
+    for text in [text(&fakes), text(&Fakes::new())] {
+        assert!(holds_line(&text, "  push:"), "{text}");
+        assert!(!text.contains("delet"), "{text}");
+        assert!(!text.lines().any(|l| l.starts_with("    if:")), "{text}");
+    }
 }
 
-#[test]
-fn actions_no_pattern_no_deletion() {
-    let fakes = Fakes::new();
-    let text = text(&fakes);
-    assert!(holds_line(&text, "    branches: [main]"), "{text}");
-    assert!(!text.contains("delete:"), "{text}");
-    assert!(!text.lines().any(|l| l.starts_with("    if:")), "{text}");
-}
-
-// Requirement: The workflow runs on the cloud's dispatch with its six
+// Requirement: The workflow runs on the cloud's dispatch with its
 // inputs
 
 #[test]
@@ -363,8 +348,19 @@ fn actions_the_dispatchs_inputs() {
             "      channel: {}",
             "      after: {}",
             "      machine: {}",
+            "      start: {}",
         ]
     );
+}
+
+// Requirement: The job ends within an hour
+
+#[test]
+fn the_workflow_takes_the_dispatchs_start() {
+    let text = text(&Fakes::new());
+    let inputs = under(&text, "    inputs:", "      ");
+    assert_eq!(inputs.last(), Some(&"      start: {}"), "{text}");
+    assert!(holds_line(&text, "    timeout-minutes: 60"), "{text}");
 }
 
 // Requirement: The job runs on the machine the dispatch names
@@ -414,7 +410,7 @@ fn actions_the_jobs_concurrency() {
     assert_eq!(
         under(&text, "    concurrency:", "      "),
         [
-            "      group: timber-${{ inputs.environment || inputs.after || (github.event_name == 'delete' && format('refs/heads/{0}', github.event.ref)) || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
+            "      group: timber-${{ inputs.environment || inputs.after || github.ref }}-${{ inputs.channel }}-${{ inputs.component }}", // boom: allow environment
             "      cancel-in-progress: false",
         ]
     );
@@ -1042,6 +1038,7 @@ fn publish_in_aws_and_a_deploy_on_github() {
             "      channel: {}",
             "      after: {}",
             "      machine: {}",
+            "      start: {}",
         ]
     );
     assert!(!text.contains("    if:"), "{text}");

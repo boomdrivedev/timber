@@ -406,6 +406,7 @@ pub fn main(build: Build) -> ! {
         std::process::exit(code);
     }
     credentials::job::take_sign_ins();
+    credentials::mask::take();
     // clap keeps a version's words for the length of the process.
     let words: &'static str = Box::leak(version::name(build).line().into_boxed_str());
     let matches = Cli::command().version(words).get_matches();
@@ -428,9 +429,12 @@ pub fn main(build: Build) -> ! {
     let mut out = std::io::stdout().lock();
     let code = run(&cli, &binding, &at, &mut out);
     let _ = out.flush();
-    if let Ok(binding) = &binding {
-        let passed_over = binding.seams.landing.passed_over();
-        let _ = tell_passed_over(&passed_over, &mut std::io::stderr().lock());
+    // An apply that lost its run's end told these before its own last line.
+    if code != render::NO_END {
+        let mut err = std::io::stderr().lock();
+        for line in passed_over(&binding) {
+            let _ = writeln!(err, "{line}");
+        }
     }
     drop(unseen);
     std::process::exit(code);
@@ -461,19 +465,19 @@ pub fn run(cli: &Cli, binding: &SeamResult<Binding>, at: &Path, out: &mut dyn Wr
     }
 }
 
-/// Each signed record that the landing could not read, a line for each, beside
-/// the answer and never in it, so an answer in JSON stays one document. The
-/// record's name and what it holds are from outside, so the line is
-/// [`printable`].
-fn tell_passed_over(records: &[SeamError], err: &mut dyn Write) -> std::io::Result<()> {
-    for record in records {
-        writeln!(
-            err,
-            "a signed record could not be read, and counts for nothing: {}",
-            printable(&record.to_string())
-        )?;
-    }
-    Ok(())
+/// Each signed record that the landing of `binding` could not read, a line for
+/// each, told beside the answer and never in it, so an answer in JSON stays one
+/// document.
+pub(crate) fn passed_over(binding: &SeamResult<Binding>) -> Vec<String> {
+    let records = binding.as_ref().map(|it| it.seams.landing.passed_over());
+    records.unwrap_or_default().iter().map(told).collect()
+}
+
+/// The line that tells of `record`. Its name and what it holds are from outside, so
+/// the line is [`printable`].
+fn told(record: &SeamError) -> String {
+    let record = printable(&record.to_string()).to_string();
+    format!("a signed record could not be read, and counts for nothing: {record}")
 }
 
 /// What publish and promote answer where the host binds no signer,
@@ -491,16 +495,14 @@ mod passed_over {
     use super::*;
 
     #[test]
-    fn each_record_passed_over_is_told_on_its_own_line() {
+    fn a_record_passed_over_is_told_by_its_name_and_why() {
         let source = Source::new(Seam::Landing, "sluice");
-        let record = |path: &str| SeamError::unreadable(&source, path, Some("no envelope".into()));
-        let mut err = Vec::new();
-        tell_passed_over(&[record("box:a.json"), record("box:b.json")], &mut err).unwrap();
-        let said = String::from_utf8(err).unwrap();
-        let lines: Vec<&str> = said.lines().collect();
-        assert_eq!(lines.len(), 2, "{said}");
-        assert!(lines[0].contains("box:a.json") && lines[0].contains("no envelope"));
-        assert!(lines[1].contains("box:b.json"), "{said}");
+        let record = SeamError::unreadable(&source, "box:a.json", Some("no envelope".into()));
+        let said = told(&record);
+        assert!(
+            said.contains("box:a.json") && said.contains("no envelope"),
+            "{said}"
+        );
     }
 
     /// A record's name and words from outside end no line and begin none.
@@ -508,11 +510,7 @@ mod passed_over {
     fn a_record_whose_name_breaks_a_line_is_told_on_one() {
         let source = Source::new(Seam::Landing, "sluice");
         let record = SeamError::unreadable(&source, "a\n::error::b", Some("c\r::d\n".into()));
-        let mut err = Vec::new();
-        tell_passed_over(&[record], &mut err).unwrap();
-        let said = String::from_utf8(err).unwrap();
-        assert_eq!(said.matches(['\n', '\r']).count(), 1, "{said:?}");
-        let begins = |line: &str| line.trim_start().starts_with("::");
-        assert!(!said.lines().any(begins), "{said:?}");
+        let said = told(&record);
+        assert!(!said.contains(['\n', '\r']), "{said:?}");
     }
 }

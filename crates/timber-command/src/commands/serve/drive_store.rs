@@ -1070,6 +1070,17 @@ impl DriveStore for LedDriveStore {
         self.refused()
     }
 
+    fn record_apply(&self, _: &timber_seams::ApplyRecord) -> SeamResult<timber_seams::Stood> {
+        self.refused()
+    }
+
+    fn apply_events(
+        &self,
+        of: Option<&timber_seams::AppliedTo>,
+    ) -> SeamResult<timber_seams::ApplyEvents> {
+        self.ask(Ask::ApplyEvents { of: of.cloned() })
+    }
+
     fn published(&self, component: Option<&ComponentName>) -> SeamResult<Vec<Publish>> {
         self.ask(Ask::Published {
             component: component.cloned(),

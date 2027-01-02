@@ -112,6 +112,7 @@ pub mod release;
 pub mod render;
 pub mod repair;
 mod results;
+pub mod runs;
 pub mod served;
 pub mod setup;
 pub mod shared;

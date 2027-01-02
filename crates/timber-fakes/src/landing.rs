@@ -106,8 +106,8 @@ impl Held {
 /// cannot be read; those that a branch or a tag reaches though their own branch
 /// is deleted, and what the clone lacks where it is not whole; where it says
 /// each check asked for stands, and when it says that each runs; and why it
-/// refuses every ask, with its words, where it does; and the default branch,
-/// `main` where a test names none.
+/// refuses every ask, with its words, where it does; the default branch,
+/// `main` where a test names none; and each record that it passed over.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct LandingState {
     held: Held,
@@ -127,6 +127,7 @@ pub struct LandingState {
     runs: BTreeMap<Check, Runs>,
     refuses: Option<(NoAsk, Option<String>)>,
     default: Option<Branch>,
+    passed_over: Vec<SeamError>,
 }
 
 impl LandingState {
@@ -409,6 +410,12 @@ impl FakeLanding {
         unread.push(record);
     }
 
+    /// `record`, one that could not be read, is among those that the landing passed
+    /// over.
+    pub fn passes_over(&self, record: SeamError) {
+        self.state().passed_over.push(record);
+    }
+
     /// An ask for `check` is answered with `state`; for a check with none
     /// scripted, waiting with no words. It records no result, which a test
     /// scripts apart, with [`FakeLanding::check`].
@@ -471,6 +478,10 @@ impl FakeLanding {
 }
 
 impl Landing for FakeLanding {
+    fn passed_over(&self) -> Vec<SeamError> {
+        self.state().passed_over.clone()
+    }
+
     fn landed(&self, branch: &Branch, revision: &Revision) -> SeamResult<IsLanded> {
         let given = json!({ "branch": branch, "revision": revision });
         let what = format!("branch {branch}");

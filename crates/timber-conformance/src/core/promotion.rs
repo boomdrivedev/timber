@@ -607,6 +607,7 @@ fn s6_a_version_promoted_to_stable(world: &FakeWorld) {
             attached: vec![claim.clone()],
             name: Some(Followed::Moved { to: index.clone() }),
             held_back: vec![],
+            refused: None,
         })
     );
     assert_eq!(
@@ -956,6 +957,7 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
                 to: second.clone(),
             }),
             held_back: vec![],
+            refused: None,
         }),
         "the claim the store missed was not attached from the promotion chain"
     );
@@ -1005,6 +1007,7 @@ fn the_store_rewritten_from_the_promotion_chain(world: &FakeWorld) {
                 to: second.clone(),
             }),
             held_back: vec![],
+            refused: None,
         },
         "the store was not rewritten from the promotion chain"
     );

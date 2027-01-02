@@ -194,7 +194,8 @@ runs = { schedule = "launchd" }
   installation's `runs`, name the two kinds that timber's Boomdrive plugin gives
   flume. A computer of the drive runs them: `timber publish --params <file>` and
   `timber apply --yes --params <file>`, where the file holds the launch's
-  parameters. On that computer:
+  parameters, for an apply also the id of the start that it runs under. On that
+  computer:
   - `~/.config/flume/sources/timber.toml` names the source, by
     `kinds_dir = "<timber's tree>/plugins/boomdrive/flume/kinds"`.
   - `timber/publish` needs the store that the checks push to in the computer's
@@ -209,6 +210,12 @@ runs = { schedule = "launchd" }
   `[ci.codebuild]` with `project`, the release project's name, and `region`.
   No timber starts that build yet: `timber publish` and `timber apply` refuse
   there. Say so before you write it.
+- Each apply runs under a start in timber's store. A schedule may run
+  `timber apply <installation>` as often as it likes: where it applies nothing,
+  it exits 0 where the channel's version is there or on its way, and 1, 3 or 4
+  where it is not. A CI job is given its
+  start by the cloud's dispatch, as the workflow's input `start`, so a workflow
+  that an older timber wrote lacks it: write it again as below.
 - A change of `[publish]` changes the workflow. Write it again with
   `timber init actions --force` in the same change, as part 6 says.
 
@@ -501,8 +508,7 @@ when the person asks you to.
 ## 6. The workflow
 
 One workflow, `timber.yml`, runs at every merge into main or into a
-bolt, at each deploy that the cloud asks for, and when a bolt's branch
-is deleted. Where `[publish]` names anything but `github-actions`, it runs
+bolt and at each deploy that the cloud asks for. Where `[publish]` names anything but `github-actions`, it runs
 at the cloud's deploys alone. Its one job runs one step, timber's action, and timber
 writes the workflow from the policy
 (`every-merge-and-each-deploy-runs-one-timber-workflow`).
