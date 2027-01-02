@@ -471,11 +471,11 @@ fn pinned_domains_that_cannot_be_read_leave_the_rest_standing() {
 
 // Requirement: Policy shows the counted approvers and each change that waits
 
-/// `stable`, whose counted approver is `chuck`, at a head that adds
+/// `stable`, whose counted approver is `casey`, at a head that adds
 /// `alice` with no signed policy over it.
 fn stable_waits(world: &World) {
     declare(&world.fakes.policy);
-    let first = crate::world::naming(&channel_policy(Some("beta")), vec![crate::world::chuck()]);
+    let first = crate::world::naming(&channel_policy(Some("beta")), vec![crate::world::casey()]);
     world
         .fakes
         .policy
@@ -484,7 +484,7 @@ fn stable_waits(world: &World) {
 }
 
 /// The policy in force names each channel's counted approvers, and for
-/// `stable` the change that waits: the head, `alice` added, `chuck` as who
+/// `stable` the change that waits: the head, `alice` added, `casey` as who
 /// may sign it, and the statement to sign; every other channel has the
 /// head's approvers and nothing waiting.
 #[test]
@@ -507,14 +507,14 @@ fn each_channel_shows_its_counted_approvers_and_the_change_that_waits() {
             .iter()
             .map(|s| s.id.as_str())
             .collect::<Vec<_>>(),
-        [crate::world::CHUCK]
+        [crate::world::CASEY]
     );
     let waits = counted.waits.expect("stable's change waits");
     assert_eq!(waits.revision, world.head);
     assert_eq!(waits.adds, [crate::world::ALICE]);
     assert_eq!(
         waits.may_sign,
-        [timber_seams::SignerId::new(crate::world::CHUCK)]
+        [timber_seams::SignerId::new(crate::world::CASEY)]
     );
     for other in channels
         .iter()

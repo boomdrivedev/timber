@@ -623,7 +623,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
                 named(CI, &[ClaimKind::Promotion], &[]),
                 crate::world::builder(),
             ],
-            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
         },
     );
     let (version, _) = version_of(&published);
@@ -641,7 +641,7 @@ fn a_build_hosts_key_asks_a_persons_move(world: &FakeWorld) {
         Why::NotApprover {
             channel: ChannelId::new(None, ChannelName::new("stable")),
             asker: SignerId::new(BOX),
-            approvers: vec![SignerId::new(crate::world::CHUCK)],
+            approvers: vec![SignerId::new(crate::world::CASEY)],
             waits: None,
         }
     );

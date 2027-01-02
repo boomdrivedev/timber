@@ -18,7 +18,7 @@ claim names.
 
 #### Scenario: The head entered before the revocation
 
-- **WHEN** `chuck`'s move is event 41 of the drive's store, a head of the store at size 41 entered the ledger at entry 30, and `chuck`'s key was registered at entry 12 and revoked at entry 35
+- **WHEN** `casey`'s move is event 41 of the drive's store, a head of the store at size 41 entered the ledger at entry 30, and `casey`'s key was registered at entry 12 and revoked at entry 35
 - **THEN** the move counts for good, at entry 30
 
 #### Scenario: The head entered after the revocation
@@ -42,7 +42,7 @@ SHALL then be asked.
 
 #### Scenario: A store begun anew
 
-- **WHEN** the ledger holds a head of the store at size 500, at entry 7, the store's folder was deleted and begun anew, `chuck`'s key was revoked at entry 20, and a move by it is then recorded as event 1
+- **WHEN** the ledger holds a head of the store at size 500, at entry 7, the store's folder was deleted and begun anew, `casey`'s key was revoked at entry 20, and a move by it is then recorded as event 1
 - **THEN** the move counts for nothing, naming entry 20, and the answer says that the head at entry 7 is of another tree and holds nothing
 
 #### Scenario: A head of the new store
@@ -64,12 +64,12 @@ its key's revocation first.
 
 #### Scenario: A move just recorded
 
-- **WHEN** `chuck` signs a move, it is recorded as event 41, and the newest head of the store in the ledger is at size 40
+- **WHEN** `casey` signs a move, it is recorded as event 41, and the newest head of the store in the ledger is at size 40
 - **THEN** the move counts on its host and waits for its store's head
 
 #### Scenario: A key revoked while the act waits
 
-- **WHEN** the ledger then takes the revocation of `chuck`'s key, before any head at size 41 or more
+- **WHEN** the ledger then takes the revocation of `casey`'s key, before any head at size 41 or more
 - **THEN** the move counts for nothing, naming the revocation's entry
 
 ### Requirement: An act whose key the ledger never held counts for nothing
@@ -80,7 +80,7 @@ act, or under the last head taken where none does.
 
 #### Scenario: A key registered after the act's head
 
-- **WHEN** a head that holds `chuck`'s move entered at entry 30, and the key that signed it was registered at entry 33
+- **WHEN** a head that holds `casey`'s move entered at entry 30, and the key that signed it was registered at entry 33
 - **THEN** the move counts for nothing, saying the ledger did not hold its key there
 
 ### Requirement: The signer is the principal who holds the key
@@ -92,8 +92,8 @@ envelope writes
 
 #### Scenario: An envelope that names another key
 
-- **WHEN** an envelope names `dana`'s fingerprint as its key id, and `chuck`'s key made its signature
-- **THEN** the act is told as `chuck`'s
+- **WHEN** an envelope names `dana`'s fingerprint as its key id, and `casey`'s key made its signature
+- **THEN** the act is told as `casey`'s
 
 ### Requirement: An act is found by its number in its store
 
@@ -103,7 +103,7 @@ taken SHALL have no place, and SHALL wait, whatever head the ledger holds.
 
 #### Scenario: A move that waits to sync
 
-- **WHEN** a host records `chuck`'s move as event 41 while another host's event 41 is in the store's object, and the ledger holds the store's head at size 41
+- **WHEN** a host records `casey`'s move as event 41 while another host's event 41 is in the store's object, and the ledger holds the store's head at size 41
 - **THEN** the move waits, and is not counted by that head
 
 #### Scenario: An act recorded twice
@@ -120,7 +120,7 @@ revoked with its entry, or never held.
 
 #### Scenario: A move and the policy it rests on
 
-- **WHEN** `chuck` signed a policy that adds `alice`, recorded as event 40, `alice` signed a move, recorded as event 41, and a head at size 41 is in the ledger with both keys standing before it
+- **WHEN** `casey` signed a policy that adds `alice`, recorded as event 40, `alice` signed a move, recorded as event 41, and a head at size 41 is in the ledger with both keys standing before it
 - **THEN** both count for good at that head's entry
 
 ### Requirement: A record on a host with no sync waits

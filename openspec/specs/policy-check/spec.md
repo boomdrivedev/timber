@@ -493,7 +493,7 @@ count for no task, and the refusal SHALL say so where the gate names one.
 
 #### Scenario: A branch that is neither
 
-- **WHEN** `[branches."teamless/deneb"]` requires no output's task
+- **WHEN** `[branches."teamless/example"]` requires no output's task
 - **THEN** nothing of it is refused
 
 ### Requirement: A channel pattern names bolts alone

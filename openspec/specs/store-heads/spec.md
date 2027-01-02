@@ -214,7 +214,7 @@ a head says who wrote it, and proves nothing of its signature
 
 #### Scenario: A head whose signature does not verify
 
-- **WHEN** a ledger holds a head over `chuck`'s move whose checkpoint verifies by no key that signs that store's heads
+- **WHEN** a ledger holds a head over `casey`'s move whose checkpoint verifies by no key that signs that store's heads
 - **THEN** the head holds nothing, and the move waits for one that does
 
 ### Requirement: Only a head that counts holds an act

@@ -369,7 +369,7 @@ impl FakeWorld {
         fakes.signer.hold(&host);
         fakes.signer.in_run(&host, Some(&Branch::new(MAIN)));
         fakes.member(
-            &SignerId::new(CHUCK),
+            &SignerId::new(CASEY),
             &timber_fakes::person(MEMBER),
             &crate::fakes::root(ACME),
         );
@@ -1320,19 +1320,19 @@ pub const GATE: &str = "gate";
 /// The person who signs each person's move of the world's channels on
 /// their own device: a member under [`ACME`], whom the fake signer tells
 /// as [`MEMBER`] (a-yes-that-moves-a-channel-is-the-members-signed-ask).
-pub const CHUCK: &str = "chuck";
+pub const CASEY: &str = "casey";
 
-/// The id of [`CHUCK`]'s principal.
+/// The id of [`CASEY`]'s principal.
 pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
 /// The root whose domain every member of the world is listed under.
 pub const ACME: &str = "acme";
 
-/// [`CHUCK`] as a policy lists it: [`MEMBER`] under [`ACME`], who may
+/// [`CASEY`] as a policy lists it: [`MEMBER`] under [`ACME`], who may
 /// claim a promotion.
-pub fn chuck() -> timber_seams::NamedSigner {
+pub fn casey() -> timber_seams::NamedSigner {
     crate::fakes::member(
-        &SignerId::new(CHUCK),
+        &SignerId::new(CASEY),
         &timber_fakes::person(MEMBER),
         &crate::fakes::root(ACME),
     )
@@ -1471,7 +1471,7 @@ impl FakeWorld {
     /// `rebuild`, a rebuild by [`REBUILDER`] required, the rebuild signer
     /// named for rebuilds; bound to `promotes_from` where it names a channel;
     /// promoted by the signer [`GATE`] names and the host, main's CI job,
-    /// which builds each version; and, naming no approvers, [`CHUCK`], the
+    /// which builds each version; and, naming no approvers, [`CASEY`], the
     /// one member it lets claim a promotion, who may sign a person's move
     /// of it (a-channel-move-is-signed-by-whoever-makes-it,
     /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
@@ -1504,7 +1504,7 @@ impl FakeWorld {
                 claims,
                 promotes_from: promotes_from.map(ChannelName::new),
                 promoted_by: vec![gate, builder()],
-                approvers: Approvers::NoneNamed(vec![chuck()]),
+                approvers: Approvers::NoneNamed(vec![casey()]),
             },
         );
     }
@@ -1607,10 +1607,10 @@ impl FakeWorld {
         self.record_move(&self.signed_as(&asked, signer))
     }
 
-    /// The person's move `ask` names, asked, signed by [`CHUCK`] and
+    /// The person's move `ask` names, asked, signed by [`CASEY`] and
     /// recorded ([`FakeWorld::moved_by`]).
     pub fn promote(&self, ask: &timber_core::PromoteAsk) -> SeamResult<timber_core::Promoted> {
-        self.moved_by(ask, CHUCK)
+        self.moved_by(ask, CASEY)
     }
 }
 
@@ -1655,8 +1655,8 @@ impl FakeWorld {
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming a person's move
-    /// [`CHUCK`] signed and no one who asked: for a world that applies or
-    /// moves from the head, of a channel whose policy names chuck among who
+    /// [`CASEY`] signed and no one who asked: for a world that applies or
+    /// moves from the head, of a channel whose policy names casey among who
     /// may sign a person's move, as [`FakeWorld::channel_policy`] does, and
     /// that no `after` makes (a-channel-move-is-signed-by-whoever-makes-it,
     /// a-yes-that-moves-a-channel-is-the-members-signed-ask).
@@ -1665,7 +1665,7 @@ impl FakeWorld {
     }
 
     /// What [`FakeWorld::promote_fake`] appends, naming `asker`'s kind: a
-    /// person's move chuck signs, and any other the gate. Its
+    /// person's move casey signs, and any other the gate. Its
     /// claim and the policy that it was made by name the revision the version's index names, as each move's
     /// does, or the head for an index that names none
     /// (every-claim-names-its-revision-and-its-build).
@@ -1676,7 +1676,7 @@ impl FakeWorld {
         asker: timber_seams::Asker,
     ) -> Digest {
         let person = asker == timber_seams::Asker::Person;
-        let signer = if person { CHUCK } else { GATE };
+        let signer = if person { CASEY } else { GATE };
         let channel = ChannelId::new(None, ChannelName::new(channel));
         let index =
             timber_seams::Store::resolve(&self.fakes.store, &Name::new(format!("v{version}")))
@@ -1749,9 +1749,9 @@ pub fn alice() -> timber_seams::NamedSigner {
 impl FakeWorld {
     /// `channel`'s approvers changed by the head with no signed policy
     /// over it: the first policy `start`, whose policy for the channel is
-    /// the one every revision answers, [`CHUCK`] alone signing for a
+    /// the one every revision answers, [`CASEY`] alone signing for a
     /// person; and at the head the same policy naming no approvers and
-    /// letting [`CHUCK`] and [`ALICE`], a member the fake signer tells,
+    /// letting [`CASEY`] and [`ALICE`], a member the fake signer tells,
     /// claim a promotion. A signature over the
     /// head is about the digest that a version published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -1784,7 +1784,7 @@ impl FakeWorld {
                 claims,
                 promotes_from,
                 promoted_by,
-                approvers: Approvers::NoneNamed(vec![chuck(), alice()]),
+                approvers: Approvers::NoneNamed(vec![casey(), alice()]),
             },
         );
         self.fakes.policy.signs_over(
@@ -1792,7 +1792,7 @@ impl FakeWorld {
             timber_seams::SignedOver {
                 policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
-                members: vec![chuck(), alice()],
+                members: vec![casey(), alice()],
             },
         );
     }

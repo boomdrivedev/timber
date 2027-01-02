@@ -20,7 +20,7 @@ not say (C.12, `timber-meets-each-system-through-an-adapter`).
 
 #### Scenario: Bound by its profile name
 
-- **WHEN** a repository's installation names `target.nix_cache = { attic = "fleet:swancloud", build = "packages", list = "swancloud-srv" }`, and neither the host nor the repository defines `nix_cache`
+- **WHEN** a repository's installation names `target.nix_cache = { attic = "fleet:example", build = "packages", list = "example-srv" }`, and neither the host nor the repository defines `nix_cache`
 - **THEN** apply of that installation runs timber's own `nix_cache` definition, handed the installation with those settings
 
 #### Scenario: A Cachix cache bound by the same profile
@@ -55,12 +55,12 @@ Nix runs (45, 58, rule core.21).
 
 #### Scenario: A cache with no server
 
-- **WHEN** the table names `attic = "swancloud"`
+- **WHEN** the table names `attic = "example"`
 - **THEN** apply answers unreadable carrying words that name `attic` and say it is `<server>:<cache>`, and neither nix nor attic is run
 
 #### Scenario: Both caches named
 
-- **WHEN** the table names `attic = "fleet:swancloud"`, `cachix = "boomdrive"`, `build`, `list` and `credentials`
+- **WHEN** the table names `attic = "fleet:example"`, `cachix = "boomdrive"`, `build`, `list` and `credentials`
 - **THEN** apply answers unreadable carrying words that name `cachix` and say the table names one cache, and neither nix, attic nor cachix is run
 
 #### Scenario: No cache named
@@ -70,17 +70,17 @@ Nix runs (45, 58, rule core.21).
 
 #### Scenario: A credential beside attic
 
-- **WHEN** the table names `attic = "fleet:swancloud"`, `build`, `list` and `credentials = { CACHIX_AUTH_TOKEN = "ATTIC_FLEET" }`
+- **WHEN** the table names `attic = "fleet:example"`, `build`, `list` and `credentials = { CACHIX_AUTH_TOKEN = "ATTIC_FLEET" }`
 - **THEN** apply answers unreadable carrying words that say attic reads its token from its own configuration on the host, and neither nix nor attic is run
 
 #### Scenario: A build beside attic
 
-- **WHEN** the table names `attic = "fleet:swancloud"`, `build = "packages"` and `list = "swancloud-srv"`
-- **THEN** the table is read as the attic cache `fleet:swancloud`, the build `packages` and the list `swancloud-srv`
+- **WHEN** the table names `attic = "fleet:example"`, `build = "packages"` and `list = "example-srv"`
+- **THEN** the table is read as the attic cache `fleet:example`, the build `packages` and the list `example-srv`
 
 #### Scenario: Closures in place of a list
 
-- **WHEN** the table names `closures = ["swancloud-srv"]` beside `attic` and `build`
+- **WHEN** the table names `closures = ["example-srv"]` beside `attic` and `build`
 - **THEN** apply answers unreadable naming the installation and `closures`, and no program is run
 
 ### Requirement: A closure's artifact names its roots
@@ -134,13 +134,13 @@ of, SHALL each stop the apply naming it, before the script runs.
 
 #### Scenario: A closure output the version lacks
 
-- **WHEN** `list` names `swancloud-srv`, and the version's index carries no file artifact of it
-- **THEN** apply is refused naming `swancloud-srv` and the version, and no program is run
+- **WHEN** `list` names `example-srv`, and the version's index carries no file artifact of it
+- **THEN** apply is refused naming `example-srv` and the version, and no program is run
 
 #### Scenario: A list outside the folder of files
 
-- **WHEN** the table names `list = "../swancloud-srv"`
-- **THEN** apply answers unreadable naming the installation, `list` and `../swancloud-srv`, and no program is run
+- **WHEN** the table names `list = "../example-srv"`
+- **THEN** apply answers unreadable naming the installation, `list` and `../example-srv`, and no program is run
 
 ### Requirement: Apply pushes each root with its closure through attic
 

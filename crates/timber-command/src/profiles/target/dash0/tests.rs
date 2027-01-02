@@ -20,13 +20,13 @@ use crate::credentials::file::stand_in::{given as handing, held, refusing};
 
 const COMPONENT: &str = "dashboards";
 const API: &str = "https://api.us-east-1.aws.dash0.com";
-const DATASET: &str = "deneb";
+const DATASET: &str = "production";
 const CREDENTIAL: &str = "DASH0_DASHBOARDS";
 const TOKEN: &str = "auth_0123456789secret";
 
 fn repository() -> RepositoryName {
     RepositoryName {
-        owner: "madswan-dev".into(),
+        owner: "example".into(),
         name: "dashboards".into(),
     }
 }
@@ -43,7 +43,7 @@ fn installation(name: &str, settings: Value) -> Installation {
     }
 }
 
-/// The table of `deneb`, applying the outputs `dashboards`.
+/// The table of `production`, applying the outputs `dashboards`.
 fn table(dashboards: &[&str]) -> Value {
     json!({
         "api": API,
@@ -53,8 +53,8 @@ fn table(dashboards: &[&str]) -> Value {
     })
 }
 
-fn deneb() -> Installation {
-    installation("deneb", table(&[COMPONENT]))
+fn production() -> Installation {
+    installation("production", table(&[COMPONENT]))
 }
 
 /// The marker of `installation`.
@@ -276,9 +276,12 @@ mod reads {
     fn the_token_goes_by_a_file_in_memory_that_is_gone_once_the_operation_ends() {
         let world = World::new();
         let version = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &version, &given()).unwrap();
-        world.target.current(&deneb(), &given()).unwrap();
-        world.target.report(&deneb(), &given()).unwrap();
+        world
+            .target
+            .apply(&production(), &version, &given())
+            .unwrap();
+        world.target.current(&production(), &given()).unwrap();
+        world.target.report(&production(), &given()).unwrap();
         let tokens = world.dash0.tokens();
         assert_eq!(tokens.len(), 6, "{:?}", world.dash0.ran());
         for token in tokens {
@@ -295,15 +298,15 @@ mod reads {
         let version = world.version("1.4.0", &["overview"]);
         let answers = refusing("out of memory", || {
             [
-                unreadable(world.target.current(&deneb(), &given())),
-                unreadable(world.target.report(&deneb(), &given())),
-                unreadable(world.target.apply(&deneb(), &version, &given())),
+                unreadable(world.target.current(&production(), &given())),
+                unreadable(world.target.report(&production(), &given())),
+                unreadable(world.target.apply(&production(), &version, &given())),
             ]
         });
         for (what, said) in answers {
             assert_eq!(
                 what,
-                "credential DASH0_DASHBOARDS of installation deneb of dashboards"
+                "credential DASH0_DASHBOARDS of installation production of dashboards"
             );
             assert!(said.ends_with("in memory: out of memory"), "{said}");
         }
@@ -316,12 +319,15 @@ mod reads {
     fn a_dataset_timber_never_applied_to_has_nothing_live() {
         let world = World::new();
         for answer in [
-            world.target.current(&deneb(), &given()).map(drop),
-            world.target.report(&deneb(), &given()).map(drop),
+            world.target.current(&production(), &given()).map(drop),
+            world.target.report(&production(), &given()).map(drop),
         ] {
             match answer {
                 Err(SeamError::Absent(a)) => {
-                    assert_eq!(a.what, "version live on installation deneb of dashboards")
+                    assert_eq!(
+                        a.what,
+                        "version live on installation production of dashboards"
+                    )
                 }
                 other => panic!("answered {other:?}, not absent"),
             }
@@ -333,17 +339,20 @@ mod reads {
     fn a_deleted_marker_is_unread_naming_when_it_was_deleted() {
         let world = World::new();
         let version = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &version, &given()).unwrap();
-        let id = marker_of(&deneb()).id();
+        world
+            .target
+            .apply(&production(), &version, &given())
+            .unwrap();
+        let id = marker_of(&production()).id();
         world.dash0.deletes_marker(&id, "2026-11-14T11:00:00Z");
         for (_, said) in [
-            unreadable(world.target.current(&deneb(), &given())),
-            unreadable(world.target.report(&deneb(), &given())),
+            unreadable(world.target.current(&production(), &given())),
+            unreadable(world.target.report(&production(), &given())),
         ] {
             assert_eq!(
                 said,
                 format!(
-                    "the marker {id} in the dataset deneb was deleted at 2026-11-14T11:00:00Z, as \
+                    "the marker {id} in the dataset production was deleted at 2026-11-14T11:00:00Z, as \
                      Dash0 says, and the next apply writes it back"
                 )
             );
@@ -358,19 +367,19 @@ mod reads {
             world.version("1.3.0", &["overview"]),
             world.version("1.4.0", &["overview"]),
         );
-        let marker = marker_of(&deneb());
+        let marker = marker_of(&production());
         let record = marker.record(
             Some(&applying(&a)),
             ["overview".to_string()],
             Some(applying(&b)),
         );
-        left(&world, &deneb(), &record);
-        let (what, said) = unreadable(world.target.current(&deneb(), &given()));
-        assert_eq!(what, "what installation deneb of dashboards runs");
+        left(&world, &production(), &record);
+        let (what, said) = unreadable(world.target.current(&production(), &given()));
+        assert_eq!(what, "what installation production of dashboards runs");
         assert_eq!(
             said,
             format!(
-                "the marker {} in the dataset deneb names an apply of version 1.4.0 at {} over \
+                "the marker {} in the dataset production names an apply of version 1.4.0 at {} over \
                  version 1.3.0 at {} that did not finish",
                 marker.id(),
                 b.index(),
@@ -378,8 +387,8 @@ mod reads {
             )
         );
         let first = marker.record(None, ["overview".to_string()], Some(applying(&b)));
-        left(&world, &deneb(), &first);
-        let (_, said) = unreadable(world.target.report(&deneb(), &given()));
+        left(&world, &production(), &first);
+        let (_, said) = unreadable(world.target.report(&production(), &given()));
         assert!(said.ends_with("over none that did not finish"), "{said}");
     }
 }
@@ -407,16 +416,16 @@ mod refusals {
             name: "else".into(),
         };
         let elsewhere = world.publish_from("1.4.0", &files, Some(other));
-        let said = refused_said(world.target.apply(&deneb(), &elsewhere, &given()));
+        let said = refused_said(world.target.apply(&production(), &elsewhere, &given()));
         assert!(
             said.contains(
                 "names the publishing repository someone/else, and this checkout is of \
-                 madswan-dev/dashboards"
+                 example/dashboards"
             ),
             "{said}"
         );
         let unnamed = world.publish_from("1.4.0", &files, None);
-        let said = refused_said(world.target.apply(&deneb(), &unnamed, &given()));
+        let said = refused_said(world.target.apply(&production(), &unnamed, &given()));
         assert!(said.contains("names no publishing repository"), "{said}");
         assert!(world.dash0.ran().is_empty(), "{:?}", world.dash0.ran());
     }
@@ -435,7 +444,7 @@ mod refusals {
             Some(repository()),
         );
         assert_eq!(
-            refused_said(world.target.apply(&deneb(), &version, &given())),
+            refused_said(world.target.apply(&production(), &version, &given())),
             "the output dashboards holds a document of the kind Check rule, \"High latency\", \
              and the dash0 target applies dashboards alone, each a Dashboard or a PersesDashboard"
         );
@@ -452,7 +461,7 @@ mod refusals {
             &[("file", COMPONENT, file(&[unnamed]))],
             Some(repository()),
         );
-        let said = refused_said(world.target.apply(&deneb(), &version, &given()));
+        let said = refused_said(world.target.apply(&production(), &version, &given()));
         assert!(
             said.starts_with(
                 "the output dashboards holds the PersesDashboard \"Hosts\" with no identifier"
@@ -473,7 +482,7 @@ mod refusals {
             ],
             Some(repository()),
         );
-        let two = installation("deneb", table(&["hosts", "services"]));
+        let two = installation("production", table(&["hosts", "services"]));
         assert_eq!(
             refused_said(world.target.apply(&two, &version, &given())),
             "the outputs hosts and services each give the identifier overview"
@@ -489,7 +498,7 @@ mod refusals {
             Some(repository()),
         );
         assert_eq!(
-            refused_said(world.target.apply(&deneb(), &once, &given())),
+            refused_said(world.target.apply(&production(), &once, &given())),
             "the output dashboards gives the identifier overview to two documents"
         );
         nothing_reached_dash0(&world);
@@ -498,12 +507,12 @@ mod refusals {
     #[test]
     fn the_markers_identifier_is_refused() {
         let world = World::new();
-        let id = marker_of(&deneb()).id();
+        let id = marker_of(&production()).id();
         let version = world.version("1.4.0", &["overview", &id]);
-        let said = refused_said(world.target.apply(&deneb(), &version, &given()));
+        let said = refused_said(world.target.apply(&production(), &version, &given()));
         assert!(
             said.contains(&format!(
-                "whose identifier {id} is the marker timber keeps for installation deneb of \
+                "whose identifier {id} is the marker timber keeps for installation production of \
                  dashboards"
             )),
             "{said}"
@@ -522,7 +531,7 @@ mod refusals {
             ],
             Some(repository()),
         );
-        let two = installation("deneb", table(&["hosts", "services"]));
+        let two = installation("production", table(&["hosts", "services"]));
         assert_eq!(
             refused_said(world.target.apply(&two, &version, &given())),
             "the dashboard file of the output services in version 1.4.0 holds no dashboard"
@@ -554,12 +563,15 @@ mod applies {
         let world = World::new();
         world.dash0.holds("mine");
         let version = world.version("1.4.0", &["overview", "sluice"]);
-        assert_eq!(world.target.apply(&deneb(), &version, &given()), Ok(()));
+        assert_eq!(
+            world.target.apply(&production(), &version, &given()),
+            Ok(())
+        );
         assert_eq!(
             world.dash0.ran(),
             ["validate", "marker", "put_marker", "apply", "put_marker"]
         );
-        let marker = marker_of(&deneb());
+        let marker = marker_of(&production());
         let [during, after] = <[Record; 2]>::try_from(writes(&world)).unwrap();
         assert_eq!(
             during,
@@ -577,7 +589,7 @@ mod applies {
                 None
             )
         );
-        assert_eq!(world.record(&deneb()), after);
+        assert_eq!(world.record(&production()), after);
         assert_eq!(world.dash0.dashboards(), ["mine", "overview", "sluice"]);
     }
 
@@ -590,9 +602,9 @@ mod applies {
         world.dash0.holds("mine");
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &a, &given()).unwrap();
+        world.target.apply(&production(), &a, &given()).unwrap();
         let before = world.dash0.asked().len();
-        world.target.apply(&deneb(), &b, &given()).unwrap();
+        world.target.apply(&production(), &b, &given()).unwrap();
         let asked = world.dash0.asked()[before..].to_vec();
         let names: Vec<&str> = asked.iter().map(Asked::name).collect();
         assert_eq!(
@@ -607,7 +619,7 @@ mod applies {
             ]
         );
         assert_eq!(asked[4], Asked::Delete("sluice".into()));
-        let marker = marker_of(&deneb());
+        let marker = marker_of(&production());
         assert_eq!(
             asked[2],
             Asked::PutMarker(marker.record(
@@ -617,12 +629,12 @@ mod applies {
             ))
         );
         assert_eq!(
-            world.record(&deneb()),
+            world.record(&production()),
             marker.record(Some(&applying(&b)), ["overview".to_string()], None)
         );
         assert_eq!(world.dash0.dashboards(), ["mine", "overview"]);
         assert_eq!(
-            world.target.current(&deneb(), &given()),
+            world.target.current(&production(), &given()),
             Ok(b.index().clone())
         );
     }
@@ -632,10 +644,10 @@ mod applies {
         let world = World::new();
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview"]);
-        world.target.apply(&deneb(), &a, &given()).unwrap();
-        let id = marker_of(&deneb()).id();
+        world.target.apply(&production(), &a, &given()).unwrap();
+        let id = marker_of(&production()).id();
         world.dash0.deletes_marker(&id, "2026-11-14T11:00:00Z");
-        world.target.apply(&deneb(), &b, &given()).unwrap();
+        world.target.apply(&production(), &b, &given()).unwrap();
         assert!(world
             .dash0
             .asked()
@@ -643,7 +655,7 @@ mod applies {
         assert_eq!(world.dash0.held(&id).unwrap().deleted_at, None);
         assert_eq!(world.dash0.dashboards(), ["overview"]);
         assert_eq!(
-            world.target.current(&deneb(), &given()),
+            world.target.current(&production(), &given()),
             Ok(b.index().clone())
         );
     }
@@ -681,12 +693,12 @@ mod applies {
             ),
         ] {
             let world = World::new();
-            let marker = marker_of(&deneb());
+            let marker = marker_of(&production());
             let a = world.version("1.3.0", &["overview", "sluice"]);
             let b = world.version("1.4.0", &["overview"]);
             left(
                 &world,
-                &deneb(),
+                &production(),
                 &marker.record(
                     Some(&applying(&a)),
                     ["overview".to_string(), "sluice".into()],
@@ -695,7 +707,7 @@ mod applies {
             );
             world.dash0.holds("sluice");
             world.dash0.fails(operation, nth, words);
-            let (what, said) = unreadable(world.target.apply(&deneb(), &b, &given()));
+            let (what, said) = unreadable(world.target.apply(&production(), &b, &given()));
             assert_eq!(said, words, "{operation} {nth}");
             assert_eq!(what, format!("dash0 {operation}"));
             assert_eq!(world.dash0.ran(), ran, "{operation} {nth}");
@@ -707,31 +719,31 @@ mod applies {
     #[test]
     fn an_apply_that_stopped_after_its_first_write_leaves_its_dashboards_for_the_next_to_remove() {
         let world = World::new();
-        let marker = marker_of(&deneb());
+        let marker = marker_of(&production());
         let a = world.version("1.3.0", &["overview", "sluice"]);
         let b = world.version("1.4.0", &["overview", "new"]);
         let c = world.version("1.5.0", &["overview"]);
-        world.target.apply(&deneb(), &a, &given()).unwrap();
+        world.target.apply(&production(), &a, &given()).unwrap();
         // The apply of b writes the marker in progress and applies its
         // dashboards, and the run that deletes sluice fails.
         let words = "dial tcp: lookup api.us-east-1.aws.dash0.com: no such host";
         world.dash0.fails("delete", 1, words);
         assert_eq!(
-            unreadable(world.target.apply(&deneb(), &b, &given())).1,
+            unreadable(world.target.apply(&production(), &b, &given())).1,
             words
         );
         assert_eq!(world.dash0.dashboards(), ["new", "overview", "sluice"]);
         assert_eq!(
-            world.record(&deneb()),
+            world.record(&production()),
             marker.record(
                 Some(&applying(&a)),
                 ["new".to_string(), "overview".into(), "sluice".into()],
                 Some(applying(&b))
             )
         );
-        assert!(world.target.current(&deneb(), &given()).is_err());
+        assert!(world.target.current(&production(), &given()).is_err());
         let before = world.dash0.asked().len();
-        world.target.apply(&deneb(), &c, &given()).unwrap();
+        world.target.apply(&production(), &c, &given()).unwrap();
         let deleted: Vec<Asked> = world.dash0.asked()[before..]
             .iter()
             .filter(|a| a.name() == "delete")
@@ -743,11 +755,11 @@ mod applies {
         );
         assert_eq!(world.dash0.dashboards(), ["overview"]);
         assert_eq!(
-            world.record(&deneb()),
+            world.record(&production()),
             marker.record(Some(&applying(&c)), ["overview".to_string()], None)
         );
         assert_eq!(
-            world.target.current(&deneb(), &given()),
+            world.target.current(&production(), &given()),
             Ok(c.index().clone())
         );
     }
@@ -890,7 +902,7 @@ mod group {
 fn credentials_are_the_dashboards_credential() {
     let world = World::new();
     assert_eq!(
-        world.target.credentials(&deneb()),
+        world.target.credentials(&production()),
         Ok(vec![CredentialName::of(CREDENTIAL).unwrap()])
     );
     assert!(world.dash0.asked().is_empty(), "Dash0 was asked");
@@ -904,7 +916,7 @@ fn the_dashboards_are_the_one_output_setting() {
     assert_eq!(
         world
             .target
-            .outputs(&installation("deneb", table(&["overview"]))),
+            .outputs(&installation("production", table(&["overview"]))),
         Ok(vec![OutputSetting {
             key: "dashboards".into(),
             required: true,

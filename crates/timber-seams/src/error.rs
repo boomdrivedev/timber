@@ -2274,7 +2274,7 @@ mod tests {
 
     fn acme(digest: &[u8]) -> PolicyDigests {
         PolicyDigests {
-            policy: Digest::of(b"[signers.chuck]"),
+            policy: Digest::of(b"[signers.casey]"),
             roots: vec![crate::RootFile {
                 name: "acme".into(),
                 path: ".config/timber/roots/acme.json".into(),
@@ -2318,20 +2318,20 @@ mod tests {
             waiting: vec![Waiting {
                 channel: stable(),
                 installation: None,
-                may_sign: vec![SignerId::new("chuck")],
+                may_sign: vec![SignerId::new("casey")],
             }],
         };
         assert_eq!(
             waiting.to_string(),
-            "alice's signed policy counts for no channel; the change of stable waits for one of chuck to sign it"
+            "alice's signed policy counts for no channel; the change of stable waits for one of casey to sign it"
         );
         let none = Why::CountsForNoChannel {
-            signer: SignerId::new("chuck"),
+            signer: SignerId::new("casey"),
             waiting: vec![],
         };
         assert_eq!(
             none.to_string(),
-            "chuck's signed policy counts for no channel: no change waits"
+            "casey's signed policy counts for no channel: no change waits"
         );
         for why in [kind, other, waiting, none] {
             crate::round_trip(why);
@@ -2449,33 +2449,33 @@ mod tests {
     /// good).
     #[test]
     fn each_refusal_of_an_act_reads_back_naming_what_it_names() {
-        let act = Digest::of(b"chuck's move");
+        let act = Digest::of(b"casey's move");
         let waits = Why::ActWaits {
-            signer: SignerId::new("chuck"),
+            signer: SignerId::new("casey"),
             act: act.clone(),
             store: "timber".into(),
             drive: "drv_1".into(),
         };
         assert_eq!(
             waits.to_string(),
-            format!("chuck's act {act} waits for a head of the store timber of the drive drv_1 in the ledger")
+            format!("casey's act {act} waits for a head of the store timber of the drive drv_1 in the ledger")
         );
         let revoked = Why::KeyRevoked {
-            signer: SignerId::new("chuck"),
+            signer: SignerId::new("casey"),
             key: "SHA256:q1Zr".into(),
             entry: 28,
         };
         assert_eq!(
             revoked.to_string(),
-            "chuck's act counts for nothing: its key SHA256:q1Zr was revoked at the ledger's entry 28, before any head that holds the act"
+            "casey's act counts for nothing: its key SHA256:q1Zr was revoked at the ledger's entry 28, before any head that holds the act"
         );
         let never = Why::KeyNeverHeld {
-            signer: SignerId::new("chuck"),
+            signer: SignerId::new("casey"),
             key: "SHA256:q1Zr".into(),
         };
         assert_eq!(
             never.to_string(),
-            "chuck's act counts for nothing: the ledger did not hold its key SHA256:q1Zr for chuck there"
+            "casey's act counts for nothing: the ledger did not hold its key SHA256:q1Zr for casey there"
         );
         for why in [waits, revoked, never] {
             crate::round_trip(why);
@@ -2489,19 +2489,19 @@ mod tests {
         let waits = Why::NotApprover {
             channel: stable(),
             asker: SignerId::new("alice"),
-            approvers: vec![SignerId::new("chuck")],
+            approvers: vec![SignerId::new("casey")],
             waits: Some(Revision::new("4f2a9c1")),
         };
         assert_eq!(
             waits.to_string(),
-            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member; the change of its approvers at 4f2a9c1 waits for one of them to sign it"
+            "alice may not ask for stable; ask one of casey: a person's move is signed by a member; the change of its approvers at 4f2a9c1 waits for one of them to sign it"
         );
         crate::round_trip(waits);
 
         let none = json!({"not_approver": {
             "channel": {"component": null, "name": "stable"},
             "asker": "alice",
-            "approvers": ["chuck"],
+            "approvers": ["casey"],
         }});
         let read: Why = serde_json::from_value(none.clone()).unwrap();
         assert_eq!(
@@ -2509,14 +2509,14 @@ mod tests {
             Why::NotApprover {
                 channel: stable(),
                 asker: SignerId::new("alice"),
-                approvers: vec![SignerId::new("chuck")],
+                approvers: vec![SignerId::new("casey")],
                 waits: None,
             }
         );
         assert_eq!(serde_json::to_value(&read).unwrap(), none);
         assert_eq!(
             read.to_string(),
-            "alice may not ask for stable; ask one of chuck: a person's move is signed by a member"
+            "alice may not ask for stable; ask one of casey: a person's move is signed by a member"
         );
     }
 

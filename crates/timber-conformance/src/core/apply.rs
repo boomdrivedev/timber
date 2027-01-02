@@ -45,7 +45,7 @@ use timber_seams::{
 };
 
 use crate::core::publish::{one, passing};
-use crate::world::{FakeWorld, Write, CHUCK, GATE, HOST, MEMBER, REBUILDER, STABLE, TARGET, WHEN};
+use crate::world::{FakeWorld, Write, CASEY, GATE, HOST, MEMBER, REBUILDER, STABLE, TARGET, WHEN};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "apply";
@@ -281,7 +281,7 @@ fn target(world: &FakeWorld) -> FakeTarget {
 /// The world's one component published at `start` as 0.1.0 and at
 /// `head` as 0.2.0, each index carrying the rebuild signer's matching
 /// rebuild; `stable`'s policy requiring it, and `stable` moved to 0.2.0 by
-/// `chuck`, the member the policy lets claim a promotion; `cache` declared at the
+/// `casey`, the member the policy lets claim a promotion; `cache` declared at the
 /// head following `stable` on the fake target, which runs 0.1.0. The two
 /// indexes.
 fn applying(world: &FakeWorld) -> (Digest, Digest) {
@@ -449,7 +449,7 @@ fn the_head_applied_after_its_claims_are_judged(world: &FakeWorld) {
             version: Version::new("0.2.0"),
             index: second.clone(),
             asker: Asker::Person,
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             member: Some(timber_fakes::person(MEMBER).principal),
             applied: true,
             current: Ok(first),
@@ -556,7 +556,7 @@ fn a_wanting_claim_stops_the_apply(world: &FakeWorld) {
             )],
             promotes_from: None,
             promoted_by: vec![gate, crate::world::builder()],
-            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
         },
     );
     refused_for(
@@ -707,7 +707,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
     let (first, second) = applying(world);
     head_moved(
         world,
-        crate::world::CHUCK,
+        crate::world::CASEY,
         (timber_seams::Asker::Person, None),
         Some(&first),
         &first,
@@ -723,7 +723,7 @@ fn a_head_that_moves_from_elsewhere_stops_the_apply(world: &FakeWorld) {
 }
 
 /// `stable` bound to `beta`, which a person's move took to 0.2.0 alone,
-/// and the head of `stable`'s chain, a person's move chuck signed from
+/// and the head of `stable`'s chain, a person's move casey signed from
 /// where its predecessor moved it, moving it to 0.1.0, which `beta`
 /// never held (a-channel-is-its-component-and-its-name).
 fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
@@ -737,7 +737,7 @@ fn a_head_its_bound_channel_never_held_stops_the_apply(world: &FakeWorld) {
     world.channel_policy(STABLE, true, Some("beta"));
     head_moved(
         world,
-        crate::world::CHUCK,
+        crate::world::CASEY,
         (timber_seams::Asker::Person, None),
         Some(&second),
         &first,
@@ -924,7 +924,7 @@ fn an_installation_applied_by_ci(world: &FakeWorld) {
             version: Version::new("0.2.0"),
             index: second.clone(),
             asker: Asker::Person,
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             member: Some(timber_fakes::person(MEMBER).principal),
             applied: true,
             current: Ok(first),
@@ -1008,9 +1008,9 @@ fn a_keys_persons_move_at_an_apply(world: &FakeWorld) {
     );
 }
 
-/// `stable`'s counted approver `chuck`, the head adding `alice` with no
+/// `stable`'s counted approver `casey`, the head adding `alice` with no
 /// signed policy over it, and `stable`'s head a move `alice` signed: the
-/// apply is refused naming her, `chuck` and the head's revision, and the
+/// apply is refused naming her, `casey` and the head's revision, and the
 /// fake target is asked nothing
 /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
 fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
@@ -1028,7 +1028,7 @@ fn a_change_that_waits_at_an_apply(world: &FakeWorld) {
         Why::NotApprover {
             channel: channel(STABLE),
             asker: SignerId::new(crate::world::ALICE),
-            approvers: vec![SignerId::new(CHUCK)],
+            approvers: vec![SignerId::new(CASEY)],
             waits: Some(world.head.clone()),
         },
     );

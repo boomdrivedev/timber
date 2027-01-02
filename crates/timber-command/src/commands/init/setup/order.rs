@@ -432,7 +432,7 @@ fn an_installation_with_no_key_gets_its_place_on_github_alone() {
     let world = World::new();
     let made = world.sets_up(
         vec![
-            installation("docs/deneb", kind(), &[]),
+            installation("docs/production", kind(), &[]),
             installation("timber/github", github(), &[]),
         ],
         "local",

@@ -424,10 +424,10 @@ signing = "~/sigstore/signing_config.json"
     }
 
     /// The id of a principal, and the digest of the domain `acme` pins.
-    const CHUCK: &str = "sha256:7c2f0ac4bd0ff2d5bb8b8e0b6d6a3a7f0f7c1d7f5e6b4a3928170605f4e3d2c1";
+    const CASEY: &str = "sha256:7c2f0ac4bd0ff2d5bb8b8e0b6d6a3a7f0f7c1d7f5e6b4a3928170605f4e3d2c1";
     const ACME: &str = "sha256:4c1f9be0c1a4e1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100";
 
-    /// `[signers.chuck]` holding `line` and claiming a promotion, read
+    /// `[signers.casey]` holding `line` and claiming a promotion, read
     /// where `acme` pins [`ACME`] and `files` names a trusted root's file.
     fn listed(line: &str) -> Result<NamedSigner, String> {
         let table: toml::Table =
@@ -436,7 +436,7 @@ signing = "~/sigstore/signing_config.json"
             ("acme".to_string(), Some(Digest::parse(ACME).unwrap())),
             ("files".to_string(), None),
         ]);
-        signer("chuck", &table, &roots)
+        signer("casey", &table, &roots)
     }
 
     /// A person is listed by their principal's id under a root that pins a
@@ -445,12 +445,12 @@ signing = "~/sigstore/signing_config.json"
     /// pinned domain).
     #[test]
     fn a_person_is_listed_by_their_principals_id_under_a_pinned_domain() {
-        let read = listed(&format!("key = \"{CHUCK}@acme\"")).unwrap();
+        let read = listed(&format!("key = \"{CASEY}@acme\"")).unwrap();
         assert_eq!(
             read,
             NamedSigner {
-                id: SignerId::new("chuck"),
-                verified_by: format!("{CHUCK}@acme"),
+                id: SignerId::new("casey"),
+                verified_by: format!("{CASEY}@acme"),
                 kinds: vec![ClaimKind::Promotion],
                 checks: vec![],
                 root: Some(Root {
@@ -461,7 +461,7 @@ signing = "~/sigstore/signing_config.json"
                 installations: None,
             }
         );
-        assert_eq!(read.principal(), Some(Digest::parse(CHUCK).unwrap()));
+        assert_eq!(read.principal(), Some(Digest::parse(CASEY).unwrap()));
     }
 
     /// A `key` of another form is refused naming the table and what is
@@ -475,7 +475,7 @@ signing = "~/sigstore/signing_config.json"
                 "a person is listed as <principal id>@<root>".to_string(),
             ),
             (
-                format!("{CHUCK}@"),
+                format!("{CASEY}@"),
                 "a person is listed as <principal id>@<root>".to_string(),
             ),
             (
@@ -483,26 +483,26 @@ signing = "~/sigstore/signing_config.json"
                 "a person is listed by their principal's id".to_string(),
             ),
             (
-                format!("{CHUCK}@other"),
+                format!("{CASEY}@other"),
                 "under the root other, which no [roots] table holds".to_string(),
             ),
             (
-                format!("{CHUCK}@files"),
+                format!("{CASEY}@files"),
                 "under the root files, which names a trusted root's file and pins no trust domain"
                     .to_string(),
             ),
         ] {
             let refused = listed(&format!("key = {key:?}")).unwrap_err();
-            assert!(refused.starts_with("[signers.chuck] "), "{refused}");
+            assert!(refused.starts_with("[signers.casey] "), "{refused}");
             assert!(refused.contains(&said), "{refused}");
         }
         // An export's trusted root names no roots, so it lists no person.
         let (what, said) = unread(trust(
-            &format!("[signers.chuck]\nkey = \"{CHUCK}@acme\"\n"),
+            &format!("[signers.casey]\nkey = \"{CASEY}@acme\"\n"),
             NAMED,
             None,
         ));
-        assert_eq!(what, format!("{NAMED}, [signers.chuck]"));
+        assert_eq!(what, format!("{NAMED}, [signers.casey]"));
         assert!(said.contains("which no [roots] table holds"), "{said}");
     }
 

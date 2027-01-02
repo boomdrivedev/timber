@@ -2268,7 +2268,7 @@ mod tests {
             .unwrap()
     }
 
-    /// `chuck`'s signed policy over `revision`, its envelope as made.
+    /// `casey`'s signed policy over `revision`, its envelope as made.
     fn signed(revision: &str) -> SignedPolicy {
         SignedPolicy {
             branch: Branch::new("main"),
@@ -2278,10 +2278,10 @@ mod tests {
                 timber_seams::IN_TOTO,
                 format!("the policy at {revision}").into_bytes(),
                 timber_seams::Signature {
-                    signer: timber_seams::SignerId::new("chuck"),
+                    signer: timber_seams::SignerId::new("casey"),
                     keyid: String::new(),
                     sig: vec![7, 7],
-                    material: Some(serde_json::json!({ "bundle": "chuck's" })),
+                    material: Some(serde_json::json!({ "bundle": "casey's" })),
                 },
             ),
             channels: vec![of("lib", "stable")],

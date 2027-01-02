@@ -377,10 +377,10 @@ fn release_started_again_undoes_no_persons_move() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![host()],
-            approvers: Approvers::NoneNamed(vec![world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![world::casey()]),
         },
     );
-    let back = world.chuck_moves(&PromoteAsk {
+    let back = world.casey_moves(&PromoteAsk {
         branch: Branch::new("main"),
         component: Some(lib()),
         channel: ChannelName::new("beta"),

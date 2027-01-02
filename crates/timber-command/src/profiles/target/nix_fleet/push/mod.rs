@@ -8,9 +8,9 @@
 //! (timber-keeps-no-credential):
 //!
 //! ```toml
-//! [installations.swancloud-srv.srv]
+//! [installations.example-srv.srv]
 //! channel = "stable"
-//! target.clan = { machine = "swancloud-srv", closure = "swancloud-srv" }
+//! target.clan = { machine = "example-srv", closure = "example-srv" }
 //! ```
 //!
 //! Apply runs these steps, and nothing runs on the machine before every

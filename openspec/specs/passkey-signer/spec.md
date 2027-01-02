@@ -16,8 +16,8 @@ signs as a person (`a-person-signs-each-act-with-the-key-itself`,
 
 #### Scenario: Asked to sign as a member
 
-- **WHEN** the profile is asked to sign a promotion as `chuck`
-- **THEN** it answers absent naming `chuck`, saying a person signs with their own key, and nothing is reached
+- **WHEN** the profile is asked to sign a promotion as `casey`
+- **THEN** it answers absent naming `casey`, saying a person signs with their own key, and nothing is reached
 
 ### Requirement: The profile reads a person listed under a pinned domain
 
@@ -28,7 +28,7 @@ no other listing. It SHALL reach nothing to answer
 
 #### Scenario: A person listed
 
-- **WHEN** reads is asked of `chuck`, listed by `key = "sha256:7c2f…@acme"` under the root `acme`, which pins `sha256:4c1f…`
+- **WHEN** reads is asked of `casey`, listed by `key = "sha256:7c2f…@acme"` under the root `acme`, which pins `sha256:4c1f…`
 - **THEN** it answers that the profile reads it, and no ledger is asked
 
 #### Scenario: Listings of other forms
@@ -46,13 +46,13 @@ user-present flag (`a-person-signs-each-act-with-the-key-itself`).
 
 #### Scenario: A security key's signature
 
-- **WHEN** `chuck` signs a move's encoding with their security key through `ssh-keygen -Y sign -n timber-claim`
-- **THEN** verify names `chuck`, and that a touch made it
+- **WHEN** `casey` signs a move's encoding with their security key through `ssh-keygen -Y sign -n timber-claim`
+- **THEN** verify names `casey`, and that a touch made it
 
 #### Scenario: A passkey's signature
 
-- **WHEN** `chuck` signs the same encoding with a passkey, in WebAuthn's form of an `sshsig`
-- **THEN** verify names `chuck`, and that a touch made it
+- **WHEN** `casey` signs the same encoding with a passkey, in WebAuthn's form of an `sshsig`
+- **THEN** verify names `casey`, and that a touch made it
 
 #### Scenario: Another namespace
 
@@ -66,7 +66,7 @@ user-present flag (`a-person-signs-each-act-with-the-key-itself`).
 
 #### Scenario: The payload changed after signing
 
-- **WHEN** the envelope's payload is changed after `chuck` signed it
+- **WHEN** the envelope's payload is changed after `casey` signed it
 - **THEN** verify is refused, saying none of the signers checked made it
 
 ### Requirement: verify asks the ledger's keys and no other service
@@ -80,13 +80,13 @@ domain.
 
 #### Scenario: A host key's provenance
 
-- **WHEN** the policy lists `chuck` for `promotion`, and a provenance that a host key signed is verified
+- **WHEN** the policy lists `casey` for `promotion`, and a provenance that a host key signed is verified
 - **THEN** the profile refuses it, and the keys' seam is asked nothing
 
 #### Scenario: A domain that cannot be read
 
-- **WHEN** a move `chuck` signed is verified on a host whose keys' seam answers `acme`'s domain unreadable
-- **THEN** verify is unreadable naming `chuck`, `acme` and the domain
+- **WHEN** a move `casey` signed is verified on a host whose keys' seam answers `acme`'s domain unreadable
+- **THEN** verify is unreadable naming `casey`, `acme` and the domain
 
 ### Requirement: verify names the principal who holds the key
 
@@ -99,18 +99,18 @@ fingerprint.
 
 #### Scenario: Another person of the same account
 
-- **WHEN** an envelope `dana` signed is verified against `chuck` alone, both principals of `acme`'s domain
-- **THEN** verify is refused naming `chuck` as checked, its words naming `dana`'s principal and the key's fingerprint
+- **WHEN** an envelope `dana` signed is verified against `casey` alone, both principals of `acme`'s domain
+- **THEN** verify is refused naming `casey` as checked, its words naming `dana`'s principal and the key's fingerprint
 
 #### Scenario: A key the ledger never held
 
-- **WHEN** an envelope that a security key of no ledger signed is verified against `chuck`
-- **THEN** verify is refused naming `chuck` as checked and the key's fingerprint
+- **WHEN** an envelope that a security key of no ledger signed is verified against `casey`
+- **THEN** verify is refused naming `casey` as checked and the key's fingerprint
 
 #### Scenario: The envelope names another signer
 
-- **WHEN** `chuck`'s envelope is changed to name `desk`, a host key's signer, and is verified against both
-- **THEN** verify names `chuck`
+- **WHEN** `casey`'s envelope is changed to name `desk`, a host key's signer, and is verified against both
+- **THEN** verify names `casey`
 
 ### Requirement: Only an owner's or a member's key makes a person's act
 
@@ -131,8 +131,8 @@ never by a time.
 
 #### Scenario: A key revoked since
 
-- **WHEN** `chuck` signs a move, and the ledger then takes the revocation of that key
-- **THEN** verify names `chuck`, not expired, and the act's standing is asked apart
+- **WHEN** `casey` signs a move, and the ledger then takes the revocation of that key
+- **THEN** verify names `casey`, not expired, and the act's standing is asked apart
 
 ### Requirement: The signer group passes over software keys
 

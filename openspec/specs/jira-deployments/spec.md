@@ -115,7 +115,7 @@ everyone can open among them, since only the site's own members see it.
 
 #### Scenario: An address inside a network
 
-- **WHEN** the installation's address is `https://deneb.internal`
+- **WHEN** the installation's address is `https://shop.internal`
 - **THEN** Jira is told of its deploys
 
 ### Requirement: A deploy whose version has no issue is not told to Jira

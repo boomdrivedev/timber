@@ -5,8 +5,8 @@
 
 use crate::computer::{self, Computer, STUDIO};
 use crate::world::{
-    at_home, attached, build_of, build_record, chuck, misnamed, of_site, read_for, rebuilt_by,
-    required_check, seams_keyed, verdict_at, version_of, World, APP, CHUCK, E2E, FORGE, HOST,
+    at_home, attached, build_of, build_record, casey, misnamed, of_site, read_for, rebuilt_by,
+    required_check, seams_keyed, verdict_at, version_of, World, APP, CASEY, E2E, FORGE, HOST,
     LANDING, MAKER, MEMBER, SITE, TOOLS,
 };
 use proptest::prelude::*;
@@ -932,9 +932,9 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
         ..a_move(None, "0.2.0")
     };
     let theirs = FakeSigner::new();
-    theirs.hold(&chuck().id);
+    theirs.hold(&casey().id);
     let moved = theirs
-        .sign(&promotion.claim(world.head.clone()), &chuck().id)
+        .sign(&promotion.claim(world.head.clone()), &casey().id)
         .unwrap();
     world.fakes.policy.require(
         Audience::Channel(lib_beta()),
@@ -942,7 +942,7 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
     let drive_store = &world.fakes.drive_store;
@@ -955,10 +955,10 @@ fn a_version_beta_holds_is_judged_again_for_stable() {
             claims: vec![],
             promotes_from: Some(lib_beta().name),
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
-    let answer = world.chuck_moves(&timber_core::PromoteAsk {
+    let answer = world.casey_moves(&timber_core::PromoteAsk {
         branch: world.main.clone(),
         component: Some(ComponentName::new("lib")),
         channel: lib_stable.name,
@@ -2240,7 +2240,7 @@ proptest! {
         let listings: Vec<NamedSigner> = match listed {
             "not listed" => vec![],
             "member" => vec![NamedSigner {
-                root: chuck().root,
+                root: casey().root,
                 ..named(signer, &[ClaimKind::Promotion], &[])
             }],
             _ => vec![named(signer, &[ClaimKind::Promotion], &[])],
@@ -2652,7 +2652,7 @@ fn the_member_test_refuses_a_persons_move_by_a_host_key_and_passes_a_members_and
         "the policy's move asks no member"
     );
 
-    let by_member = person_made_through(&world, CHUCK, chuck());
+    let by_member = person_made_through(&world, CASEY, casey());
     assert_eq!(by_member.member, Some(timber_fakes::person(MEMBER)));
     assert_eq!(check::member(&channel, Asker::Person, &by_member), Ok(()));
 }
@@ -4063,7 +4063,7 @@ fn beta_moved_stating(
             claims: vec![review],
             promotes_from: None,
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
     world.fakes.policy.declares_at(
@@ -4199,7 +4199,7 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![named(HOST, &[ClaimKind::Promotion], &[])],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
     let promotion = Promotion {
@@ -4221,12 +4221,12 @@ fn a_signed_move_whose_claim_names_another_revision_is_not_recorded() {
         at: timber_fakes::NOW,
     };
     let device = FakeSigner::new();
-    device.hold(&SignerId::new(CHUCK));
+    device.hold(&SignerId::new(CASEY));
     let record = |named_revision: &Revision| {
         let envelope = device
             .sign(
                 &promotion.claim(named_revision.clone()),
-                &SignerId::new(CHUCK),
+                &SignerId::new(CASEY),
             )
             .unwrap();
         timber_core::record_signed(
@@ -4565,12 +4565,12 @@ fn signed_through(
     )
 }
 
-/// A move that `chuck`, a member, signed: told as made by the member, and
+/// A move that `casey`, a member, signed: told as made by the member, and
 /// how it stands is asked once, of the domain that the member's root pins.
 #[test]
 fn a_members_move_is_told_with_how_it_stands_in_the_ledger_its_root_pins() {
     let world = World::new();
-    let signed = signed_through(&world, vec![chuck()], CHUCK, Asker::Person).unwrap();
+    let signed = signed_through(&world, vec![casey()], CASEY, Asker::Person).unwrap();
     assert_eq!(signed.made.member, Some(timber_fakes::person(MEMBER)));
     assert!(signed.stands.is_some());
     assert_eq!(signed.counts(), Ok(()));
@@ -4589,7 +4589,7 @@ fn a_persons_move_a_host_key_signed_is_refused_and_asks_no_ledger() {
     let world = World::new();
     let desk = named("desk", &[ClaimKind::Promotion], &[]);
     let Err(SeamError::Refused(not)) =
-        signed_through(&world, vec![desk, chuck()], "desk", Asker::Person)
+        signed_through(&world, vec![desk, casey()], "desk", Asker::Person)
     else {
         panic!("a host key's move was told as a person's")
     };
@@ -4603,13 +4603,13 @@ fn a_persons_move_a_host_key_signed_is_refused_and_asks_no_ledger() {
     assert_eq!(world.fakes.keys.calls(), vec![]);
 }
 
-/// The policy's move that `ci` signed, under a policy that lists `chuck`:
+/// The policy's move that `ci` signed, under a policy that lists `casey`:
 /// told and counted, and the keys' seam asked nothing, though no ledger of
 /// the domain is held.
 #[test]
 fn a_ci_signature_under_a_policy_that_lists_a_person_asks_no_ledger() {
     let world = World::new();
-    let mut elsewhere = chuck();
+    let mut elsewhere = casey();
     elsewhere.root.as_mut().unwrap().domain = Digest::of(b"a domain with no ledger here");
     let signed = signed_through(&world, vec![elsewhere], "ci", Asker::Ci).unwrap();
     assert_eq!((signed.asker, &signed.stands), (Asker::Ci, &None));
@@ -4791,7 +4791,7 @@ fn person_asks(world: &World) -> SeamResult<timber_core::Asked> {
         claims: vec![],
         promotes_from: None,
         promoted_by: vec![named(HOST, &kinds, &[])],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     };
     let of = Audience::Channel(stable());
     world.fakes.policy.require(of, required);

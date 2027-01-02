@@ -2074,7 +2074,7 @@ fn required_of(kind: ClaimKind, check: Option<&str>, signer: &str) -> RequiredCl
 
 /// The world's acceptance requiring a verdict of `test` from the landing,
 /// its `beta` auto and its `stable` manual, bound to `beta`, requiring a
-/// review from `qa` and naming [`crate::world::CHUCK`] as its approver,
+/// review from `qa` and naming [`crate::world::CASEY`] as its approver,
 /// published: the drive store records the policy before the version's publish,
 /// each channel with its gate in the gate's words, the claims each version
 /// requires first, and its approvers as the team its policy names
@@ -2095,7 +2095,7 @@ fn a_landings_gates_recorded(world: &FakeWorld) {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![crate::world::chuck()]),
+            approvers: Approvers::NoneNamed(vec![crate::world::casey()]),
         },
     );
     world.fakes.policy.auto(&channel("beta"), false);

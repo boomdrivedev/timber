@@ -152,7 +152,7 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
         build: None,
         body: serde_json::json!({}),
     };
-    let (chuck, desk) = (SignerId::new("chuck"), SignerId::new("desk"));
+    let (casey, desk) = (SignerId::new("casey"), SignerId::new("desk"));
     let (mbr, acme) = (
         timber_fakes::person(
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f",
@@ -160,27 +160,27 @@ fn the_fake_signer_keeps_the_signers_contract_telling_each_member() {
         root("acme"),
     );
 
-    fake.member(&chuck, &mbr, &acme);
-    fake.hold(&chuck);
-    let by_chuck = fake.sign(&promotion, &chuck).unwrap();
+    fake.member(&casey, &mbr, &acme);
+    fake.hold(&casey);
+    let by_casey = fake.sign(&promotion, &casey).unwrap();
     let made = fake
-        .verify(&by_chuck, &[member(&chuck, &mbr, &acme)], SignedAs::Claim)
+        .verify(&by_casey, &[member(&casey, &mbr, &acme)], SignedAs::Claim)
         .unwrap();
     assert_eq!(
         (made.signer, made.expired, made.ran, made.member),
-        (chuck.clone(), false, None, Some(mbr.clone()))
+        (casey.clone(), false, None, Some(mbr.clone()))
     );
     assert!(
         fake.verify(
-            &by_chuck,
-            &[member(&chuck, &mbr, &root("globex"))],
+            &by_casey,
+            &[member(&casey, &mbr, &root("globex"))],
             SignedAs::Claim
         )
         .is_err(),
         "a member's signature verified through a listing under another root"
     );
     assert!(
-        fake.verify(&by_chuck, &[named(&chuck)], SignedAs::Claim)
+        fake.verify(&by_casey, &[named(&casey)], SignedAs::Claim)
             .is_err(),
         "a member's signature verified through a listing that carries no root"
     );

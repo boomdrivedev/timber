@@ -3,7 +3,7 @@
 //! `alpha/*`, `live` follow `beta` and `preview` follow `alpha/*`, and
 //! `bolt/x`'s names `beta` and `alpha/x` and has both follow the latter.
 
-use crate::world::{chuck, World, HOST};
+use crate::world::{casey, World, HOST};
 use serde_json::json;
 use timber_core::follow::{following, left_out};
 use timber_core::{
@@ -65,7 +65,7 @@ fn world() -> (World, Revision) {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         };
         policy.require(Audience::Channel(of(channel)), required);
         policy.auto(&of(channel), true);
@@ -207,7 +207,7 @@ fn a_bolts_follow_leaves_mains_channels_alone() {
         claims: vec![],
         promotes_from: Some(ChannelName::new("alpha/x")),
         promoted_by: vec![],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     };
     let preview = [InstallationName::new("preview")];
     world.fakes.policy.after(&of("beta"), &preview, &[], bound);
@@ -303,7 +303,7 @@ fn mains_follow_leaves_a_channel_that_a_pattern_makes_alone() {
                 claims: vec![],
                 promotes_from: Some(ChannelName::new("beta")),
                 promoted_by: vec![],
-                approvers: Approvers::NoneNamed(vec![chuck()]),
+                approvers: Approvers::NoneNamed(vec![casey()]),
             };
             if on_reports {
                 let live = [InstallationName::new("live")];

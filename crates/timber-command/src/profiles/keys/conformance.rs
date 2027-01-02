@@ -11,7 +11,7 @@ use timber_seams::keys::PrincipalKind;
 use weir_resident::kit::cloud::HOST;
 
 use super::stand_in::{
-    act, key_of, member, owner, owners_second, Host, Log, ACCOUNT, ANOTHER, CHUCK,
+    act, key_of, member, owner, owners_second, Host, Log, ACCOUNT, ANOTHER, CASEY,
 };
 use super::*;
 use crate::profiles::drive_store::drive::open::{folders, local};
@@ -123,14 +123,14 @@ fn over_ledger_local() -> HostRig {
     HostRig::new("ledger_local", host, written)
 }
 
-/// An account's ledger: `chuck`'s key, another host's, and a head of timber's
+/// An account's ledger: `casey`'s key, another host's, and a head of timber's
 /// store at size 5. No key is revoked in it, since a member signs a revocation
 /// with a touch, which no key of a test marks
 /// (no-gate-task-signs-with-a-persons-key).
 fn over_an_accounts_copy() -> HostRig {
     let host = Host::new();
     let mut log = Log::new();
-    let first = log.first_key(CHUCK, &member());
+    let first = log.first_key(CASEY, &member());
     let second = log.host_key(ANOTHER);
     log.host_key(HOST);
     let head = log.head(5);

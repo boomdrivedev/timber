@@ -39,7 +39,7 @@ use timber_seams::{
     SeamError, SeamResult, SignerId, Store, Upstream, Version, Why,
 };
 
-use crate::world::{chuck, FakeWorld, CHUCK, FILE, HOST};
+use crate::world::{casey, FakeWorld, CASEY, FILE, HOST};
 use crate::{ok, Scenario};
 
 pub const GROUP: &str = "layouts";
@@ -1377,10 +1377,10 @@ fn a_ci_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
     );
 }
 
-/// The given policy for layouts whose file names `chuck`, a member under
+/// The given policy for layouts whose file names `casey`, a member under
 /// `acme`, and `desk`, listed by a host key, for promotion: of two
 /// versions whose indexes carry a promotion naming `person`, neither
-/// artifact carrying a provenance made in a run, the one `chuck` signed
+/// artifact carrying a provenance made in a run, the one `casey` signed
 /// is held, and the one `desk` signed is refused naming the promotion,
 /// the words naming `desk` and that a person's move is signed by a member
 /// (a-given-layout-admits-what-a-counted-move-reached,
@@ -1395,9 +1395,9 @@ fn a_person_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
         signers: vec![],
         ..promotion()
     };
-    given_at(world, &revision, vec![by_the_file], vec![chuck(), desk]);
-    let (by_chuck, held) = site(world, "1.0.0", false);
-    world.attach_promotion_made_in(&by_chuck, "1.0.0", Asker::Person, CHUCK, None);
+    given_at(world, &revision, vec![by_the_file], vec![casey(), desk]);
+    let (by_casey, held) = site(world, "1.0.0", false);
+    world.attach_promotion_made_in(&by_casey, "1.0.0", Asker::Person, CASEY, None);
     let (by_desk, _) = site(world, "1.1.0", false);
     world.attach_promotion_made_in(&by_desk, "1.1.0", Asker::Person, "desk", None);
     world.lockfile(FILE, &[("site", "1.0.0"), ("site", "1.1.0")]);
@@ -1416,7 +1416,7 @@ fn a_person_promotion_counted_as_its_move_over_the_fakes(world: &FakeWorld) {
         (claim.kind, checked),
         (
             ClaimKind::Promotion,
-            vec![SignerId::new(CHUCK), SignerId::new("desk")]
+            vec![SignerId::new(CASEY), SignerId::new("desk")]
         ),
         "the host key's move was refused naming another claim or signers"
     );

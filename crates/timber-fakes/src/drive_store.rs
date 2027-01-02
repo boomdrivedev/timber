@@ -1511,7 +1511,7 @@ mod tests {
             policy: Digest::of(b"the policy"),
             envelope: Envelope::signed("t", revision.as_bytes().to_vec(), {
                 timber_seams::Signature {
-                    signer: timber_seams::SignerId::new("chuck"),
+                    signer: timber_seams::SignerId::new("casey"),
                     keyid: String::new(),
                     sig: vec![1],
                     material: None,

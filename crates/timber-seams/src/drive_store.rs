@@ -1180,9 +1180,9 @@ mod tests {
         }
     }
 
-    fn chuck() -> NamedSigner {
+    fn casey() -> NamedSigner {
         listed(
-            "chuck",
+            "casey",
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
             &[ClaimKind::Promotion],
             Some("acme"),
@@ -1248,9 +1248,9 @@ mod tests {
             ),
             "eu" => gate(
                 vec![required(ClaimKind::Report, None, Some("us"), "deployer")],
-                Approvers::NoneNamed(vec![chuck()]),
+                Approvers::NoneNamed(vec![casey()]),
             ),
-            _ => gate(vec![], Approvers::NoneNamed(vec![chuck()])),
+            _ => gate(vec![], Approvers::NoneNamed(vec![casey()])),
         })
     }
 

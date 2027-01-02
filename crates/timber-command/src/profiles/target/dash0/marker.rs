@@ -256,7 +256,7 @@ mod tests {
 
     fn repository() -> RepositoryName {
         RepositoryName {
-            owner: "madswan-dev".into(),
+            owner: "example".into(),
             name: "dashboards".into(),
         }
     }
@@ -273,8 +273,8 @@ mod tests {
         }
     }
 
-    fn deneb() -> Marker {
-        Marker::of(&repository(), &installation("deneb"))
+    fn production() -> Marker {
+        Marker::of(&repository(), &installation("production"))
     }
 
     fn version(text: &str) -> Applying {
@@ -289,14 +289,14 @@ mod tests {
     /// with Dash0's own fields beside timber's, and the deletion where
     /// one is given.
     fn answered(record: &Record, deleted_at: Option<&str>) -> Vec<u8> {
-        let mut document: Value = serde_json::from_slice(&deneb().document(record)).unwrap();
+        let mut document: Value = serde_json::from_slice(&production().document(record)).unwrap();
         let metadata = document["metadata"].as_object_mut().unwrap();
         metadata.insert("createdAt".into(), json!("2026-11-14T09:00:00Z"));
         metadata.insert("updatedAt".into(), json!("2026-11-14T10:00:00Z"));
         metadata.insert("version".into(), json!(3));
         metadata.insert(
             "dash0Extensions".into(),
-            json!({ "id": deneb().id(), "dataset": "deneb" }),
+            json!({ "id": production().id(), "dataset": "production" }),
         );
         if let Some(at) = deleted_at {
             metadata["annotations"][DELETED_AT] = json!(at);
@@ -308,11 +308,11 @@ mod tests {
 
     #[test]
     fn the_identifier_is_the_hash_of_the_repository_the_component_and_the_installation() {
-        let hash: String = Sha256::digest(b"madswan-dev/dashboards/dashboards/deneb")
+        let hash: String = Sha256::digest(b"example/dashboards/dashboards/production")
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        let id = deneb().id();
+        let id = production().id();
         assert_eq!(id, format!("timber-{}", &hash[..32]));
         assert_eq!(id.len(), "timber-".len() + 32);
         assert_ne!(Marker::of(&repository(), &installation("vega")).id(), id);
@@ -320,21 +320,24 @@ mod tests {
 
     #[test]
     fn the_document_is_a_dashboard_in_the_timber_folder_named_for_whose_it_is() {
-        let record = deneb().record(
+        let record = production().record(
             Some(&version("1.3.0")),
             ["overview".to_string()],
             Some(version("1.4.0")),
         );
-        let document: Value = serde_json::from_slice(&deneb().document(&record)).unwrap();
+        let document: Value = serde_json::from_slice(&production().document(&record)).unwrap();
         assert_eq!(document["kind"], "Dashboard");
-        assert_eq!(document["metadata"]["dash0Extensions"]["id"], deneb().id());
+        assert_eq!(
+            document["metadata"]["dash0Extensions"]["id"],
+            production().id()
+        );
         assert_eq!(
             document["metadata"]["annotations"]["dash0.com/folder-path"],
             "/timber"
         );
         assert_eq!(
             document["spec"]["display"]["name"],
-            "timber: madswan-dev/dashboards dashboards deneb"
+            "timber: example/dashboards dashboards production"
         );
         let description = document["spec"]["display"]["description"].as_str().unwrap();
         let written: Value = serde_json::from_str(description).unwrap();
@@ -342,9 +345,9 @@ mod tests {
             written,
             json!({
                 "marker": "timber/dash0/v1",
-                "repository": "madswan-dev/dashboards",
+                "repository": "example/dashboards",
                 "component": "dashboards",
-                "installation": "deneb",
+                "installation": "production",
                 "index": Digest::of(b"1.3.0"),
                 "version": "1.3.0",
                 "dashboards": ["overview"],
@@ -374,7 +377,7 @@ mod tests {
             unfinished in applying(),
             deleted_at in prop::option::of("2026-1[0-2]-[0-2][0-9]T[01][0-9]:00:00Z"),
         ) {
-            let record = deneb().record(applied.as_ref(), dashboards.clone(), unfinished.clone());
+            let record = production().record(applied.as_ref(), dashboards.clone(), unfinished.clone());
             let mut once = dashboards;
             once.sort();
             once.dedup();
@@ -382,7 +385,7 @@ mod tests {
             let held = Held::parse(&answered(&record, deleted_at.as_deref())).unwrap();
             prop_assert_eq!(held.updated_at.as_deref(), Some("2026-11-14T10:00:00Z"));
             prop_assert_eq!(&held.deleted_at, &deleted_at);
-            let read = deneb().read(&held).unwrap();
+            let read = production().read(&held).unwrap();
             prop_assert_eq!(read.applied(), applied);
             prop_assert_eq!(&read.applying, &unfinished);
             prop_assert_eq!(read, record);
@@ -399,22 +402,22 @@ mod tests {
             deleted_at: None,
         };
         assert_eq!(
-            deneb().read(&held),
+            production().read(&held),
             Err(
-                "its record names the installation vega of dashboards in madswan-dev/dashboards, \
-                 and this marker is of the installation deneb of dashboards in \
-                 madswan-dev/dashboards"
+                "its record names the installation vega of dashboards in example/dashboards, \
+                 and this marker is of the installation production of dashboards in \
+                 example/dashboards"
                     .into()
             )
         );
-        let mut later = deneb().record(None, Vec::new(), None);
+        let mut later = production().record(None, Vec::new(), None);
         later.marker = "timber/dash0/v2".into();
         let held = Held {
             description: Some(serde_json::to_string(&later).unwrap()),
             ..held
         };
         assert_eq!(
-            deneb().read(&held),
+            production().read(&held),
             Err(
                 "its record is of the form timber/dash0/v2, and timber reads timber/dash0/v1"
                     .into()
@@ -424,7 +427,7 @@ mod tests {
             description: Some("Our overview".into()),
             ..held.clone()
         };
-        let said = deneb().read(&made_by_hand).unwrap_err();
+        let said = production().read(&made_by_hand).unwrap_err();
         assert!(
             said.starts_with("its description, \"Our overview\", is no record of the form"),
             "{said}"
@@ -433,7 +436,7 @@ mod tests {
             description: None,
             ..held
         };
-        assert!(deneb().read(&undescribed).is_err());
+        assert!(production().read(&undescribed).is_err());
         for printed in [&b"not json"[..], b"[]", b"{\"kind\":\"Dashboard\"}"] {
             assert!(Held::parse(printed).is_err(), "{printed:?}");
         }

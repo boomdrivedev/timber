@@ -432,15 +432,15 @@ mod tests {
 
     use super::*;
     use crate::commands::command_line::{
-        acme, as_last_read, built, chuck_moves, fakes_at, grown, kept_in, promotable,
+        acme, as_last_read, built, casey_moves, fakes_at, grown, kept_in, promotable,
         promotable_while_alice_waits, published_on, signed_file, stable, stable_to, Host, MEMBER,
         UNREACHABLE,
     };
     use crate::Cli;
 
-    /// The move `asked` answered, signed by `chuck`'s key as the cloud's page
+    /// The move `asked` answered, signed by `casey`'s key as the cloud's page
     /// writes it; its path.
-    fn chucks(host: &Host, asked: &Asked) -> PathBuf {
+    fn caseys(host: &Host, asked: &Asked) -> PathBuf {
         let Asked::Move { statement, .. } = asked else {
             panic!("the ask answered no move to sign: {asked:?}")
         };
@@ -452,7 +452,7 @@ mod tests {
         let host = Host::new();
         let second = grown(&host);
         promotable(&host, &host.fakes, &second);
-        let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+        let first = casey_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
         let Ok(timber_core::Promoted::Moved { claim, to: at, .. }) = first else {
             panic!("stable to 0.1.0 answered {first:?}")
         };
@@ -490,7 +490,7 @@ mod tests {
             let (code, printed) = host.run(&["promote", version, "--to", "stable"]);
             assert_eq!(code, 0, "{printed}");
             assert!(!printed.contains("before, since"), "{printed}");
-            let moved = chuck_moves(&host, &host.fakes, &stable_to(version, at));
+            let moved = casey_moves(&host, &host.fakes, &stable_to(version, at));
             assert!(moved.is_ok(), "{moved:?}");
         }
         let says = format!(
@@ -584,7 +584,7 @@ mod tests {
             &host.history(),
             &stable_to("0.2.0", 1_793_000_000),
         );
-        let signed = chucks(&host, &asked.unwrap());
+        let signed = caseys(&host, &asked.unwrap());
         let (code, printed) = host.run(&["promote", "--signed", signed.to_str().unwrap()]);
         assert_eq!(code, 0, "{printed}");
         said(&printed);
@@ -644,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn promote_signed_records_chucks_move_and_prints_the_cores_answer() {
+    fn promote_signed_records_caseys_move_and_prints_the_cores_answer() {
         let host = Host::new();
         let second = grown(&host);
         promotable(&host, &host.fakes, &second);
@@ -654,7 +654,7 @@ mod tests {
             &stable_to("0.2.0", 1_793_000_000),
         )
         .unwrap();
-        let path = chucks(&host, &asked);
+        let path = caseys(&host, &asked);
         let read = crate::commands::signed_file::read(&path).unwrap();
         let path = path.to_str().unwrap();
         let (code, printed) = host.run(&["promote", "--signed", path, "--json"]);
@@ -667,7 +667,7 @@ mod tests {
         assert_eq!(
             chain.claims.last(),
             Some(&read),
-            "the head is not chuck's move as given"
+            "the head is not casey's move as given"
         );
     }
 
@@ -708,7 +708,7 @@ mod tests {
         let host = Host::new();
         let second = grown(&host);
         promotable(&host, &host.fakes, &second);
-        let first = chuck_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
+        let first = casey_moves(&host, &host.fakes, &stable_to("0.1.0", 1_793_000_000));
         let Ok(timber_core::Promoted::Moved { claim: before, .. }) = first else {
             panic!("stable to 0.1.0 answered {first:?}")
         };
@@ -718,7 +718,7 @@ mod tests {
             &stable_to("0.2.0", 1_793_000_060),
         )
         .unwrap();
-        let path = chucks(&host, &asked);
+        let path = caseys(&host, &asked);
         let read = crate::commands::signed_file::read(&path).unwrap();
         host.fakes.store.fault(
             StoreOp::Attach,
@@ -731,7 +731,7 @@ mod tests {
             "stable moved from 0.1.0 (",
             "to 0.2.0 (sha256:",
             &format!("claim {} after {before}", read.digest()),
-            "signed by chuck",
+            "signed by casey",
             "the store did not follow",
             "503 Service Unavailable",
         ] {
@@ -751,7 +751,7 @@ mod tests {
         assert_eq!(
         lines[1],
         format!(
-            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+            "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of casey",
             timber_seams::SignedOver::nothing().policy
         ),
         "{printed}"
@@ -766,7 +766,7 @@ mod tests {
         );
     }
 
-    /// `chuck`'s move recorded while `alice`'s addition waits prints the
+    /// `casey`'s move recorded while `alice`'s addition waits prints the
     /// change beneath the move, and its JSON carries it.
     #[test]
     fn promote_signed_names_the_change_that_waits_beneath_the_move() {
@@ -778,13 +778,13 @@ mod tests {
             &stable_to("0.2.0", 1_793_000_000),
         )
         .unwrap();
-        let path = chucks(&host, &asked);
+        let path = caseys(&host, &asked);
         let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);
         assert_eq!(code, 0, "{printed}");
         assert!(
         printed.lines().any(|l| l
             == format!(
-                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of chuck",
+                "  a change of who signs stable waits at {second}, the policy {}: adds alice; signed by one of casey",
                 timber_seams::SignedOver::nothing().policy
             )),
         "{printed}"
@@ -804,7 +804,7 @@ mod tests {
         );
     }
 
-    /// `chuck`'s move, which no head in the ledger holds: recorded, printed
+    /// `casey`'s move, which no head in the ledger holds: recorded, printed
     /// as recorded and waiting for its store's head, exit 0, `stable`'s name
     /// not moved. Given again once a head holds it, and asked again, it says so
     /// with the ledger's entry.
@@ -819,7 +819,7 @@ mod tests {
             &stable_to("0.2.0", 1_793_000_000),
         )
         .unwrap();
-        let path = chucks(&host, &asked);
+        let path = caseys(&host, &asked);
         let act = crate::commands::signed_file::read(&path).unwrap().digest();
         let recorded = |flag: &[&str]| {
             host.run(&[&["promote", "--signed", path.to_str().unwrap()], flag].concat())
@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(code, 0, "{printed}");
         for named in [
             "stable's move is recorded, to 0.2.0 (",
-            "signed by chuck",
+            "signed by casey",
             "it waits for a head of the store ",
             "the channel's name in the store moves once the move counts for good",
         ] {
@@ -874,7 +874,7 @@ mod tests {
             &stable_to("0.2.0", 1_793_000_000),
         )
         .unwrap();
-        let path = chucks(&host, &asked);
+        let path = caseys(&host, &asked);
         let key = timber_fakes::person(MEMBER).key;
         host.fakes.keys.revokes(&acme().domain, &key, 35);
         let (code, printed) = host.run(&["promote", "--signed", path.to_str().unwrap()]);

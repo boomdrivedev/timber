@@ -573,7 +573,7 @@ mod after_each_write {
             &seams,
             &world.history(),
             &crate::promotion::ask(crate::promotion::to("0.2.0")),
-            world::CHUCK,
+            world::CASEY,
         );
         assert!(moved.is_ok(), "{moved:?}");
         assert_eq!(seams.heads.warnings(), Vec::<String>::new());

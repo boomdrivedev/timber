@@ -7,7 +7,7 @@
 use std::cell::Cell;
 
 use crate::world::{
-    acme, build_of, chuck, required_check, seams_keyed, version_of, World, CHUCK, FORGE, MEMBER,
+    acme, build_of, casey, required_check, seams_keyed, version_of, World, CASEY, FORGE, MEMBER,
     TOOLS,
 };
 use serde_json::{json, Value};
@@ -92,7 +92,7 @@ fn builder() -> NamedSigner {
 
 /// `stable` requires the gate's test and a rebuild by
 /// `rebuilt_by`, is promoted by the gate and the host, and moved by a
-/// person through `chuck`, the one member that may claim a promotion.
+/// person through `casey`, the one member that may claim a promotion.
 pub(crate) fn stable_policy(rebuilt_by: &str) -> Required {
     Required::Channel {
         claims: vec![wanted(
@@ -101,14 +101,14 @@ pub(crate) fn stable_policy(rebuilt_by: &str) -> Required {
         )],
         promotes_from: None,
         promoted_by: vec![gate(), builder()],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     }
 }
 
-/// `component`'s `channel` moved by `chuck` to `to` at `at`, as a person's
-/// move is: asked, signed on chuck's device and recorded.
-fn promoted_by_chuck(world: &World, component: &str, channel: ChannelName, to: To, at: u64) {
-    let promoted = world.chuck_moves(&PromoteAsk {
+/// `component`'s `channel` moved by `casey` to `to` at `at`, as a person's
+/// move is: asked, signed on casey's device and recorded.
+fn promoted_by_casey(world: &World, component: &str, channel: ChannelName, to: To, at: u64) {
+    let promoted = world.casey_moves(&PromoteAsk {
         branch: world.main.clone(),
         component: Some(ComponentName::new(component)),
         channel,
@@ -231,7 +231,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
     }
     world.fakes.signer.hold(&SignerId::new(GATE));
     world.fakes.member(
-        &SignerId::new(CHUCK),
+        &SignerId::new(CASEY),
         &timber_fakes::person(MEMBER),
         &acme(),
     );
@@ -254,7 +254,7 @@ fn applying_over(mut world: World, name: &str, before: impl FnOnce(&World, &Dige
         },
     );
     before(&world, &second);
-    promoted_by_chuck(
+    promoted_by_casey(
         &world,
         "lib",
         stable().name,
@@ -500,7 +500,7 @@ fn an_apply_of_a_bound_channel_goes_on_once_the_other_channels_promoter_is_renam
         claims: vec![],
         promotes_from: None,
         promoted_by: vec![promoter(id)],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     };
     let beta = Audience::Channel(of("lib", "beta"));
     let applying = applying_after(|world, second| {
@@ -822,7 +822,7 @@ fn the_verified_version_names_the_components_tag() {
     crate::world::tested_by(&world, &index, GATE);
     world.fakes.signer.hold(&SignerId::new(GATE));
     world.fakes.member(
-        &SignerId::new(CHUCK),
+        &SignerId::new(CASEY),
         &timber_fakes::person(MEMBER),
         &acme(),
     );
@@ -833,10 +833,10 @@ fn the_verified_version_names_the_components_tag() {
             claims: vec![],
             promotes_from: None,
             promoted_by: vec![gate(), builder()],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
-    promoted_by_chuck(
+    promoted_by_casey(
         &world,
         "web",
         web.name.clone(),
@@ -933,7 +933,7 @@ fn the_answer_serializes_in_the_one_form_every_surface_renders() {
                 "version": "0.2.0",
                 "index": second,
                 "asker": "person",
-                "signer": CHUCK,
+                "signer": CASEY,
                 "member": MEMBER,
                 "applied": true,
                 "current": { "answer": "ok", "value": first },
@@ -1387,9 +1387,9 @@ fn a_refused_apply_is_recorded_naming_the_installation_the_version_and_the_index
     assert_eq!(refusal.at, APPLIED_AT);
 }
 
-/// `stable` moved by `chuck` to `to` at `at`.
+/// `stable` moved by `casey` to `to` at `at`.
 pub(crate) fn promote_to(world: &World, to: To, at: u64) {
-    promoted_by_chuck(world, "lib", stable().name, to, at);
+    promoted_by_casey(world, "lib", stable().name, to, at);
 }
 
 // Requirement: Apply checks a policy's move's run and the version's build
@@ -1467,7 +1467,7 @@ fn head_moved_under(
 
 /// `stable` following each publish, promoted by the gate and the host,
 /// main's CI job, which built both versions in a run on `main`; moved by
-/// a person through `chuck`.
+/// a person through `casey`.
 fn stable_follows_publishes(world: &World) {
     let Required::Channel { claims, .. } = stable_policy(REBUILD) else {
         unreachable!("stable's policy is a channel's")
@@ -1478,7 +1478,7 @@ fn stable_follows_publishes(world: &World) {
             claims,
             promotes_from: None,
             promoted_by: vec![gate(), builder()],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
     world.fakes.policy.auto(&stable(), false);
@@ -1671,7 +1671,7 @@ fn an_apply_holds_a_soak_its_move_counted() {
         }],
         promotes_from: None,
         promoted_by: vec![gate(), builder()],
-        approvers: Approvers::NoneNamed(vec![chuck()]),
+        approvers: Approvers::NoneNamed(vec![casey()]),
     };
     let mut report = None;
     let at = applying_after(|world, index| {
@@ -1792,8 +1792,8 @@ fn an_acceptance_landed_after_the_move_stops_no_apply() {
 fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
     let Applying { world, target, .. } = applying();
     // The landed head's `acme` pins another domain than the one that holds
-    // chuck's key: the fake signer tells chuck only through the root it
-    // scripts chuck under.
+    // casey's key: the fake signer tells casey only through the root it
+    // scripts casey under.
     let Required::Channel {
         claims,
         promotes_from,
@@ -1808,7 +1808,7 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
             name: "acme".into(),
             domain: Digest::of(b"another domain's first entry"),
         }),
-        ..chuck()
+        ..casey()
     };
     world.fakes.policy.require(
         Audience::Channel(stable()),
@@ -1823,8 +1823,8 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
         refused(applied(&world)),
         Why::NotApprover {
             channel: stable(),
-            asker: SignerId::new(CHUCK),
-            approvers: vec![SignerId::new(CHUCK)],
+            asker: SignerId::new(CASEY),
+            approvers: vec![SignerId::new(CASEY)],
             waits: None,
         }
     );
@@ -1840,7 +1840,7 @@ fn a_person_head_whose_members_root_pins_another_domain_is_refused() {
 // Requirement: A person's move counts through the counted approvers;
 // Apply counts a person's head through the counted approvers
 
-/// `stable`'s counted approver `chuck`, and the head adding `alice` with no
+/// `stable`'s counted approver `casey`, and the head adding `alice` with no
 /// signed policy over it.
 fn alice_waits(world: &World) {
     world.approvers_change(&stable(), &stable_policy(REBUILD));
@@ -1890,7 +1890,7 @@ fn person_head(world: &World, signer: &str, first: &Digest, second: &Digest) {
 }
 
 /// The head of `stable`'s chain a move `alice` signed while her addition
-/// waits: the apply is refused naming her, `chuck` as who may sign and the
+/// waits: the apply is refused naming her, `casey` as who may sign and the
 /// head's revision as the change that waits, and the target is asked
 /// nothing.
 #[test]
@@ -1908,17 +1908,17 @@ fn a_head_an_approver_of_the_head_alone_signed_is_refused_naming_the_change_that
         Why::NotApprover {
             channel: stable(),
             asker: SignerId::new(crate::world::ALICE),
-            approvers: vec![SignerId::new(CHUCK)],
+            approvers: vec![SignerId::new(CASEY)],
             waits: Some(world.head.clone()),
         }
     );
     assert_eq!(ops(&target), Vec::<TargetOp>::new(), "the target was asked");
 }
 
-/// The head of `stable`'s chain a move `chuck`, its counted approver,
+/// The head of `stable`'s chain a move `casey`, its counted approver,
 /// signed while `alice`'s addition waits: the apply hands the target the
 /// head's version, and its answer names the change, `alice` added and
-/// `chuck` as who may sign it.
+/// `casey` as who may sign it.
 #[test]
 fn a_counted_approvers_head_is_applied_naming_the_change_that_waits() {
     let Applying { world, second, .. } = applying();
@@ -1931,7 +1931,7 @@ fn a_counted_approvers_head_is_applied_naming_the_change_that_waits() {
         .expect("the answer names no change that waits");
     assert_eq!(waits.revision, world.head);
     assert_eq!(waits.adds, [crate::world::ALICE]);
-    assert_eq!(waits.may_sign, [SignerId::new(CHUCK)]);
+    assert_eq!(waits.may_sign, [SignerId::new(CASEY)]);
     let json = answer_json(&Ok::<_, SeamError>(applied));
     assert_eq!(
         json["value"]["waits"]["revision"],
@@ -1963,7 +1963,7 @@ fn the_policys_head_while_a_change_waits_counts_through_the_promoters_and_names_
                 promoted_by: vec![gate(), builder()],
                 approvers: Approvers::NoneNamed(vec![]),
             },
-            vec![chuck(), crate::world::alice()],
+            vec![casey(), crate::world::alice()],
         ),
     );
     head_moved_in(
@@ -2290,7 +2290,7 @@ fn stable_requires(world: &World, checks: &[&str]) {
             claims: checks.iter().map(|c| required_check(c)).collect(),
             promotes_from: None,
             promoted_by: vec![gate(), builder()],
-            approvers: Approvers::NoneNamed(vec![chuck()]),
+            approvers: Approvers::NoneNamed(vec![casey()]),
         },
     );
 }
@@ -3690,7 +3690,7 @@ fn claim_form_soaks_from_the_first_report_by_its_moment() {
                 }],
                 promotes_from: None,
                 promoted_by: vec![gate(), builder()],
-                approvers: Approvers::NoneNamed(vec![chuck()]),
+                approvers: Approvers::NoneNamed(vec![casey()]),
             },
         );
         let again = staging_ran(world, index, AT - 600);
@@ -4741,7 +4741,7 @@ fn proof_reaches_the_target_and_each_tool_with_the_version() {
     let it = applying_told();
     for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
         let to = To::Version(Version::new(version));
-        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+        promoted_by_casey(&it.world, "lib", stable().name, to, AT + after);
     }
     let store = &it.world.fakes.store;
     let mut claims = store.claims_of(&it.second).unwrap();
@@ -4776,7 +4776,7 @@ fn proof_goes_back_to_the_move_that_the_deploy_tool_last_took() {
     let it = applying_told();
     for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
         let to = To::Version(Version::new(version));
-        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+        promoted_by_casey(&it.world, "lib", stable().name, to, AT + after);
     }
     let chain = stables_chain(&it.world);
     it.target.took(&cache(), chain[0].payload_digest());
@@ -4790,7 +4790,7 @@ fn proof_holds_every_move_where_what_runs_cannot_be_read() {
     let it = applying_told();
     for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
         let to = To::Version(Version::new(version));
-        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+        promoted_by_casey(&it.world, "lib", stable().name, to, AT + after);
     }
     unread(&it, TargetOp::Current);
     let answer = applied_after(&it, 180).unwrap();
@@ -4843,7 +4843,7 @@ fn proof_is_not_gathered_where_the_version_runs() {
 fn moved_away_and_back(it: &Applying) -> Vec<Envelope> {
     for (version, after) in [("0.1.0", 60), ("0.2.0", 120)] {
         let to = To::Version(Version::new(version));
-        promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+        promoted_by_casey(&it.world, "lib", stable().name, to, AT + after);
     }
     stables_chain(&it.world)
 }
@@ -5012,7 +5012,7 @@ fn states(told: &[(&str, &str)]) -> Vec<(String, String)> {
 /// applied as long past the first apply.
 fn moved_and_applied(it: &Applying, version: &str, after: u64) -> SeamResult<Applied> {
     let to = To::Version(Version::new(version));
-    promoted_by_chuck(&it.world, "lib", stable().name, to, AT + after);
+    promoted_by_casey(&it.world, "lib", stable().name, to, AT + after);
     applied_after(it, after)
 }
 
@@ -5253,7 +5253,7 @@ fn head_of(world: &World) -> Digest {
     chain.last().expect("stable has a head").digest()
 }
 
-/// `chuck`'s move, which no head in the ledger holds: refused naming the
+/// `casey`'s move, which no head in the ledger holds: refused naming the
 /// move and the store's head it waits for, the target asked nothing and the
 /// refusal recorded; and once a head that holds it entered, the same apply
 /// hands the target the version and names the ledger's entry.
@@ -5276,7 +5276,7 @@ fn a_head_that_waits_is_refused_and_applied_once_it_counts_for_good() {
             store,
             ..
         } => {
-            assert_eq!((signer, named), (SignerId::new(CHUCK), act.clone()));
+            assert_eq!((signer, named), (SignerId::new(CASEY), act.clone()));
             assert!(words.contains(&store), "{words}");
         }
         other => panic!("refused for {other:?}"),
@@ -5300,8 +5300,8 @@ fn a_head_that_waits_is_refused_and_applied_once_it_counts_for_good() {
     assert!(ops(&target).contains(&TargetOp::Apply));
 }
 
-/// `chuck`'s move whose key was revoked before any head held it: refused
-/// naming `chuck`, the key's fingerprint and the revocation's entry.
+/// `casey`'s move whose key was revoked before any head held it: refused
+/// naming `casey`, the key's fingerprint and the revocation's entry.
 #[test]
 fn a_head_whose_key_was_revoked_first_is_refused_naming_the_entry() {
     let Applying { world, target, .. } = applying();
@@ -5312,7 +5312,7 @@ fn a_head_whose_key_was_revoked_first_is_refused_naming_the_entry() {
     assert_eq!(
         refused(applied(&world)),
         Why::KeyRevoked {
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             key: timber_core::domain::fingerprint(&timber_fakes::person(MEMBER).key),
             entry: 28,
         }
@@ -5800,8 +5800,8 @@ fn a_head_that_moved_before_the_yes_is_shown_and_asked_again() {
     assert_eq!(reports_on(&world, &second), []);
 }
 
-/// The change that takes `chuck` off `stable`'s approvers is signed while
-/// the person reads: the move at the head, which `chuck` signed, counts no
+/// The change that takes `casey` off `stable`'s approvers is signed while
+/// the person reads: the move at the head, which `casey` signed, counts no
 /// more, so the yes puts nothing live and the apply is refused.
 #[test]
 fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
@@ -5813,7 +5813,7 @@ fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
         crate::world::naming(&stable_policy(REBUILD), vec![crate::world::alice()]),
     );
     let (answer, times) = asked_of(&world, |_, _| {
-        let signed = world.policy_signed(&world.head, CHUCK);
+        let signed = world.policy_signed(&world.head, CASEY);
         world
             .fakes
             .drive_store
@@ -5829,7 +5829,7 @@ fn a_head_whose_approver_was_taken_off_before_the_yes_is_refused() {
         Why::NotApprover {
             asker, approvers, ..
         } => {
-            assert_eq!(asker, SignerId::new(CHUCK));
+            assert_eq!(asker, SignerId::new(CASEY));
             assert_eq!(approvers, [SignerId::new(crate::world::ALICE)]);
         }
         other => panic!("refused for {other:?}"),
@@ -6075,7 +6075,7 @@ fn bolt_over(mut it: Applying, name: &str) -> Bolt {
     crate::world::rebuilt_by(world, &index, REBUILD, true);
     let own = of("lib", &own);
     policy.require(Audience::Channel(own.clone()), stable_policy(REBUILD));
-    let promoted = world.chuck_moves(&PromoteAsk {
+    let promoted = world.casey_moves(&PromoteAsk {
         branch: bolt.clone(),
         component: Some(ComponentName::new("lib")),
         channel: own.name,

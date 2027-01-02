@@ -107,7 +107,7 @@ jobs:
     fn reading_differs_at_its_first_line() {
         let had = WRITTEN
             .replace("branches: [main, 'bolt/**']", "branches: [main]")
-            .replace("drive: ${{ vars.TIMBER_DRIVE }}", "drive: deneb");
+            .replace("drive: ${{ vars.TIMBER_DRIVE }}", "drive: example");
         let at = differs(read_text(&had));
         assert_eq!(
             at,

@@ -31,7 +31,7 @@ use crate::scratch::{self, Scratch};
 
 /// The machine's component, its one output, a closure file, and the
 /// machine.
-const COMPONENT: &str = "swancloud-srv";
+const COMPONENT: &str = "example-srv";
 const MACHINE: &str = "srv";
 
 /// The version applied, whose `'` the mark script quotes.
@@ -48,8 +48,8 @@ fn root() -> String {
 /// The repository the checkout is of, as the marker's path names it.
 fn repository() -> RepositoryName {
     RepositoryName {
-        owner: "afterthought".into(),
-        name: "swancloud".into(),
+        owner: "example".into(),
+        name: "fleet".into(),
     }
 }
 
@@ -187,7 +187,7 @@ impl Fleet {
     /// The directory the machine keeps the marker of `srv` in.
     fn markers(&self) -> PathBuf {
         self.machine
-            .join("state/timber/markers/afterthought/swancloud")
+            .join("state/timber/markers/example/fleet")
             .join(COMPONENT)
     }
 
@@ -272,8 +272,8 @@ fn the_machine_switched_from_the_revisions_worktree_holds_its_marker_whole_and_c
     let (what, said) = unreadable(fleet.target.apply(&srv(), &version, &Given::none()));
     assert_eq!(
         what,
-        "the marker ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/afterthought/swancloud/\
-         swancloud-srv/srv.json on srv"
+        "the marker ${XDG_STATE_HOME:-$HOME/.local/state}/timber/markers/example/fleet/\
+         example-srv/srv.json on srv"
     );
     let written = format!(
         "the switch to {} was made, and the marker could not be written: ",

@@ -94,7 +94,7 @@ and the version. Each SHALL be answered before the CLI runs.
 
 #### Scenario: Another repository's version
 
-- **WHEN** the index names the publishing repository `someone/else` and the checkout is `madswan-dev/dashboards`
+- **WHEN** the index names the publishing repository `someone/else` and the checkout is `example/dashboards`
 - **THEN** apply is refused naming both, and the CLI is not run
 
 ### Requirement: Apply reads the version's identifiers from the CLI's dry run
@@ -144,8 +144,8 @@ name the checkout's repository.
 
 #### Scenario: The marker's identifier
 
-- **WHEN** apply runs for the installation `deneb` of the component `dashboards` in the checkout of `madswan-dev/dashboards`
-- **THEN** the marker it writes has the identifier `timber-` and the first 32 hexadecimal characters of the SHA-256 of `madswan-dev/dashboards/dashboards/deneb`
+- **WHEN** apply runs for the installation `production` of the component `dashboards` in the checkout of `example/dashboards`
+- **THEN** the marker it writes has the identifier `timber-` and the first 32 hexadecimal characters of the SHA-256 of `example/dashboards/dashboards/production`
 
 ### Requirement: The marker's description is its record
 
@@ -320,8 +320,8 @@ alone, and SHALL name Dash0 and its CLI only under `profiles/target/`
 
 #### Scenario: An installation names the Dash0 target
 
-- **WHEN** the installation `deneb` writes `target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "deneb", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }`
-- **THEN** apply reaches the Dash0 target with `deneb`'s settings
+- **WHEN** the installation `production` writes `target.dash0 = { api = "https://api.us-east-1.aws.dash0.com", dataset = "production", credential = "DASH0_DASHBOARDS", dashboards = ["dashboards"] }`
+- **THEN** apply reaches the Dash0 target with `production`'s settings
 
 ### Requirement: The credential is the installation's, handed by a file in memory
 

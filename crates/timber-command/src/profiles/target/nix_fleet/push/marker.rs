@@ -231,8 +231,8 @@ mod tests {
 
     fn repository() -> RepositoryName {
         RepositoryName {
-            owner: "afterthought".into(),
-            name: "swancloud".into(),
+            owner: "example".into(),
+            name: "fleet".into(),
         }
     }
 
@@ -240,7 +240,7 @@ mod tests {
         Installation {
             name: InstallationName::new(name),
             channel: ChannelId::new(
-                Some(ComponentName::new("swancloud-srv")),
+                Some(ComponentName::new("example-srv")),
                 ChannelName::new("stable"),
             ),
             waits: false,

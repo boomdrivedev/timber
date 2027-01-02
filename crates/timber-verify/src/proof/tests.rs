@@ -910,14 +910,14 @@ fn unshown_key_of_a_key_service_is_named_and_the_move_does_not_count() {
     assert!(!checked.holds);
 }
 
-/// [`POLICY`] with chuck, listed by a principal's id, who may test and move.
+/// [`POLICY`] with casey, listed by a principal's id, who may test and move.
 fn with_a_person() -> String {
     format!(
         r#"{POLICY}
 [roots.people]
 domain = "sha256:4c1f0b7d6c5a4938271605f4e3d2c1b0a99887766554433221100ffee9be0c1a"
 
-[signers.chuck]
+[signers.casey]
 key = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@people"
 kinds = ["test", "promotion"]
 "#
@@ -932,11 +932,11 @@ fn unshown_signer_of_a_move_in_a_persons_name_is_a_claim() {
     let mut case = Case::new();
     case.then = Some(|| Box::new(Persons));
     case.policy = with_a_person();
-    case.world.signer.stray(&SignerId::new("chuck"));
+    case.world.signer.stray(&SignerId::new("casey"));
     let one = case.world.accepted("1.0.0", 1);
     let mut promotion = case.world.promotion("beta", &one, None);
     (promotion.asker, promotion.cause) = (Asker::Person, None);
-    case.world.moves(&promotion, &one.revision, "chuck");
+    case.world.moves(&promotion, &one.revision, "casey");
     let by_a_stray = case.proof(&one);
     let mut by_nobody = by_a_stray.clone();
     by_nobody.moves[0] = by_nobody.moves[0].changed(|held| {
@@ -945,10 +945,10 @@ fn unshown_signer_of_a_move_in_a_persons_name_is_a_claim() {
     });
     for proof in [by_a_stray, by_nobody] {
         let checked = case.checks(&proof).unwrap();
-        assert!(unchecked(&checked.last.answer).contains("chuck"));
+        assert!(unchecked(&checked.last.answer).contains("casey"));
         assert_eq!(kinds(&checked), [UnshownKind::Claim]);
         assert_eq!(checked.last.signer, None);
-        assert_eq!(checked.last.person, None, "nothing shows that chuck signed");
+        assert_eq!(checked.last.person, None, "nothing shows that casey signed");
         assert!(!checked.holds);
     }
 }
@@ -963,10 +963,10 @@ fn asks(claims: &str) -> String {
 fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
     let (mut case, [_, two], _) = Case::moved();
     case.then = Some(|| Box::new(Persons));
-    case.world.signer.stray(&SignerId::new("chuck"));
-    let by_chuck = r#"{ kind = "test", signers = ["chuck"] }"#;
-    case.policy = asks(by_chuck);
-    case.tested(&two, "chuck");
+    case.world.signer.stray(&SignerId::new("casey"));
+    let by_casey = r#"{ kind = "test", signers = ["casey"] }"#;
+    case.policy = asks(by_casey);
+    case.tested(&two, "casey");
     let checked = case.checked(&two).unwrap();
     unchecked(of_kind(&checked, ClaimKind::Test)[0]);
     assert!(unchecked(&checked.last.answer).contains("test"));
@@ -975,7 +975,7 @@ fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
 
     // It hides no refusal for another claim that lacks.
     let policy = asks(&format!(
-        "{by_chuck}, {{ kind = \"review\", signers = [\"ada\"] }}"
+        "{by_casey}, {{ kind = \"review\", signers = [\"ada\"] }}"
     ));
     let (ada, _) = REVIEW.split_once("[channels").unwrap();
     case.policy = format!("{policy}{ada}");
@@ -990,16 +990,16 @@ fn unshown_test_of_a_person_that_the_policy_asks_for_refuses_no_move() {
 fn unshown_test_of_a_person_that_nothing_asks_for_changes_nothing() {
     let (mut case, [_, two], _) = Case::moved();
     case.then = Some(|| Box::new(Persons));
-    case.world.signer.stray(&SignerId::new("chuck"));
+    case.world.signer.stray(&SignerId::new("casey"));
     case.policy = with_a_person();
-    case.tested(&two, "chuck");
+    case.tested(&two, "casey");
     let checked = case.checked(&two).unwrap();
     unchecked(of_kind(&checked, ClaimKind::Test)[0]);
     assert_eq!(checked.last.answer, Answer::Counts);
     assert_eq!(kinds(&checked), []);
     assert!(checked.holds);
 
-    // A test is asked for, and by another signer than chuck.
+    // A test is asked for, and by another signer than casey.
     let (ada, _) = REVIEW.split_once("[channels").unwrap();
     let ada = ada.replace("review\"]", "test\"]");
     let by_ada = asks(r#"{ kind = "test", signers = ["ada"] }"#);
@@ -1189,8 +1189,8 @@ fn told_as_three_values_of_answer() {
     case.tested(&one, "stranger");
     case.then = Some(|| Box::new(Persons));
     case.policy = with_a_person();
-    case.world.signer.stray(&SignerId::new("chuck"));
-    case.tested(&one, "chuck");
+    case.world.signer.stray(&SignerId::new("casey"));
+    case.tested(&one, "casey");
     let checked = case.checked(&one).unwrap();
     let json = serde_json::to_value(&checked).unwrap();
     let answers: BTreeSet<&str> = json["claims"]

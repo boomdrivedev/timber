@@ -2,7 +2,7 @@
 //! checkouts on one host: a bare remote and two clones of it in a scratch
 //! directory, the drive's store and the host's own ledger in one state
 //! directory between them. The policy pins the host's own domain and lists
-//! `chuck`, its owner, whose plain key signs each move. Checkout A
+//! `casey`, its owner, whose plain key signs each move. Checkout A
 //! records moves of `rc` that the owner signed, which wait, since the
 //! host's ledger holds no head of the store: the chain holds them, and the
 //! layout names no `rc`. They wait until a head that a machine's key
@@ -61,13 +61,13 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 /// Machine A, with two versions of the repository's one component landed,
 /// tagged and put in its layout, each index carrying the desk's
 /// provenance; machine B, a second clone with an empty layout and no key,
-/// on the same host; `chuck`, the owner of the host's domain; and the two
-/// versions' indexes. The policy names the desk for provenance and `chuck`
+/// on the same host; `casey`, the owner of the host's domain; and the two
+/// versions' indexes. The policy names the desk for provenance and `casey`
 /// for a promotion, and holds `rc`.
 struct Two {
     a: Machine,
     b: Machine,
-    chuck: Person,
+    casey: Person,
     /// The desk's public key, which signs machine A's heads.
     desk: KeyLine,
     indexes: [Digest; 2],
@@ -78,7 +78,7 @@ fn two() -> Two {
     let scratch = Scratch::new();
     scratch.named("agentplot/promote");
     let state = scratch.path().join("state");
-    let chuck = Person::owning(&host_ledger(&state), 1);
+    let casey = Person::owning(&host_ledger(&state), 1);
     let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).expect("an Ed25519 key");
     let repo = scratch.repo.clone();
     repo.write(
@@ -87,7 +87,7 @@ fn two() -> Two {
             "outputs = [\"site\"]\n\n[projections]\nsite = \"file\"\n\n{}\
              [signers.{DESK}]\nssh = \"{}\"\nkinds = [\"provenance\"]\n\n\
              [channels.rc]\nrequire = [{{ kind = \"provenance\", signers = [\"{DESK}\"] }}]\n",
-            chuck.listed("chuck"),
+            casey.listed("casey"),
             key.public_key().to_openssh().unwrap()
         ),
     );
@@ -138,7 +138,7 @@ fn two() -> Two {
     Two {
         a,
         b,
-        chuck,
+        casey,
         desk: KeyLine::new(key.public_key().to_openssh().unwrap()),
         indexes: indexes.try_into().unwrap(),
         _scratch: scratch,
@@ -191,23 +191,23 @@ fn an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them() {
     let Two {
         a,
         b,
-        chuck,
+        casey,
         indexes: [first, second],
         _scratch,
         ..
     } = two();
     let before = files(&b.layout());
-    let (code, printed) = a.moved_by(&chuck, &["promote", "0.1.0", "--to", "rc"]);
+    let (code, printed) = a.moved_by(&casey, &["promote", "0.1.0", "--to", "rc"]);
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("rc's move is recorded"), "{printed}");
     assert!(
-        printed.contains("signed by chuck") && printed.contains("it waits for a head of the store"),
+        printed.contains("signed by casey") && printed.contains("it waits for a head of the store"),
         "{printed}"
     );
     assert_eq!(named(&a), None, "a move that waits moved the name");
     // A second move follows the first in the chain, which waits too.
     let (code, printed) = a.moved_by(
-        &chuck,
+        &casey,
         &["promote", "0.2.0", "--to", "rc", "--from", "0.1.0"],
     );
     assert_eq!(code, 0, "{printed}");
@@ -219,7 +219,7 @@ fn an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them() {
     writes_unsigned_head(&a);
     let domain = timber_core::domain::read(&a.ledger().entries().unwrap())
         .unwrap()
-        .expect("chuck's domain");
+        .expect("casey's domain");
     assert_eq!(
         domain.counted_heads,
         [],
@@ -257,20 +257,20 @@ fn an_owners_moves_wait_until_a_head_that_a_machines_key_signed_holds_them() {
 fn an_owners_move_counts_for_good_with_its_record_where_the_hosts_key_is_a_machines() {
     let Two {
         a,
-        chuck,
+        casey,
         desk,
         indexes: [first, _],
         _scratch,
         ..
     } = two();
-    chuck.adds_machine(&a.ledger(), DESK, &desk);
-    let (code, printed) = a.moved_by(&chuck, &["promote", "0.1.0", "--to", "rc"]);
+    casey.adds_machine(&a.ledger(), DESK, &desk);
+    let (code, printed) = a.moved_by(&casey, &["promote", "0.1.0", "--to", "rc"]);
     assert_eq!(code, 0, "{printed}");
     assert!(printed.contains("it counts for good"), "{printed}");
     assert_eq!(named(&a), Some(first));
     let domain = timber_core::domain::read(&a.ledger().entries().unwrap())
         .unwrap()
-        .expect("chuck's domain");
+        .expect("casey's domain");
     assert_eq!(domain.uncounted_heads, []);
     assert!(!domain.counted_heads.is_empty(), "no head was written");
 }

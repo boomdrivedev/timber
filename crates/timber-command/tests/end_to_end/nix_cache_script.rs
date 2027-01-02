@@ -308,9 +308,9 @@ fn on_cachix() -> Value {
     })
 }
 
-/// The fleet's attic cache `fleet:swancloud`.
+/// The fleet's attic cache `fleet:example`.
 fn on_attic() -> Value {
-    json!({ "attic": "fleet:swancloud", "build": "packages", "list": LIST })
+    json!({ "attic": "fleet:example", "build": "packages", "list": LIST })
 }
 
 /// `table` with `key` set to `value`, or removed where `value` is null.
@@ -346,8 +346,8 @@ fn no_cache_named_is_refused() {
 #[test]
 fn both_caches_are_refused_naming_cachix() {
     assert_eq!(
-        refused_before_any_run(with(on_cachix(), "attic", json!("fleet:swancloud"))),
-        "nix_cache: installation cache-darwin of flake names attic fleet:swancloud and cachix \
+        refused_before_any_run(with(on_cachix(), "attic", json!("fleet:example"))),
+        "nix_cache: installation cache-darwin of flake names attic fleet:example and cachix \
          boomdrive, and the table names one cache, by attic or by cachix"
     );
 }
@@ -355,8 +355,8 @@ fn both_caches_are_refused_naming_cachix() {
 #[test]
 fn an_attic_with_no_server_is_refused() {
     assert_eq!(
-        refused_before_any_run(with(on_attic(), "attic", json!("swancloud"))),
-        "nix_cache: attic is swancloud, and attic is <server>:<cache>, the cache as attic's own \
+        refused_before_any_run(with(on_attic(), "attic", json!("example"))),
+        "nix_cache: attic is example, and attic is <server>:<cache>, the cache as attic's own \
          command names it, its server beginning with no -"
     );
 }
@@ -443,20 +443,20 @@ fn applied_with_list(list: &str) -> (SeamResult<()>, World) {
 
 #[test]
 fn a_list_the_version_lacks_is_refused() {
-    let (answer, world) = applied_with_list("swancloud-srv");
+    let (answer, world) = applied_with_list("example-srv");
     assert_eq!(
         unread(answer),
-        "nix_cache: version 0.4.0 holds no file of the output swancloud-srv, which list names"
+        "nix_cache: version 0.4.0 holds no file of the output example-srv, which list names"
     );
     assert_eq!(world.runs(), 0, "a stand-in ran");
 }
 
 #[test]
 fn a_list_outside_the_folder_of_files_is_refused() {
-    let (answer, world) = applied_with_list("../swancloud-srv");
+    let (answer, world) = applied_with_list("../example-srv");
     assert_eq!(
         unread(answer),
-        "nix_cache: list is ../swancloud-srv, and list is the name of one of the component's \
+        "nix_cache: list is ../example-srv, and list is the name of one of the component's \
          outputs, whose file is the version's list"
     );
     assert_eq!(world.runs(), 0, "a stand-in ran");
@@ -657,7 +657,7 @@ fn the_made_list_is_pushed_to_attic() {
     let programs: Vec<&str> = ran.iter().map(|r| r.program.as_str()).collect();
     assert_eq!(programs, ["nix", "nix", "nix", "attic"]);
     let attic = &ran[3];
-    assert_eq!(attic.args, ["push", "fleet:swancloud", FLUME, LAUNCHER]);
+    assert_eq!(attic.args, ["push", "fleet:example", FLUME, LAUNCHER]);
     assert_eq!(attic.var("CACHIX_AUTH_TOKEN"), None);
     for run in &ran {
         assert!(

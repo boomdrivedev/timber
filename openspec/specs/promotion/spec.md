@@ -189,7 +189,7 @@ and for no suite, check or soak of the channel again (`move-checks`,
 
 #### Scenario: Back once the soak ended
 
-- **WHEN** `stable` requires a soak of `staging`, moved from `0.1.0` to `0.2.0`, a failed apply on `staging` then ended the soak, and `chuck` promotes `stable` back
+- **WHEN** `stable` requires a soak of `staging`, moved from `0.1.0` to `0.2.0`, a failed apply on `staging` then ended the soak, and `casey` promotes `stable` back
 - **THEN** the chain holds the move to `0.1.0`, which names no claim of the channel's own
 
 ### Requirement: A bound channel takes only versions its bound channel held
@@ -268,13 +268,13 @@ other signer SHALL be refused naming who may sign.
 
 #### Scenario: A channel that names a team
 
-- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `timber promote --signed` is given a move of `stable` that `chuck`, a member that may claim a promotion, signed
+- **WHEN** the policy for `stable` names the team `@release` as its approvers, and `timber promote --signed` is given a move of `stable` that `casey`, a member that may claim a promotion, signed
 - **THEN** the record is refused naming `stable` and `@release`, and nothing is appended
 
 #### Scenario: An asker the policy does not name
 
-- **WHEN** the policy for `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and `timber promote --signed` is given a move of `stable` that `dana` signed
-- **THEN** the record is refused naming `dana` and `chuck`, and nothing is appended
+- **WHEN** the policy for `stable` names no approvers and lets `casey` alone among members sign a person's move of it, and `timber promote --signed` is given a move of `stable` that `dana` signed
+- **THEN** the record is refused naming `dana` and `casey`, and nothing is appended
 
 #### Scenario: A channel that names no approvers
 
@@ -348,8 +348,8 @@ SHALL countersign it (`only-the-gate-accepts-or-promotes`).
 
 #### Scenario: A person moves a given stable
 
-- **WHEN** the policy writes no line under `stable` and lists `chuck` as a member that may claim a promotion, and `chuck` signs the move `timber promote` asked of a version `beta` has held
-- **THEN** `timber promote --signed` moves `stable`, its claim the one `chuck` signed, naming `person` as the asker's kind and no cause
+- **WHEN** the policy writes no line under `stable` and lists `casey` as a member that may claim a promotion, and `casey` signs the move `timber promote` asked of a version `beta` has held
+- **THEN** `timber promote --signed` moves `stable`, its claim the one `casey` signed, naming `person` as the asker's kind and no cause
 
 #### Scenario: A host the policy does not let promote
 
@@ -436,7 +436,7 @@ or, asked to where the channel is, the chain it walked
 
 #### Scenario: stable asked
 
-- **WHEN** `stable` is at `0.1.0`, `chuck` is its approver, and `timber promote 0.2.0 --to stable` runs for a version `beta` has held
+- **WHEN** `stable` is at `0.1.0`, `casey` is its approver, and `timber promote 0.2.0 --to stable` runs for a version `beta` has held
 - **THEN** the answer is the move of `stable` from `0.1.0` to `0.2.0`, naming the head as its predecessor, the policy's revision and the claims that satisfied it, and the statement to sign; nothing is signed, appended or attached, and `stable`'s name does not move
 
 #### Scenario: Asked twice
@@ -494,14 +494,14 @@ written, never signing it again or adding a signature
 (`timber-signs-only-what-its-own-party-observed`, 33). Nothing SHALL
 countersign it.
 
-#### Scenario: chuck's yes recorded
+#### Scenario: casey's yes recorded
 
-- **WHEN** `chuck` signs the move `timber promote 0.2.0 --to stable` answered, and `timber promote --signed` is given it
+- **WHEN** `casey` signs the move `timber promote 0.2.0 --to stable` answered, and `timber promote --signed` is given it
 - **THEN** the chain's head is that envelope byte for byte, `stable` names `0.2.0` once the move counts for good, and the host's signer signed nothing
 
 #### Scenario: A signed move changed after signing
 
-- **WHEN** `timber promote --signed` is given a move `chuck` signed, whose payload was changed after it was signed
+- **WHEN** `timber promote --signed` is given a move `casey` signed, whose payload was changed after it was signed
 - **THEN** it is refused naming `stable`'s approvers, and nothing is appended
 
 ### Requirement: A signed move whose predecessor is no longer the head is refused
@@ -514,8 +514,8 @@ retried, and the member SHALL sign a move asked again (35, 105,
 
 #### Scenario: Another move got there first
 
-- **WHEN** `chuck` signed a move of `stable` from `0.1.0`, and before it is recorded `dana`'s move of `stable` to `0.3.0` is recorded
-- **THEN** `timber promote --signed` with `chuck`'s move is refused naming `dana`'s move as the head, the drive store is asked to append nothing, and `stable` stays at `0.3.0`
+- **WHEN** `casey` signed a move of `stable` from `0.1.0`, and before it is recorded `dana`'s move of `stable` to `0.3.0` is recorded
+- **THEN** `timber promote --signed` with `casey`'s move is refused naming `dana`'s move as the head, the drive store is asked to append nothing, and `stable` stays at `0.3.0`
 
 ### Requirement: A signed move is judged at the landed head when it is recorded
 
@@ -526,7 +526,7 @@ wanting (65, `the-policy-is-read-from-a-landed-revision`).
 
 #### Scenario: A policy landed between the ask and the record
 
-- **WHEN** `chuck` signs a move of `stable` to `0.2.0` asked at one revision, and the branch then lands a revision whose policy for `stable` requires a review `0.2.0` does not carry
+- **WHEN** `casey` signs a move of `stable` to `0.2.0` asked at one revision, and the branch then lands a revision whose policy for `stable` requires a review `0.2.0` does not carry
 - **THEN** `timber promote --signed` is refused naming the review, and nothing is appended
 
 ### Requirement: A signed person's move that names a cause is refused
@@ -538,7 +538,7 @@ since a person's move follows the member who signed it
 
 #### Scenario: A member's move that names a cause
 
-- **WHEN** `timber promote --signed` is given a move of `stable` that `chuck`, its approver, signed, which names a publish as its cause
+- **WHEN** `timber promote --signed` is given a move of `stable` that `casey`, its approver, signed, which names a publish as its cause
 - **THEN** it is refused naming the cause, saying a person's move names none, and nothing is appended
 
 ### Requirement: A move's appends stop at the first the drive store refuses
@@ -572,17 +572,17 @@ approvers, and its answer SHALL name a change that waits
 
 #### Scenario: Asked while a change waits
 
-- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and `timber promote 0.2.0 --to stable` runs
-- **THEN** the answer is the move for a member to sign and names the change that waits, with `chuck` as who may sign it
+- **WHEN** `stable`'s counted approver is `casey`, the head adds `alice` with no signed policy over it, and `timber promote 0.2.0 --to stable` runs
+- **THEN** the answer is the move for a member to sign and names the change that waits, with `casey` as who may sign it
 
 #### Scenario: Recorded by an approver of the head alone
 
 - **WHEN** the same change waits, and `timber promote --signed` is given a move of `stable` that `alice` signed
-- **THEN** the record is refused naming `alice`, `chuck` and the head's revision as the change that waits, and nothing is appended
+- **THEN** the record is refused naming `alice`, `casey` and the head's revision as the change that waits, and nothing is appended
 
 #### Scenario: Recorded once the change is signed
 
-- **WHEN** the drive store then holds `chuck`'s signed policy over the head, and the move `alice` signed is recorded
+- **WHEN** the drive store then holds `casey`'s signed policy over the head, and the move `alice` signed is recorded
 - **THEN** `stable` moves, its head the move `alice` signed, and the answer names no change that waits
 
 ### Requirement: A walked chain counts a person's move through the counted approvers
@@ -627,13 +627,13 @@ appended.
 
 #### Scenario: Recorded, and waiting
 
-- **WHEN** `chuck`, whose key stands, signs a move of `stable` to `0.2.0`, and it is recorded
+- **WHEN** `casey`, whose key stands, signs a move of `stable` to `0.2.0`, and it is recorded
 - **THEN** the chain's head is that move, the answer says it waits for its store's head, and `stable`'s name in the store has not moved
 
 #### Scenario: A revoked key
 
-- **WHEN** `chuck`'s key was revoked at entry 35, and a move signed with it is given to be recorded
-- **THEN** it is refused naming `chuck`, the fingerprint and entry 35, and the chain is unchanged
+- **WHEN** `casey`'s key was revoked at entry 35, and a move signed with it is given to be recorded
+- **THEN** it is refused naming `casey`, the fingerprint and entry 35, and the chain is unchanged
 
 ### Requirement: The store follows a person's move once it counts for good
 
@@ -645,13 +645,13 @@ answer SHALL say why
 
 #### Scenario: The head enters the ledger
 
-- **WHEN** `chuck`'s move of `stable` to `0.2.0` waits, a head that holds it then enters the ledger with the key standing, and `timber promote 0.2.0 --to stable` runs
+- **WHEN** `casey`'s move of `stable` to `0.2.0` waits, a head that holds it then enters the ledger with the key standing, and `timber promote 0.2.0 --to stable` runs
 - **THEN** the move's claim is attached to `0.2.0`'s index, `stable`'s name moves to it, nothing is signed, and the chain holds nothing new
 
 #### Scenario: A head of a policy's move above it
 
-- **WHEN** `chuck`'s move of `beta` waits, and `timber follow` then appends the policy's move of `beta` to `0.3.0`
-- **THEN** `beta`'s name moves to `0.3.0`, and `chuck`'s claim is attached only once it counts for good
+- **WHEN** `casey`'s move of `beta` waits, and `timber follow` then appends the policy's move of `beta` to `0.3.0`
+- **THEN** `beta`'s name moves to `0.3.0`, and `casey`'s claim is attached only once it counts for good
 
 ### Requirement: A signed move given again is answered, not refused
 
@@ -680,7 +680,7 @@ stay where the last move that counted left it.
 
 #### Scenario: The same version signed again
 
-- **WHEN** `stable`'s head is `chuck`'s move to `0.2.0`, whose key was revoked before any head held it, and `timber promote 0.2.0 --to stable` runs
+- **WHEN** `stable`'s head is `casey`'s move to `0.2.0`, whose key was revoked before any head held it, and `timber promote 0.2.0 --to stable` runs
 - **THEN** the answer is a move of `stable` to `0.2.0` naming that head as its predecessor, and not that `stable` is there
 
 #### Scenario: Signed by another approver

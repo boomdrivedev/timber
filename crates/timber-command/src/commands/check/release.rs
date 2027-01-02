@@ -1157,8 +1157,8 @@ mod tests {
                 domain: timber_seams::Digest::of(b"the first entry"),
             }),
             ..signer(
-                "chuck",
-                &format!("{}@acme", timber_seams::Digest::of(b"chuck")),
+                "casey",
+                &format!("{}@acme", timber_seams::Digest::of(b"casey")),
                 &[ClaimKind::Promotion],
             )
         };

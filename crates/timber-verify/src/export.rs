@@ -2234,7 +2234,7 @@ mod tests {
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
     #[test]
     fn step_signed_policy_as_signed_holds() {
-        let signed = policy_signed(2, &index(9), "chuck");
+        let signed = policy_signed(2, &index(9), "casey");
         let digest = Digest::parse(signed.args["digest"].as_str().unwrap()).unwrap();
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
@@ -2244,9 +2244,9 @@ mod tests {
         assert_eq!(step.digest, Some(digest));
         assert!(steps[0].signed.is_some(), "{steps:?}");
         let signers: Vec<Box<dyn Signer>> = vec![Box::new(FakeSigner::new())];
-        let given = vec![listed("chuck", &[ClaimKind::PolicyChange])];
+        let given = vec![listed("casey", &[ClaimKind::PolicyChange])];
         let steps = checked(steps_of(&document, &signers, &given));
-        assert_eq!(steps[0].made_by, Some(SignerId::new("chuck")));
+        assert_eq!(steps[0].made_by, Some(SignerId::new("casey")));
         assert_eq!(steps[0].answer, Answer::Holds);
     }
 
@@ -2254,7 +2254,7 @@ mod tests {
     /// subject fails, naming both digests.
     #[test]
     fn step_signed_policy_over_another_policy_fails() {
-        let mut signed = policy_signed(2, &index(9), "chuck");
+        let mut signed = policy_signed(2, &index(9), "casey");
         signed.args["policy"] = json!(index(8));
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
         let steps = read_steps(&document);
@@ -2275,8 +2275,8 @@ mod tests {
     /// envelope's digest, fails naming the claim's kind and its event's.
     #[test]
     fn step_move_held_as_a_signed_policy_fails() {
-        let mut signed = policy_signed(2, &index(9), "chuck");
-        let promotion = sealed(ClaimKind::Promotion, &index(9), "chuck");
+        let mut signed = policy_signed(2, &index(9), "casey");
+        let promotion = sealed(ClaimKind::Promotion, &index(9), "casey");
         signed.args["envelope"] = json!(encoded(&promotion));
         signed.args["digest"] = json!(promotion.digest());
         let document = timber(timber_log(1, 2, vec![signed]), Vec::new(), Vec::new());
@@ -2339,7 +2339,7 @@ mod tests {
     fn step_of_a_name_the_store_writes_no_event_under_fails_naming_it() {
         let misnamed = Event {
             name: "v2.PolicySigned".into(),
-            ..policy_signed(2, &index(9), "chuck")
+            ..policy_signed(2, &index(9), "casey")
         };
         let other = Event {
             name: "v1.Noted".into(),

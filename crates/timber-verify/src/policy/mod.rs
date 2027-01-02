@@ -79,7 +79,7 @@
 //! [roots.acme]
 //! domain = "sha256:4c1f…"
 //!
-//! [signers.chuck]
+//! [signers.casey]
 //! key = "sha256:7c2f…@acme"
 //! kinds = ["promotion"]
 //!

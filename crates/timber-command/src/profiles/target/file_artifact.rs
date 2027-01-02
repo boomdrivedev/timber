@@ -44,7 +44,7 @@ pub struct Words {
 }
 
 /// A file artifact as an answer names it, in its profile's words:
-/// `the closure file swancloud-srv@0.4.0 (sha256:…)`.
+/// `the closure file example-srv@0.4.0 (sha256:…)`.
 pub struct Named<'a>(pub &'a Artifact, pub Words);
 
 impl fmt::Display for Named<'_> {

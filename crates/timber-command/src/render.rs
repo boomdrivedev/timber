@@ -241,7 +241,7 @@ pub fn utc(seconds: u64) -> String {
 }
 
 /// What a change of a channel's approvers that waits does, and who may
-/// sign it: `adds alice; signed by one of chuck`.
+/// sign it: `adds alice; signed by one of casey`.
 pub fn changed(waits: &Waits) -> String {
     let mut parts = Vec::new();
     for (verb, listed) in [

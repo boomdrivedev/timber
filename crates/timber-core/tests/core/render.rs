@@ -1238,19 +1238,19 @@ fn acme() -> timber_seams::Root {
     }
 }
 
-/// `chuck`, listed with the root `acme` as the consumer's file lists a
+/// `casey`, listed with the root `acme` as the consumer's file lists a
 /// person by their principal's id, and scripted in `fakes`' signer as the member
 /// `sha256:7c2f…` under it.
-fn chuck_a_member(fakes: &Fakes) -> NamedSigner {
+fn casey_a_member(fakes: &Fakes) -> NamedSigner {
     fakes.member(
-        &SignerId::new("chuck"),
+        &SignerId::new("casey"),
         &timber_fakes::person(MEMBER),
         &acme(),
     );
     NamedSigner {
         root: Some(acme()),
         ..promoter(
-            "chuck",
+            "casey",
             "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f@acme",
         )
     }
@@ -1268,9 +1268,9 @@ fn desk_key() -> NamedSigner {
 fn a_members_person_promotion_holds_the_version_reading_no_other_artifacts_claims() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Person, "chuck", None);
-    let chuck = chuck_a_member(&fakes);
-    let required = files_given(&fakes, &located, vec![chuck]);
+    moved_in(&fakes, &located, Asker::Person, "casey", None);
+    let casey = casey_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![casey]);
     let on_index = fakes.store.claims_of(&located.index).unwrap();
     let on_artifact = own_claims(&fakes, &located);
     let before = fakes.store.calls().len();
@@ -1314,13 +1314,13 @@ fn a_host_keys_person_promotion_is_refused_naming_it_and_that_a_member_signs() {
 fn a_members_signature_told_as_made_in_a_run_is_refused_naming_it_and_the_run() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Person, "chuck", Some(&on_main()));
-    let chuck = chuck_a_member(&fakes);
-    let required = files_given(&fakes, &located, vec![chuck]);
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    moved_in(&fakes, &located, Asker::Person, "casey", Some(&on_main()));
+    let casey = casey_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![casey]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["casey"]);
     assert_eq!(
         words,
-        "chuck signed a person's move in a run on main at p1b11s4, \
+        "casey signed a person's move in a run on main at p1b11s4, \
          and a CI job never signs a person's move"
     );
 }
@@ -1359,10 +1359,10 @@ fn a_ci_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
 fn a_persons_promotion_whose_claim_names_another_revision_is_refused_naming_both() {
     let fakes = Fakes::new();
     let located = published_at(&fakes.store, "7b0e3d9");
-    moved_in(&fakes, &located, Asker::Person, "chuck", None);
-    let chuck = chuck_a_member(&fakes);
-    let required = files_given(&fakes, &located, vec![chuck]);
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    moved_in(&fakes, &located, Asker::Person, "casey", None);
+    let casey = casey_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![casey]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["casey"]);
     assert_eq!(words, another_revision("p1b11s4", "7b0e3d9"));
 }
 
@@ -1386,25 +1386,25 @@ fn a_promotion_whose_claim_names_the_indexs_revision_holds_the_version() {
 
     let fakes = Fakes::new();
     let located = published_at(&fakes.store, "p1b11s4");
-    moved_in(&fakes, &located, Asker::Person, "chuck", None);
-    let chuck = chuck_a_member(&fakes);
-    let required = files_given(&fakes, &located, vec![chuck]);
+    moved_in(&fakes, &located, Asker::Person, "casey", None);
+    let casey = casey_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![casey]);
     assert_eq!(judged_for(&fakes, "main", &required, &located), Ok(vec![]));
 }
 
 // Requirement: A layout counts a person's promotion by the host's copy of the
 // ledger; A layout that needs a ledger the host lacks is unreadable
 
-/// `pkg` 1.1.0, `chuck`'s promotion of it, and the claims a consumer's file
-/// that names him requires.
-fn chucks_promotion(fakes: &Fakes) -> (Located, Envelope, Vec<RequiredClaim>) {
+/// `pkg` 1.1.0, `casey`'s promotion of it, and the claims a consumer's file
+/// that names them requires.
+fn caseys_promotion(fakes: &Fakes) -> (Located, Envelope, Vec<RequiredClaim>) {
     let located = published(&fakes.store, "pkg", "1.1.0");
-    let act = moved_in(fakes, &located, Asker::Person, "chuck", None);
-    let required = files_given(fakes, &located, vec![chuck_a_member(fakes)]);
+    let act = moved_in(fakes, &located, Asker::Person, "casey", None);
+    let required = files_given(fakes, &located, vec![casey_a_member(fakes)]);
     (located, act, required)
 }
 
-/// `chuck`'s key revoked since: his promotion that the drive's store holds,
+/// `casey`'s key revoked since: their promotion that the drive's store holds,
 /// which counts for good, holds the version, and so does one that waits;
 /// one the store holds not is told by the key, and refused naming its
 /// fingerprint and the revocation's entry.
@@ -1413,7 +1413,7 @@ fn a_persons_promotion_of_a_key_revoked_since_counts_only_where_the_store_holds_
     let member = timber_fakes::person(MEMBER);
     for standing in [Standing::ForGood { entry: 20 }, Standing::Waits] {
         let fakes = Fakes::new();
-        let (located, act, required) = chucks_promotion(&fakes);
+        let (located, act, required) = caseys_promotion(&fakes);
         let beta = timber_seams::ChannelId::new(
             Some(timber_seams::ComponentName::new("pkg")),
             timber_seams::ChannelName::new("beta"),
@@ -1429,9 +1429,9 @@ fn a_persons_promotion_of_a_key_revoked_since_counts_only_where_the_store_holds_
     }
 
     let fakes = Fakes::new();
-    let (located, _, required) = chucks_promotion(&fakes);
+    let (located, _, required) = caseys_promotion(&fakes);
     fakes.keys.revokes(&acme().domain, &member.key, 35);
-    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["chuck"]);
+    let words = uncounted(judged_for(&fakes, "main", &required, &located), &["casey"]);
     let key = timber_core::domain::fingerprint(&member.key);
     assert!(
         words.contains(&key) && words.contains("entry 35"),
@@ -1439,21 +1439,21 @@ fn a_persons_promotion_of_a_key_revoked_since_counts_only_where_the_store_holds_
     );
 }
 
-/// A consumer whose file requires a promotion by `chuck` under a domain
+/// A consumer whose file requires a promotion by `casey` under a domain
 /// that the host holds no ledger of: the judging answers nothing, unreadable
-/// naming `chuck`, the root and the domain.
+/// naming `casey`, the root and the domain.
 #[test]
 fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
-    moved_in(&fakes, &located, Asker::Person, "chuck", None);
-    let chuck = chuck_a_member(&fakes);
+    moved_in(&fakes, &located, Asker::Person, "casey", None);
+    let casey = casey_a_member(&fakes);
     fakes.keys.fault(
         timber_fakes::KeysOp::Standing,
         Fault::Unreadable("this host is attached to no account".into()),
         Times::Once,
     );
-    let required = files_given(&fakes, &located, vec![chuck]);
+    let required = files_given(&fakes, &located, vec![casey]);
     let on_index = fakes.store.claims_of(&located.index).unwrap();
     match judge(
         &fakes.seams(),
@@ -1465,7 +1465,7 @@ fn a_layout_that_needs_a_ledger_the_host_lacks_is_unreadable() {
         &Publisher::of(&fakes.seams(), &located.index),
     ) {
         Err(SeamError::Unreadable(not)) => {
-            for part in ["chuck", "acme", acme().domain.as_str()] {
+            for part in ["casey", "acme", acme().domain.as_str()] {
                 assert!(not.what.contains(part), "{}", not.what);
             }
         }
@@ -1482,17 +1482,17 @@ fn two_promotions_each_counting_for_nothing_are_both_named_and_why() {
     let fakes = Fakes::new();
     let located = published(&fakes.store, "pkg", "1.1.0");
     moved_in(&fakes, &located, Asker::Ci, "main", None);
-    moved_in(&fakes, &located, Asker::Person, "chuck", Some(&on_main()));
-    let chuck = chuck_a_member(&fakes);
-    let required = files_given(&fakes, &located, vec![main_workflow(), chuck]);
+    moved_in(&fakes, &located, Asker::Person, "casey", Some(&on_main()));
+    let casey = casey_a_member(&fakes);
+    let required = files_given(&fakes, &located, vec![main_workflow(), casey]);
     let words = uncounted(
         judged_for(&fakes, "main", &required, &located),
-        &["main", "chuck"],
+        &["main", "casey"],
     );
     assert_eq!(
         words,
         "main's move was made in no run, and the policy's move counts only made in a run on main; \
-         chuck signed a person's move in a run on main at p1b11s4, \
+         casey signed a person's move in a run on main at p1b11s4, \
          and a CI job never signs a person's move"
     );
 }

@@ -316,8 +316,8 @@ a workflow, and its code for this SHALL name no GitHub
 
 #### Scenario: What runs each installation
 
-- **WHEN** the policy declares `live` of `site` and `preview` of `api`, each run by `ci = "github-actions"`, and `deneb` run by `kind = "timber/apply"`
-- **THEN** the core gives `preview` of `api` and then `live` of `site`, each with the CI service `github-actions` as what runs it, and not `deneb`, whose target it asks nothing
+- **WHEN** the policy declares `live` of `site` and `preview` of `api`, each run by `ci = "github-actions"`, and `production` run by `kind = "timber/apply"`
+- **THEN** the core gives `preview` of `api` and then `live` of `site`, each with the CI service `github-actions` as what runs it, and not `production`, whose target it asks nothing
 
 #### Scenario: The core's code names no GitHub
 

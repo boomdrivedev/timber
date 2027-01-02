@@ -766,8 +766,8 @@ channel bound to another SHALL name the channel it is bound to (83).
 
 #### Scenario: A channel that names no approvers
 
-- **WHEN** policy-for is asked for `stable`, which names no approvers, and the policy lets `main`, a workflow, and `chuck` and `dana`, members, claim a promotion
-- **THEN** it answers that `stable` names no approvers, and `chuck` and `dana` as the signers that may sign a person's move of it
+- **WHEN** policy-for is asked for `stable`, which names no approvers, and the policy lets `main`, a workflow, and `casey` and `dana`, members, claim a promotion
+- **THEN** it answers that `stable` names no approvers, and `casey` and `dana` as the signers that may sign a person's move of it
 
 ### Requirement: The policy answers the channels in force
 
@@ -1490,7 +1490,7 @@ identity SHALL be answered with no member
 
 #### Scenario: A member read back
 
-- **WHEN** verify's answer naming `chuck`, not expired, made by the principal `sha256:7c2f…` with a security key's touch, is written in its machine-readable form and read back
+- **WHEN** verify's answer naming `casey`, not expired, made by the principal `sha256:7c2f…` with a security key's touch, is written in its machine-readable form and read back
 - **THEN** it is the same answer
 
 #### Scenario: A key's signature
@@ -1772,8 +1772,8 @@ channel that names none. An unreadable policy SHALL be unreadable.
 
 #### Scenario: A policy with one root
 
-- **WHEN** the policy at a revision names the root `acme` and lists `chuck` as a member that may claim a promotion
-- **THEN** the answer names the digest of the policy file, `acme` with its path and the digest of its file, and `chuck` among the members
+- **WHEN** the policy at a revision names the root `acme` and lists `casey` as a member that may claim a promotion
+- **THEN** the answer names the digest of the policy file, `acme` with its path and the digest of its file, and `casey` among the members
 
 #### Scenario: A revision with no policy file
 
@@ -1841,7 +1841,7 @@ with no such change SHALL name none, written and read back.
 
 #### Scenario: An approver of the head alone
 
-- **WHEN** a person's move of `stable` signed by `alice` is refused naming `chuck` as the counted approver, and `alice` is an approver at the head, whose change waits
+- **WHEN** a person's move of `stable` signed by `alice` is refused naming `casey` as the counted approver, and `alice` is an approver at the head, whose change waits
 - **THEN** the refusal names the head's revision as the change that waits
 
 #### Scenario: A refusal with no change that waits

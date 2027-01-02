@@ -142,11 +142,11 @@ fn refused_said(answer: SeamResult<Vec<InstallationRun>>) -> String {
 fn installations_in_ci_name_what_runs_each() {
     let mut world = World::new();
     naming(&mut world, "cloudflare", "live", &["CF_PRODUCTION"]);
-    let host = naming(&mut world, "dash0", "deneb", &["DASH0_DASHBOARDS"]);
+    let host = naming(&mut world, "dash0", "production", &["DASH0_DASHBOARDS"]);
     let kind = Some(AppliedBy::Kind("timber/apply".into()));
     let declared = vec![
         installation(Some("site"), "live", "cloudflare", json!({}), in_ci()),
-        installation(Some("dashboards"), "deneb", "dash0", json!({}), kind),
+        installation(Some("dashboards"), "production", "dash0", json!({}), kind),
         installation(Some("api"), "preview", "cloudflare", json!({}), in_ci()),
     ];
     let seams = world.fakes.seams();
@@ -284,12 +284,12 @@ fn actions_two_installations_each_its_credentials() {
 #[test]
 fn actions_an_installation_a_host_applies() {
     let mut world = World::new();
-    let target = naming(&mut world, "dash0", "deneb", &["DASH0_DASHBOARDS"]);
+    let target = naming(&mut world, "dash0", "production", &["DASH0_DASHBOARDS"]);
     installed(
         &world,
         installation(
             Some("dashboards"),
-            "deneb",
+            "production",
             "dash0",
             json!({ "credential": "DASH0_DASHBOARDS" }),
             Some(AppliedBy::Kind("timber/apply".into())),

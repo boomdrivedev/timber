@@ -1390,7 +1390,7 @@ impl DomainRig for FakeDomainRig {
     }
 }
 
-/// The fake keys, whose host holds one ledger: `chuck`'s key registered at
+/// The fake keys, whose host holds one ledger: `casey`'s key registered at
 /// entry 1 and `dana`'s at 2, a head of the fake drive store at size 5 at
 /// entry 3, and the revocation of `dana`'s key at 4.
 pub struct FakeKeysRig {
@@ -1402,11 +1402,11 @@ impl FakeKeysRig {
     pub fn new() -> Self {
         let keys = FakeKeys::new(&FakeDriveStore::new());
         let domain = Digest::of(b"the fake ledger's first entry");
-        let (chuck, dana) = (
+        let (casey, dana) = (
             timber_fakes::person(domain.as_str()),
             timber_fakes::person(Digest::of(b"dana's first key event").as_str()),
         );
-        keys.holds(&domain, &chuck, 1);
+        keys.holds(&domain, &casey, 1);
         keys.holds(&domain, &dana, 2);
         keys.revokes(&domain, &dana.key, 4);
         let place = |number| Place {
@@ -1423,7 +1423,7 @@ impl FakeKeysRig {
         };
         let written = Written {
             domain,
-            stands: registered(&chuck, 1),
+            stands: registered(&casey, 1),
             revoked: registered(&dana, 2),
             revocation: Some(4),
             head: 3,

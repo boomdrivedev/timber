@@ -479,7 +479,7 @@ earlier move to the version counted (`move-checks`,
 
 #### Scenario: A move back while its soak is ended
 
-- **WHEN** `stable` requires a soak of `staging`, held `1.4.1` and is moved back to it by `chuck` after a failed apply ended the soak, and an installation on `stable` is applied
+- **WHEN** `stable` requires a soak of `staging`, held `1.4.1` and is moved back to it by `casey` after a failed apply ended the soak, and an installation on `stable` is applied
 - **THEN** the target is handed `1.4.1`
 
 ### Requirement: Apply hands the target the verified version
@@ -590,8 +590,8 @@ is shown are the same.
 
 #### Scenario: An approver taken off before the yes
 
-- **WHEN** the head of `stable` is `chuck`'s move, and a signed policy that takes `chuck` off `stable`'s approvers is recorded between the question and the yes
-- **THEN** nothing is put live, and the apply is refused naming `chuck` and who may sign
+- **WHEN** the head of `stable` is `casey`'s move, and a signed policy that takes `casey` off `stable`'s approvers is recorded between the question and the yes
+- **THEN** nothing is put live, and the apply is refused naming `casey` and who may sign
 
 #### Scenario: A head that counts no more
 
@@ -701,8 +701,8 @@ the apply naming the signer and who may sign.
 
 #### Scenario: A person's move by no approver
 
-- **WHEN** `stable` names no approvers and lets `chuck` alone among members sign a person's move of it, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
-- **THEN** the apply is refused naming `dana` and `chuck`, and the target is asked nothing
+- **WHEN** `stable` names no approvers and lets `casey` alone among members sign a person's move of it, and the head of its chain is a person's move that `dana`, another member under `acme`, signed
+- **THEN** the apply is refused naming `dana` and `casey`, and the target is asked nothing
 
 #### Scenario: A policy's move whose cause does not fit
 
@@ -795,13 +795,13 @@ signer before its run is asked (`move-checks`).
 
 #### Scenario: main's workflow signed stable's person's move
 
-- **WHEN** `stable` names no approvers, `main` may claim a promotion and is listed by main's workflow, `chuck`, a member, may claim one, and `stable`'s head is a `person` move `main` signed in a run on `main`
-- **THEN** the apply is refused naming `main` and `chuck` as who may sign a person's move of `stable`, and the target is asked nothing
+- **WHEN** `stable` names no approvers, `main` may claim a promotion and is listed by main's workflow, `casey`, a member, may claim one, and `stable`'s head is a `person` move `main` signed in a run on `main`
+- **THEN** the apply is refused naming `main` and `casey` as who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A member's person's move told as made in a run
 
-- **WHEN** `stable`'s head is a `person` move that `chuck`, its approver and a member, signed, and the signer seam tells it as made in a run on `main`
-- **THEN** the apply is refused naming `chuck` and the run, and the target is asked nothing
+- **WHEN** `stable`'s head is a `person` move that `casey`, its approver and a member, signed, and the signer seam tells it as made in a run on `main`
+- **THEN** the apply is refused naming `casey` and the run, and the target is asked nothing
 
 ### Requirement: Apply checks that a bound channel held the head's version
 
@@ -875,12 +875,12 @@ member's, naming the signer (143,
 
 #### Scenario: A member's move applied
 
-- **WHEN** the head of `stable`'s chain is a move `chuck` signed with a key of `acme`'s domain, which counts for good, and the landed head's policy lists `chuck` under `acme` as a member that may claim a promotion, `stable` naming no approvers
+- **WHEN** the head of `stable`'s chain is a move `casey` signed with a key of `acme`'s domain, which counts for good, and the landed head's policy lists `casey` under `acme` as a member that may claim a promotion, `stable` naming no approvers
 - **THEN** the target is handed the head's version
 
 #### Scenario: A root that no longer names the authority
 
-- **WHEN** the ledger of the domain that `acme` pins never held the key of `chuck`'s move at the head of `stable`
+- **WHEN** the ledger of the domain that `acme` pins never held the key of `casey`'s move at the head of `stable`
 - **THEN** the apply is refused naming the key's fingerprint and who may sign a person's move of `stable`, and the target is asked nothing
 
 #### Scenario: A person's move by a key at the head
@@ -897,8 +897,8 @@ signer is, in the one form every surface renders
 
 #### Scenario: A member's move applied names who asked
 
-- **WHEN** the head of `stable`'s chain is a person's move that `chuck`, listed as the member `sha256:7c2f…` under `acme`, signed and which counts for good, and the apply hands the target its version
-- **THEN** the answer names `person` as the head's asker's kind, `chuck` as its signer and `sha256:7c2f…` as its member, in its text and its JSON
+- **WHEN** the head of `stable`'s chain is a person's move that `casey`, listed as the member `sha256:7c2f…` under `acme`, signed and which counts for good, and the apply hands the target its version
+- **THEN** the answer names `person` as the head's asker's kind, `casey` as its signer and `sha256:7c2f…` as its member, in its text and its JSON
 
 #### Scenario: The policy's move applied names its signer
 
@@ -916,13 +916,13 @@ its first line and in its JSON
 
 #### Scenario: A counted approver's head applied while a change waits
 
-- **WHEN** `stable`'s counted approver is `chuck`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `chuck` signed
-- **THEN** the apply hands the target the head's version, and its answer names the head's revision, `alice` added and `chuck` as who may sign the change that waits
+- **WHEN** `stable`'s counted approver is `casey`, the head adds `alice` with no signed policy over it, and the head of `stable`'s chain is a move `casey` signed
+- **THEN** the apply hands the target the head's version, and its answer names the head's revision, `alice` added and `casey` as who may sign the change that waits
 
 #### Scenario: A head an approver of the head alone signed
 
 - **WHEN** the same change waits, and the head of `stable`'s chain is a move `alice` signed
-- **THEN** the apply is refused naming `alice`, `chuck` and the change that waits, and the target is asked nothing
+- **THEN** the apply is refused naming `alice`, `casey` and the change that waits, and the target is asked nothing
 
 ### Requirement: Apply refuses an address that is not the kept one
 
@@ -1182,7 +1182,7 @@ none (`the-policy-is-read-from-a-landed-revision@8dc9c8ac3849`).
 
 #### Scenario: Each other setting at the head
 
-- **WHEN** `deneb` of `dashboards` names the dataset `old` and the dashboards `overview` at the judging revision, and the dataset `new` and the dashboards `overview` and `queue` at the head
+- **WHEN** `production` of `dashboards` names the dataset `old` and the dashboards `overview` at the judging revision, and the dataset `new` and the dashboards `overview` and `queue` at the head
 - **THEN** the target is handed the dataset `new` and the dashboards `overview`
 
 #### Scenario: A landing that names no judging revision
@@ -1336,7 +1336,7 @@ asked anything, and record the refusal
 
 #### Scenario: Applied once the head is in the ledger
 
-- **WHEN** `stable`'s head is `chuck`'s move, an apply was refused while it waited, a head that holds it then enters the ledger, and the installation is applied again
+- **WHEN** `stable`'s head is `casey`'s move, an apply was refused while it waited, a head that holds it then enters the ledger, and the installation is applied again
 - **THEN** the target is handed the head's version, and the answer names the ledger's entry
 
 #### Scenario: Refused while it waits

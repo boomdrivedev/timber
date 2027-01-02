@@ -194,11 +194,11 @@ mod tests {
     #[test]
     fn a_members_answer_names_its_principal_its_key_and_its_touch() {
         let made = Made {
-            signer: SignerId::new("chuck"),
+            signer: SignerId::new("casey"),
             expired: false,
             ran: None,
             member: Some(Member {
-                principal: Digest::of(b"chuck's first key event"),
+                principal: Digest::of(b"casey's first key event"),
                 key: KeyLine::new("sk-ssh-ed25519@openssh.com AAAA"),
                 touch: true,
             }),
@@ -206,10 +206,10 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&made).unwrap(),
             json!({
-                "signer": "chuck",
+                "signer": "casey",
                 "expired": false,
                 "member": {
-                    "principal": Digest::of(b"chuck's first key event"),
+                    "principal": Digest::of(b"casey's first key event"),
                     "key": "sk-ssh-ed25519@openssh.com AAAA",
                     "touch": true,
                 },
@@ -222,7 +222,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_value(&host).unwrap(),
-            json!({ "signer": "chuck", "expired": false })
+            json!({ "signer": "casey", "expired": false })
         );
         round_trip(host);
     }

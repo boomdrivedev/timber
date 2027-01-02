@@ -205,9 +205,9 @@ pub fn build_of(output: &str, revision: &Revision) -> BuildId {
 
 /// The person every world's person's moves are signed by: a member under
 /// `acme`, whom the fake signer tells as [`MEMBER`].
-pub const CHUCK: &str = "chuck";
+pub const CASEY: &str = "casey";
 
-/// The id of `chuck`'s principal.
+/// The id of `casey`'s principal.
 pub const MEMBER: &str = "sha256:7c2fb65f4b5accae489fa673e5687fa8e62a9b105ee330bc041ebb4a8bb5750f";
 
 /// The root `acme`, as a policy over the fakes holds it.
@@ -218,10 +218,10 @@ pub fn acme() -> Root {
     }
 }
 
-/// `chuck`, listed as [`MEMBER`] under `acme`, who may claim a promotion.
-pub fn chuck() -> NamedSigner {
+/// `casey`, listed as [`MEMBER`] under `acme`, who may claim a promotion.
+pub fn casey() -> NamedSigner {
     NamedSigner {
-        id: SignerId::new(CHUCK),
+        id: SignerId::new(CASEY),
         verified_by: format!("{MEMBER}@acme"),
         kinds: vec![ClaimKind::Promotion],
         checks: vec![],
@@ -483,7 +483,7 @@ impl World {
     /// `channel`'s approvers changed by the head and no signature over it
     /// held: the first policy at `start`, landed, whose policy for the
     /// channel is the one every revision answers, and at the head
-    /// `required` naming `chuck` and `alice`, a member the fake signer
+    /// `required` naming `casey` and `alice`, a member the fake signer
     /// tells; a signature over the head is about the digest that a version
     /// published at it names
     /// (a-change-to-who-signs-a-persons-move-counts-once-an-approver-signs-it).
@@ -505,14 +505,14 @@ impl World {
         self.fakes.policy.require_at(
             &self.head,
             timber_seams::Audience::Channel(channel.clone()),
-            naming(required, vec![chuck(), alice()]),
+            naming(required, vec![casey(), alice()]),
         );
         self.fakes.policy.signs_over(
             &self.head,
             timber_seams::SignedOver {
                 policy: timber_seams::SignedOver::nothing().policy,
                 roots: vec![],
-                members: vec![chuck(), alice()],
+                members: vec![casey(), alice()],
             },
         );
     }
@@ -538,9 +538,9 @@ impl World {
     }
 
     /// A person's move `ask` asks over the world's fakes, signed by
-    /// `chuck` and recorded ([`person_moves`]).
-    pub fn chuck_moves(&self, ask: &PromoteAsk) -> SeamResult<Promoted> {
-        person_moves(&self.fakes.seams(), &self.history(), ask, CHUCK)
+    /// `casey` and recorded ([`person_moves`]).
+    pub fn casey_moves(&self, ask: &PromoteAsk) -> SeamResult<Promoted> {
+        person_moves(&self.fakes.seams(), &self.history(), ask, CASEY)
     }
 
     /// The repository, its shared history and the fakes: the policy and
@@ -617,7 +617,7 @@ impl World {
         fakes.signer.hold(&SignerId::new(HOST));
         fakes.signer.in_run(&SignerId::new(HOST), Some(&self.main));
         fakes.member(
-            &SignerId::new(CHUCK),
+            &SignerId::new(CASEY),
             &timber_fakes::person(MEMBER),
             &acme(),
         );

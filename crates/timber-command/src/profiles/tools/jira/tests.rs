@@ -177,9 +177,9 @@ fn left_out_where_the_installation_names_no_address() {
 fn left_out_is_no_deploy_whose_address_not_everyone_can_open() {
     let world = World::run_at(Site::with(&["SHOP-9"]), None);
     let mut deploy = production();
-    deploy.address = Some(InstallationAddress::new("https://deneb.internal"));
+    deploy.address = Some(InstallationAddress::new("https://shop.internal"));
     world.told(&deploy, &[Started]);
-    assert_eq!(world.held()[0]["url"], "https://deneb.internal");
+    assert_eq!(world.held()[0]["url"], "https://shop.internal");
 }
 
 // Requirement: A deploy whose version has no issue is not told to Jira

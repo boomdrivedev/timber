@@ -2228,8 +2228,8 @@ fn each_wrong_bindings_file_answers_as_its_snapshot() {
 fn a_person() -> (NamedSigner, Digest) {
     let domain = Digest::of(b"an account's first entry");
     let person = NamedSigner {
-        id: SignerId::new("chuck"),
-        verified_by: format!("{}@acme", Digest::of(b"chuck's first key event")),
+        id: SignerId::new("casey"),
+        verified_by: format!("{}@acme", Digest::of(b"casey's first key event")),
         kinds: vec![timber_seams::ClaimKind::Promotion],
         checks: Vec::new(),
         root: Some(timber_seams::Root {

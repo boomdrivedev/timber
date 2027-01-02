@@ -28,7 +28,7 @@ const UNREACHABLE: &str = "a person's verify reaches no service of its own, and 
                            nothing; a ledger that cannot be read is the profile's own test";
 
 /// The person the rig's identity is.
-const CHUCK: &str = "chuck";
+const CASEY: &str = "casey";
 
 /// The domain that the listing's root pins, and another that it does not.
 fn acme() -> Digest {
@@ -48,7 +48,7 @@ fn signed(claim: &Claim, key: &SoftKey) -> Envelope {
         IN_TOTO,
         payload,
         Signature {
-            signer: SignerId::new(CHUCK),
+            signer: SignerId::new(CASEY),
             keyid: String::new(),
             sig: sig.into_bytes(),
             material: None,
@@ -66,7 +66,7 @@ struct KeyAndProfile {
 
 impl Signer for KeyAndProfile {
     fn sign(&self, claim: &Claim, identity: &SignerId) -> SeamResult<Envelope> {
-        if self.at_hand.get() && identity.as_str() == CHUCK {
+        if self.at_hand.get() && identity.as_str() == CASEY {
             return Ok(signed(claim, &self.key));
         }
         let absent = self.profile.sign(claim, identity);
@@ -91,7 +91,7 @@ impl Signer for KeyAndProfile {
     }
 }
 
-/// The signer group's rig: `chuck`, whose key a fake ledger of `acme`'s
+/// The signer group's rig: `casey`, whose key a fake ledger of `acme`'s
 /// domain holds, and another key of theirs that another domain's holds.
 struct SoftRig {
     signer: KeyAndProfile,
@@ -103,7 +103,7 @@ struct SoftRig {
 impl SoftRig {
     fn new() -> SoftRig {
         let (key, other) = (SoftKey::new(Soft::Plain, 7), SoftKey::new(Soft::Plain, 8));
-        let principal = Digest::of(b"chuck's first key event");
+        let principal = Digest::of(b"casey's first key event");
         let member = |key: &SoftKey| Member {
             principal: principal.clone(),
             key: KeyLine::new(weir_sign::key_line(&key.public_key())),
@@ -154,7 +154,7 @@ impl SignerRig for SoftRig {
     }
 
     fn identity(&self) -> SignerId {
-        SignerId::new(CHUCK)
+        SignerId::new(CASEY)
     }
 
     fn named(&self, identity: &SignerId) -> NamedSigner {
