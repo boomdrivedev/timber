@@ -304,7 +304,7 @@ entry that fails a check SHALL answer the count unreadable
 
 #### Scenario: A machine's key in a key service
 
-- **WHEN** a roster gives `mac-1` the machine `mac-1`, the ledger holds `mac-1`'s KMS key with its public half, and that key signs a report of `mac-1`
+- **WHEN** a roster gives `mac-1` the machine `mac-1`, the ledger holds `mac-1`'s KMS key with its public half, that key signs a report of `mac-1`, and status counts the reports
 - **THEN** the report counts through `machines`, and no request reaches KMS
 
 ### Requirement: A report counted through every machine names its machine

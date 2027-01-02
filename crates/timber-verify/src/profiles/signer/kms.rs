@@ -4,11 +4,14 @@
 //! a listing as a key ARN, of an envelope's signatures as ECDSA P-256,
 //! and the answer of a profile that reaches no service. A listing of a
 //! machine's key carries the key's public half, the line the trust
-//! domain's ledger holds, and is told by it on this machine, reaching no
-//! service, before any listing whose half would be read from KMS
-//! ([`told_by_carried`]). Any other key's public half is read from KMS,
-//! so this half, which reaches nothing, answers a signature that such a
-//! key could tell unreadable, naming the key
+//! domain's ledger holds, and its signature is found by it on this machine,
+//! before any listing whose half would be read from KMS ([`by_carried`]).
+//! Where no service is reached, the key's origin and state cannot be read,
+//! and the carried half stands for the key
+//! (verify-reads-a-key-service-signers-public-half-from-the-policy). Any
+//! other key's public half is read from KMS, so this half, which reaches
+//! nothing, answers a signature that such a key could tell unreadable,
+//! naming the key
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). The
 //! binary's key service profile signs and reaches KMS, and calls this half
 //! for what it reads before it reaches and where it reaches no service.
@@ -122,12 +125,17 @@ fn p256_of(line: &KeyLine) -> Result<VerifyingKey, String> {
 /// The first listing of `listed` that carries its key's public half
 /// ([`carried`]) whose half verifies one of the envelope's signatures
 /// over its pre-authentication encoding, as a half read from KMS is
-/// checked, with no service reached; none where no carried half does.
+/// checked, and its key, with no service reached; none where no carried
+/// half does. Whether the key's material was ever outside KMS is not asked
+/// here: a profile that reaches KMS asks it before it answers the signer.
 /// Unreadable naming the listing's signer and its key where the half it
 /// carries is no P-256 key
 /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
 /// a-listed-signer-that-cannot-be-read-is-unreadable).
-pub fn told_by_carried(attestation: &Envelope, listed: &Listed) -> SeamResult<Option<Made>> {
+pub fn by_carried<'a, 'b>(
+    attestation: &Envelope,
+    listed: &'b Listed<'a>,
+) -> SeamResult<Option<(&'a NamedSigner, &'b KeyArn)>> {
     let signed = pae(&attestation.payload_type, &attestation.payload);
     for (named, key) in &listed.keys {
         let Some(line) = carried(named) else {
@@ -140,12 +148,7 @@ pub fn told_by_carried(attestation: &Envelope, listed: &Listed) -> SeamResult<Op
             .flatten()
             .any(|sig| verifying.verify(&signed, sig).is_ok())
         {
-            return Ok(Some(Made {
-                signer: named.id.clone(),
-                expired: false,
-                ran: None,
-                member: None,
-            }));
+            return Ok(Some((*named, key)));
         }
     }
     Ok(None)
@@ -184,7 +187,7 @@ impl Signer for Kms {
     }
 
     /// What [`listed`] reads, then the signer whose carried public half
-    /// made the envelope ([`told_by_carried`]); and then the first key
+    /// made the envelope ([`by_carried`]); and then the first key
     /// listed with no half carried unreadable, saying that this profile
     /// reaches no key service, where its public half would be read, or
     /// refused where every key listed carries its half and none made it
@@ -196,8 +199,13 @@ impl Signer for Kms {
         _signed_as: SignedAs,
     ) -> SeamResult<Made> {
         let listed = listed(attestation, signers)?;
-        if let Some(made) = told_by_carried(attestation, &listed)? {
-            return Ok(made);
+        if let Some((named, _)) = by_carried(attestation, &listed)? {
+            return Ok(Made {
+                signer: named.id.clone(),
+                expired: false,
+                ran: None,
+                member: None,
+            });
         }
         match listed
             .keys

@@ -22,6 +22,7 @@ context: |
   covers it, and never written as a file; what one change builds stays
   in its OpenSpec change
   (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work).
+  The skill `boom:proposing-claims` says what Boom holds.
   A clause that no longer holds is changed by a claim
   in Boom, never worked around here
   (new-design-goes-into-boom-not-blueprints).
@@ -45,7 +46,7 @@ rules:
     - Requirements use the statement's words; a scenario is checkable by the conformance suite or a crate's tests
     - Before you commit a change's specs, run the repository's check of each open change as it would archive (`moon run root:changes` in the shell) and fix each requirement it refuses. A requirement, as the archive writes it, holds 500 characters or less.
   tasks:
-    - Every task names its verification; site pages land with the group that changes the behaviour they describe, and a rule or decision that guides other work in its scope (the whole system, a context or this repository) is proposed to Boom as a claim; what one change builds stays in its OpenSpec change (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work)
+    - Every task names its verification; site pages land with the group that changes the behaviour they describe, and a rule or decision that guides other work in its scope (the whole system, a context or this repository) is proposed to Boom as a claim; what one change builds stays in its OpenSpec change (boom-holds-an-invariant-or-a-decision-only-where-it-guides-other-work). The skill `boom:proposing-claims` says what Boom holds.
     - A task that edits a spec names `moon run root:changes` as its check.
     - A change that adds a language, a file type, a crate, a plugin directory or a directory under site/ has a task that puts it under treefmt, its linter and a check-fast moon task (each-tracked-file-has-a-formatter, every-language-with-a-linter-is-linted); a verification is a moon task of a layer, which agents and people run by hand since the gate runs check-static alone, or the task says why no moon task can run it
     - A crate, a plugin directory and site/ are each a moon project of their own in .moon/workspace.yml, with its language declared and a task per check, a crate's lint, Clippy, being its type check too, so it has no cargo check task; none of its checks is a task of the root or another project (each-part-is-a-moon-project, one-task-per-check)

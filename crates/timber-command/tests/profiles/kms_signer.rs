@@ -524,6 +524,90 @@ fn a_listed_key_whose_material_left_kms_is_unreadable_naming_its_origin() {
     }
 }
 
+/// The signer `machines`'s listing of the machine `mac-1`'s key at `arn`,
+/// carrying its public half, as the trust domain's ledger holds it.
+fn carrying(world: &World, arn: &str) -> NamedSigner {
+    let point = VerifyingKey::from_public_key_der(&world.stand_in.public_der(arn))
+        .unwrap()
+        .to_encoded_point(false);
+    let half = ssh_key::PublicKey::new(
+        ssh_key::public::KeyData::Ecdsa(ssh_key::public::EcdsaPublicKey::NistP256(point)),
+        "",
+    );
+    NamedSigner {
+        machines: Some(timber_seams::Machines {
+            root: "local".into(),
+            domain: Digest::of(b"the local domain's first entry"),
+            machine: Some(timber_seams::ListedMachine {
+                name: "mac-1".into(),
+                id: Digest::of(b"mac-1's first key event"),
+                key: timber_seams::domain::KeyLine::new(half.to_openssh().unwrap()),
+            }),
+        }),
+        ..listed("machines", arn)
+    }
+}
+
+#[test]
+fn a_carried_half_of_a_key_whose_material_left_kms_is_unreadable_naming_its_origin() {
+    for origin in ["EXTERNAL", "EXTERNAL_KEY_STORE"] {
+        let world = World::new();
+        let envelope = world.signed(&world.key, &provenance());
+        world.stand_in.set_origin(&world.key, origin);
+        let signers = [carrying(&world, &world.key)];
+        for profile in [world.bound(&world.key), world.verifying()] {
+            let said = unreadable(
+                profile.verify(&envelope, &signers, SignedAs::Claim),
+                &listing(&world.key, "machines"),
+            );
+            assert!(said.contains(&format!("origin {origin}")), "{said}");
+        }
+    }
+}
+
+#[test]
+fn a_carried_half_of_a_key_that_is_off_or_gone_is_told_expired() {
+    let world = World::new();
+    let envelope = world.signed(&world.key, &provenance());
+    let signers = [carrying(&world, &world.key)];
+    let expired = Ok(Made {
+        signer: SignerId::new("machines"),
+        expired: true,
+        ran: None,
+        member: None,
+    });
+    let verify = || {
+        world
+            .verifying()
+            .verify(&envelope, &signers, SignedAs::Claim)
+    };
+    for state in ["Disabled", "PendingDeletion"] {
+        world.stand_in.set_state(&world.key, state);
+        assert_eq!(verify(), expired, "{state}");
+    }
+    world
+        .stand_in
+        .tell("DescribeKey", "NotFoundException", "the key does not exist");
+    assert_eq!(verify(), expired, "a deleted key");
+}
+
+#[test]
+fn a_carried_half_whose_key_the_host_may_not_describe_is_unreadable() {
+    let world = World::new();
+    let envelope = world.signed(&world.key, &provenance());
+    let message = "not authorized to perform: kms:DescribeKey";
+    world
+        .stand_in
+        .tell("DescribeKey", "AccessDeniedException", message);
+    let said = unreadable(
+        world
+            .verifying()
+            .verify(&envelope, &[carrying(&world, &world.key)], SignedAs::Claim),
+        &listing(&world.key, "machines"),
+    );
+    assert_eq!(said, format!("AccessDeniedException: {message}"));
+}
+
 #[test]
 fn a_key_pending_deletion_is_unreadable_carrying_kmss_words() {
     let world = World::new();
