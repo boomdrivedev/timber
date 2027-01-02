@@ -288,7 +288,7 @@ rule core.19).
 The GitHub release target SHALL pass the conformance suite's target
 group, declaring that it holds a marker, in its own tests against a
 scripted GitHub that answers each operation of the profile as `gh`
-would, in `check-fast` (93, rule core.33). It SHALL pass it once over a
+would, in `check-subcutaneous` (93, rule core.33). It SHALL pass it once over a
 table that does not set `draft`, whose marker is the latest release,
 and once over a table that sets `draft = true`, whose marker is
 `v<major>`.

@@ -1,6 +1,6 @@
 //! A fleet that answers as a test sets, in clan's, Nix's and the
 //! machine's place, so the profile's refusals and the target group run in
-//! `check-fast`. Each machine runs what its last update switched it to,
+//! `check-subcutaneous`. Each machine runs what its last update switched it to,
 //! and its markers are held in memory, written as the machine's shell
 //! writes them, its time the script's clock. Every command asked is
 //! recorded in the order asked.

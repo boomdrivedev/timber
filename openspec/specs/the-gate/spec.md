@@ -60,7 +60,7 @@ own, by a task that runs that module alone
 ### Requirement: A unit and seam test task reruns only when what its tests read changes
 
 Each Rust project SHALL inherit its one unit and seam test task, `test`,
-tagged `check-fast`, from `.moon/tasks/rust.yml`. Its key SHALL change
+from `.moon/tasks/rust.yml`. Its key SHALL change
 with the crate's sources and its tests outside `tests/end_to_end`, the
 sources of each project it depends on, the workspace's `Cargo.toml`,
 `Cargo.lock` and `rust-toolchain.toml`, and the root certificates' path
@@ -259,25 +259,26 @@ license is read from
 - **WHEN** timber's build takes `livestore`, whose manifest names no license, and `deny.toml` names it with Apache-2.0 and its `LICENSE` file
 - **THEN** `root:lint-cargo-deny` passes
 
-### Requirement: Every gate requires the static layer, and main's the fast layer, the tools layer and the archives
+### Requirement: Every gate requires the static layer, and main's each test layer and the archives
 
 timber's `.config/sluice.toml` SHALL require `#check-static` and
 `#check-openspec` of `bolt/*` and of `main`, and of `main` alone
-`#check-fast`, `#check-tools` and each output's task: a bolt's slow tests run elsewhere, before it goes to main.
+`#check-unit`, `#check-subcutaneous`, `#check-contract`, `#check-e2e` and
+each output's task, the contract and end-to-end layers until GitHub runs
+them after each merge.
 No gate SHALL require `nix:build`, `#check-timber` or a live check's tag,
-which are run by hand. The tasks tagged `check-static` SHALL be the format,
-lint and typecheck tasks and `root:commits`, each tagged `check-fast` too
-(core.25).
+which are run by hand. The tasks tagged `check-static` SHALL read
+files alone and run no test (core.25).
 
 #### Scenario: timber's policy
 
 - **WHEN** timber's `.config/sluice.toml` is read
-- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-openspec` and nothing else, and `[branches.main]` requires `#check-static`, `#check-fast`, `#check-openspec` and `#check-tools`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
+- **THEN** `[branches."bolt/*"]` requires `#check-static` and `#check-openspec` and nothing else, and `[branches.main]` requires `#check-static`, `#check-openspec`, `#check-unit`, `#check-subcutaneous`, `#check-contract` and `#check-e2e`, with `cli:dist-x86_64-linux`, `cli:dist-aarch64-linux`, `cli:dist-aarch64-darwin`, `starts:dist-wasm` and `site:release` once those are on (off since 28 December 2026, until GitHub's jobs run again), and nothing else
 
 #### Scenario: The static checks
 
 - **WHEN** moon lists every project's tasks tagged `check-static`
-- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `nix:lint`, `nix:typecheck`, `lint` of `seams`, `core`, `verify`, `fakes`, `conformance`, `command` and `cli`, each tagged `check-fast` too, and no test among them
+- **THEN** they are `root:format`, `root:commits`, `root:lint-shellcheck`, `root:lint-actionlint`, `root:lint-biome`, `root:lint-cargo-deny`, `root:lint-structure`, `root:openspec`, `root:compile-server`, `root:marketplace`, `root:release`, `nix:lint`, `nix:typecheck`, `site:toolchain`, `site:build`, `plugin-boomdrive:policies`, `plugin-claude-code:skills`, `plugin-claude-code:validate`, `plugin-herdr:manifest`, and `lint` of `seams`, `verify`, `starts`, `core`, `fakes`, `conformance`, `command` and `cli`, and no test among them
 
 #### Scenario: The flake's evaluation builds nothing
 

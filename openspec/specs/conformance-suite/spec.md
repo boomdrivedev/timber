@@ -946,7 +946,7 @@ The Cargo projection SHALL run the projection group whole: its render,
 serve, requires, satisfying, fetch and unreachable scenarios over crates
 a test makes, its fetch scenarios over a sparse upstream the rig serves
 on the loopback address, and its pack and pinned scenarios with the
-cargo the tree pins, in `check-tools` (93, core.33).
+cargo the tree pins, in `check-contract` (93, core.33).
 
 #### Scenario: The group over Cargo
 - **WHEN** the conformance tests of the Cargo projection run
@@ -1001,8 +1001,8 @@ refusal the core answers is carried in the response in its own words
 The npm projection SHALL run the projection group whole: its render,
 serve, pinned, fetch and unreachable scenarios over tarballs a test
 makes, its fetch scenarios over an npm upstream the rig serves on the
-loopback address, in `check-fast`, with no npm on the host, and its pack
-scenarios with the npm the tree pins, in `check-tools` (93, core.33).
+loopback address, in `check-subcutaneous`, with no npm on the host, and its pack
+scenarios with the npm the tree pins, in `check-contract` (93, core.33).
 
 #### Scenario: The group over npm
 - **WHEN** the conformance tests of the npm projection run in both layers

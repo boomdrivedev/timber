@@ -1,6 +1,6 @@
 //! A Dash0 that answers as a test sets, in the CLI's place, so the
 //! profile's refusals, its order of steps and the target group run in
-//! `check-fast`. It holds the dataset's dashboards and its markers in
+//! `check-subcutaneous`. It holds the dataset's dashboards and its markers in
 //! memory. A file handed it is a test's stand-in for a dashboard file: a
 //! JSON list of documents, each `{ kind, name, id }` as the CLI's dry run
 //! would read it, which its dry run answers and its apply upserts by

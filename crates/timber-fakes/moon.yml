@@ -7,5 +7,5 @@ tasks:
   lint:
     command: 'cargo clippy -p timber-fakes --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-fakes/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}

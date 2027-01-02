@@ -242,7 +242,7 @@ marker names. Otherwise it SHALL answer unread as current does (91,
 The clan push profile SHALL pass the conformance suite's target group,
 declaring that its target holds a marker. The group SHALL run in the
 profile's own tests against a scripted fleet that answers the commands
-the profile runs as clan, Nix and the machine would, in `check-fast`
+the profile runs as clan, Nix and the machine would, in `check-subcutaneous`
 (93, rule core.33).
 
 #### Scenario: The target group over a scripted fleet

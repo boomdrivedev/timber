@@ -1,16 +1,18 @@
 # The layers, one tag on each check:
-#   check-static      each project's format, lint and typecheck, a crate's lint,
-#                     Clippy, being its type check too; carried beside
-#                     check-fast
-#   check-fast        also each project's tests, the site's build and the plugins'
-#                     checks
-#   check-openspec    the specs, and each open change as it would archive, by
-#                     plugin-openspec's program, root:openspec alone
+#   check-static        what reads files alone: format, lint, typecheck, the
+#                       specs, the manifests, the site's build
+#   check-unit          logic alone
+#   check-subcutaneous  timber's own parts together over stand-ins; a task
+#                       that runs both kinds carries both tags
+#   check-contract      timber's side against another tool's real program
+#   check-e2e           the whole program from outside
+#   check-openspec      the specs, and each open change as it would archive, by
+#                       plugin-openspec's program, root:openspec alone, which
+#                       carries check-static too
 #   check-binary      the release's archives, each on its own system on the pool
 #   check-flake       the flake's package, built on a host, by hand
 #   check-timber      `timber check` over timber's own checkout, cli:policy, by
 #                     hand until a gate requires it (.config/sluice.toml)
-#   check-tools       each crate's end_to_end program, in main's gate
 #   check-host        the herdr pane against a real timber serve, by hand
 #   check-site-live   https://timber.dev as served, by hand
 # Each live run has a tag of its own too (crates/timber-command/moon.yml).

@@ -4,8 +4,11 @@ language: 'rust'
 dependsOn: [seams, starts, verify, fakes]
 
 tasks:
+  # Its tests also run whole calls over stand-ins.
+  test:
+    tags: [check-subcutaneous]
   lint:
     command: 'cargo clippy -p timber-core --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-core/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}

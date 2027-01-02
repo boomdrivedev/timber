@@ -137,7 +137,7 @@ never by a time.
 ### Requirement: The signer group passes over software keys
 
 The profile SHALL pass the conformance suite's signer group in its own
-tests in `check-fast`, its signatures made by a plain key in software,
+tests in `check-subcutaneous`, its signatures made by a plain key in software,
 held by a fake of the keys' seam (93, core.38).
 
 #### Scenario: The signer group over software keys

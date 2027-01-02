@@ -79,13 +79,13 @@ The repository's root SHALL hold a Claude Code marketplace named
 `plugins/claude-code`, so `/plugin marketplace add boomdrivedev/timber`
 then `/plugin install timber@timber` installs it; the marketplace and
 the plugin's manifest SHALL pass the pinned Claude Code's `plugin
-validate --strict` in the fast layer, read in a copy whose manifest
+validate --strict` in the static layer, read in a copy whose manifest
 names a version as a package writes it, since the tree's names none
 (core.25, core.26).
 
 #### Scenario: The manifests validate
 
-- **WHEN** the fast layer runs
+- **WHEN** the static layer runs
 - **THEN** the pinned Claude Code validates the marketplace and the plugin with `--strict`, with no user configuration or credential read
 
 #### Scenario: A listed plugin with no manifest

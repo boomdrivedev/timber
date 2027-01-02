@@ -1,6 +1,6 @@
 //! A GitHub that answers as a test sets, in place of the definition's
 //! runs of `gh`, so the code's refusals, its order of steps, current,
-//! report and the target group run in `check-fast` over the adapter on
+//! report and the target group run in `check-subcutaneous` over the adapter on
 //! timber's own definition. It holds the repository's tags, each as a
 //! ref with its own object id and the commit it names, its releases with
 //! their assets and digests, and which release is latest, in memory. It

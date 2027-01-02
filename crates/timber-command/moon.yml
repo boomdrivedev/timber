@@ -14,13 +14,15 @@ tasks:
   lint:
     command: 'cargo clippy -p timber-command --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-command/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', 'project://^?group=sources', '/nix/tests/files/**/*', '/.config/timber.toml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Added to what .moon/tasks/rust.yml gives: the drive profile's test reads
   # the published schema set the shell pins, the policy file profile's reads
   # timber's own policy, and those of a proof the cases that the site shows,
-  # one of which the example `workflow_proof` writes.
+  # one of which the example `workflow_proof` writes. Its tests also run whole
+  # commands over stand-ins.
   test:
+    tags: [check-subcutaneous]
     inputs: ['examples/**/*', '/crates/timber-verify/tests/verify/proofs/made.rs', '/site/public/examples/version-proof/**/*', '/.config/timber.toml', '/devenv.nix', '/devenv.lock']
   # `moon run command:test-files -- --features tools --test end_to_end <filter>`
   # narrows the binary tier, whose tests start the example `timber`.
@@ -63,7 +65,7 @@ tasks:
     script: 'cargo build -p timber-command --features tools --example timber && sh crates/timber-command/tests/end_to_end/tools.sh'
     inputs: ['project://plugin-herdr?group=documents', 'project://plugin-boomdrive?group=kinds', '/.prototools', '/devenv.nix', '/devenv.lock']
     env: {CARGO_TARGET_DIR: 'target/tools', SSL_CERT_FILE: '${TIMBER_TEST_CERTIFICATES}'}
-    tags: [check-tools]
+    tags: [check-contract, check-e2e]
   # Each task from here to `cachix` runs against a live service that the host
   # names in devenv.local.nix, and refuses to run on a host that names none.
   # It needs a person's credential, so it runs by hand, by its tag. This one:

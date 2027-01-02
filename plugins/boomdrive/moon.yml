@@ -17,4 +17,4 @@ tasks:
   policies:
     command: 'sh tests/policies.sh'
     inputs: ['boom/policies/timber.toml', 'tests/policies.sh', '/devenv.nix', '/devenv.lock']
-    tags: [check-fast]
+    tags: [check-static]

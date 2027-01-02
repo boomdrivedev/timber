@@ -4,10 +4,13 @@ language: 'rust'
 dependsOn: [seams, starts, verify, core, fakes]
 
 tasks:
+  # Its tests also run whole calls over stand-ins.
+  test:
+    tags: [check-subcutaneous]
   lint:
     command: 'cargo clippy -p timber-conformance --all-targets --all-features -- -D warnings'
     inputs: ['/crates/timber-conformance/**/*', 'project://^?group=sources', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Builds `coverage`, as `test` does. command:test-files shares the folder.
   test-files:
