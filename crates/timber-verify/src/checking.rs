@@ -6,6 +6,7 @@
 //! (a-follower-counts-a-followed-move-only-where-the-publishers-check-would).
 //! Each read is asked call by call, as the judgment reaches it.
 
+use serde::Serialize;
 use timber_seams::{
     ActRefused, Chain, ChannelId, Check, ComponentName, Digest, Envelope, HeldReports, IndexMeta,
     InstallationName, Policy, Read, Revision, SeamResult, Signer, Verdicts,
@@ -68,13 +69,40 @@ pub trait Chains {
     fn read(&self) -> SeamResult<Read>;
 }
 
-/// What a channel that the one moved is bound to held
-/// (a-channel-is-its-component-and-its-name).
+/// The first move that counted of those that brought a channel to a version:
+/// its claim, and the moment that it names, in seconds since the Unix epoch
+/// and `moved_at` in its JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HeldBefore {
+    pub claim: Digest,
+    #[serde(
+        rename = "moved_at",
+        serialize_with = "timber_seams::utc_text::serialize"
+    )]
+    pub at: u64,
+}
+
+/// What a channel held by its moves that count: one that the channel moved is
+/// bound to (a-channel-is-its-component-and-its-name), and the channel moved
+/// itself, before the move that is judged
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
 pub trait Bound {
     /// Whether `bound` held the index `index`: a move of its chain to it
     /// counts by the check that each move of `bound` is told by, whether or
     /// not `bound` is still there. One that does not count held nothing.
     fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool>;
+    /// The oldest move of `channel`'s own chain to the index `index` that
+    /// counts, among `last`, the move before the one judged, and those before
+    /// it; none where no move of them names the index. Each is judged under
+    /// everything that its policy required and as of its own moment
+    /// ([`first`](crate::check::first)), so no move back rests on another.
+    /// Where some name the index and none counts, the answer is why.
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        index: &Digest,
+        last: &Digest,
+    ) -> SeamResult<Option<HeldBefore>>;
 }
 
 /// The view every check of a move judges over.

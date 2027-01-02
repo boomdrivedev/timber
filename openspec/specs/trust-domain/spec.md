@@ -248,6 +248,20 @@ to an account.
 - **WHEN** `[signing]` names `kms`, and `timber init --key <a>` makes a domain
 - **THEN** the domain stands, the ledger takes no entry for the computer's key, one line says that a yes counts but not for good, and the command exits 0
 
+### Requirement: A local trust domain holds one person
+
+A local trust domain SHALL hold one person, the owner of its first entry,
+whatever number of keys they have. Each later person's key in it SHALL be that
+owner's, and an entry that registers a person's key for anyone else SHALL be one
+that fails a check. No command of timber SHALL add a second person
+(`a-local-trust-domain-holds-one-person-its-owner`,
+`no-one-adds-a-key-for-another-person`).
+
+#### Scenario: An entry for another person
+
+- **WHEN** entry 2 of the host's ledger registers a person's key for a principal that is not the owner of entry 1, and `timber keys` runs
+- **THEN** it exits 3 naming entry 2 and the domain's owner, and lists no key
+
 ### Requirement: timber init registers the owner's second key
 
 With `--second-key`, `timber init` SHALL register that key for the

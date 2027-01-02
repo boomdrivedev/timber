@@ -23,9 +23,9 @@ use timber_seams::{
     Moved, NamedSigner, Promotion, Read, Required, Revision, Satisfied, Seam, SeamError,
     SeamResult, Seams, SignedAs, SignerId, Source, Verdicts, Version, Why,
 };
-use timber_verify::checking::{Bound, Chains, Checking, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, HeldBefore, Versions};
 
-use crate::moves::Counting;
+use crate::moves::{up_to, Counting};
 use crate::names;
 use crate::standing::{placed as place_of, stands, OwnTrees, Stands};
 use crate::stored::{self, Stored};
@@ -413,12 +413,12 @@ impl<'a> Gathered<'a> {
     }
 }
 
-impl Bound for Gathered<'_> {
-    /// What `bound` held ([`Counting`]), its policy read at the landed head
-    /// for a new move, and for a recorded head, whose claims are given as
-    /// counted, at the revision that the head names
+impl Gathered<'_> {
+    /// What `ask` answers of a channel's moves ([`Counting`]), the channel's
+    /// policy read at the landed head for a new move, and for a recorded head,
+    /// whose claims are given as counted, at the revision that the head names
     /// (each-check-of-a-move-works-out-the-acceptance).
-    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+    fn counting<T>(&self, ask: impl FnOnce(Counting<'_>) -> SeamResult<T>) -> SeamResult<T> {
         let at_head = self.asked.at_head;
         let counting = Counting::of(self.seams, self.history, at_head);
         let named = self.asked.counted.map(|satisfied| &satisfied.revision);
@@ -427,9 +427,43 @@ impl Bound for Gathered<'_> {
             _ => None,
         };
         match &landed {
-            Some(landed) => counting.read_at(landed).held(bound, index),
-            None => counting.held(bound, index),
+            Some(landed) => ask(counting.read_at(landed)),
+            None => ask(counting),
         }
+    }
+
+    /// The oldest move of `chain` that brought `channel` to `index` and
+    /// counts ([`Counting::held_in`]), `chain` being the moves before the one
+    /// judged.
+    pub(crate) fn held_in(
+        &self,
+        chain: &[Envelope],
+        channel: &ChannelId,
+        index: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        let names = |envelope: &Envelope| {
+            move_of(channel, envelope).is_ok_and(|(moved, _)| moved.to.index == *index)
+        };
+        if !chain.iter().any(names) {
+            return Ok(None);
+        }
+        self.counting(|counting| counting.held_in(channel, chain, index))
+    }
+}
+
+impl Bound for Gathered<'_> {
+    fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
+        self.counting(|counting| counting.held(bound, index))
+    }
+
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        index: &Digest,
+        last: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        let chain = up_to(self.seams.drive_store.as_ref(), channel, last)?;
+        self.held_in(&chain, channel, index)
     }
 }
 

@@ -2296,23 +2296,22 @@ fn stable_requires(world: &World, checks: &[&str]) {
 }
 
 /// [`applying`], `stable` requiring [`TOOLS`], which `forge` passed at
-/// both versions' revisions, and moved back to 0.1.0 and on to 0.2.0 under
-/// it, so its head names the pass at 0.2.0's revision.
+/// 0.2.0's revision before `stable` first moved to it, so its head names the
+/// pass. A move to a version that `stable` held before would name none
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
 fn moved_on_a_check() -> Applying {
-    let applying = applying();
-    let world = &applying.world;
-    stable_requires(world, &[TOOLS]);
-    world.checked(&world.start, TOOLS, Outcome::Pass, FORGE);
-    let pass = world.checked(&world.head, TOOLS, Outcome::Pass, FORGE);
-    promote_to(world, To::Version(Version::new("0.1.0")), AT + 60);
-    promote_to(world, To::Version(Version::new("0.2.0")), AT + 120);
-    let chain = world.fakes.drive_store.chain(&stable()).unwrap().claims;
+    let mut pass = None;
+    let applying = applying_after(|world, _| {
+        stable_requires(world, &[TOOLS]);
+        pass = Some(world.checked(&world.head, TOOLS, Outcome::Pass, FORGE));
+    });
+    let chain = stables_chain(&applying.world);
     let head = chain
         .last()
         .and_then(Claim::from_envelope)
         .and_then(|claim| timber_seams::Promotion::of(&claim))
         .expect("stable's head is a promotion");
-    assert_eq!(head.policy.claims, [pass]);
+    assert_eq!(head.policy.claims, [pass.expect("the check passed")]);
     applying
 }
 

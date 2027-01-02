@@ -479,7 +479,9 @@ is the audit trail. `--from <version>` names where the asker expects the
 channel, and a channel that has moved since is refused naming where it
 is. A wrong move is undone by `timber promote --back --to stable`,
 one more promotion, to the version the channel moved from: the version
-left stays readable by its digest.
+left stays readable by its digest. Your approval alone takes a channel to a
+version that it held before: no suite, no check and no soak is asked again,
+so a failed deploy does not hold the way back up.
 
 **Where each channel is, and why.** On any machine, `timber status`
 shows each channel the policy declares at its version or empty, and

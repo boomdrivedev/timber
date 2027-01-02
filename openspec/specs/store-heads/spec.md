@@ -44,6 +44,17 @@ store's own tree at that size or larger.
 - **WHEN** the ledger's newest head of `timber_local` is at size 500, the store's folder was deleted, and a publish is recorded as the new store's event 1
 - **THEN** the ledger's last entry is the head of the new store at size 1
 
+### Requirement: No timer writes a head
+
+timber SHALL write a head of its store only after a write to that store, and
+its serving process SHALL write none by a timer
+(`each-store-writes-its-signed-head-into-the-ledger`).
+
+#### Scenario: A store that nobody writes to
+
+- **WHEN** the serving process answers for two hours and nothing is written to `timber_local`
+- **THEN** the ledger takes no head of `timber_local` in that time
+
 ### Requirement: Each head is a v1.HeadWritten
 
 Each head SHALL be one `v1.HeadWritten` of the pinned published set,

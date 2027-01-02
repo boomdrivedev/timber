@@ -613,6 +613,18 @@ unreadable with the opening's words. Status SHALL write nothing to bind the give
 - **WHEN** status is bound on a host with no bindings file and no given layout, in a clone with no remote
 - **THEN** the landing is the plain branch with no remote, the drive store answers each operation unreadable naming the landing's remote, and no file or directory is made
 
+### Requirement: timber writes nothing in its configuration directory
+
+timber SHALL read its bindings file in the configuration directory and SHALL
+write, move and remove nothing there: a person or a host's module writes it.
+What timber makes SHALL lie in the data directory, its state folder or weir's
+store of keys (`the-configuration-directory-holds-nothing-timber-made`).
+
+#### Scenario: A first publish on a host with nothing written
+
+- **WHEN** a host with no `~/.config/timber` publishes a version and signs it with the given host key
+- **THEN** the layout and `signing.key.pub` are under the data directory, and there is still no `~/.config/timber`
+
 ### Requirement: The given store is the layout in the data directory
 
 Where the file leaves out `[store]`, the store of a drive of no account

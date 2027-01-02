@@ -239,7 +239,6 @@ where more than one is declared), `--branch` (by default `main`),
 `--drive` and `--json`, and ask the move; `timber promote --back --to
 <channel>` SHALL take no version and ask the move to the version the
 channel's head moved from.
-
 #### Scenario: A promotion as JSON
 
 - **WHEN** `timber promote 0.2.0 --to stable --json` runs over the fakes for a version every claim counts for
@@ -259,6 +258,18 @@ channel's head moved from.
 
 - **WHEN** `timber promote --signed` runs with a move a member signed on a host whose file names no `[signing]` and no `[landing]`, in a checkout whose one remote is `origin`
 - **THEN** the move is appended to the chain in `timber_local`, no host key is read or made, and nothing is pushed to `origin`
+
+### Requirement: Promote says that the channel held the version before
+
+Where the channel held the version before, by a move that counted, the answer
+of `timber promote --back` and of `timber promote <version>` SHALL say so in
+one sentence: since when, and that no soak and no check is asked again. Its
+JSON SHALL name that move under `held_before`, by its `claim` and `moved_at`.
+
+#### Scenario: Back to a version held before
+
+- **WHEN** `stable` moved to `0.1.0` and then `0.2.0`, and `timber promote --back --to stable` or `timber promote 0.1.0 --to stable` is run
+- **THEN** the answer says that `stable` held `0.1.0` before, since the moment of its first move there, and that no soak and no check is asked again
 
 ### Requirement: Status names the page
 

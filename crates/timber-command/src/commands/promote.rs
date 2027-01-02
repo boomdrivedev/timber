@@ -3,7 +3,9 @@
 //! but for its signature, and answered for a member to sign on their own
 //! device, nothing signed or appended
 //! (a-yes-that-moves-a-channel-is-the-members-signed-ask); `--back` asks
-//! the move to the version its head moved from (offering-is-never-trusting,
+//! the move to the version its head moved from. A move to a version that the
+//! channel held before, by either, asks for a person's approval alone, and the
+//! answer says so (offering-is-never-trusting,
 //! a-promotion-is-in-the-ledger-before-the-channel-reads-as-moved,
 //! a-channel-moves-only-from-the-version-it-is-at,
 //! a-channel-is-its-component-and-its-name,
@@ -215,6 +217,7 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
             from,
             predecessor,
             policy,
+            held_before,
             waits,
             unknown_keys,
             ..
@@ -233,6 +236,14 @@ fn asked_text(out: &mut dyn Write, answer: &SeamResult<Asked>) -> io::Result<()>
                     self::moved(to),
                     policy.revision
                 )?,
+            }
+            if let Some(held) = held_before {
+                writeln!(
+                    out,
+                    "  {channel} held {} before, since {}, so no soak and no check is asked again",
+                    to.version,
+                    render::utc(held.at)
+                )?;
             }
             self::waits(out, channel, waits.as_ref())?;
             render::left_out(out, "  ", unknown_keys)?;
@@ -462,6 +473,39 @@ mod tests {
             chain,
             "the ask appended to stable's chain"
         );
+    }
+
+    // Requirement: A move back says what it does not ask again
+
+    /// Back, and the version by its name, answer one sentence each: that the
+    /// channel held the version, since its first move to it. A version that it
+    /// never held has none.
+    #[test]
+    fn promote_back_says_that_the_channel_held_the_version_and_since_when() {
+        let host = Host::new();
+        let second = grown(&host);
+        promotable(&host, &host.fakes, &second);
+        let since = 1_793_000_000;
+        for (version, at) in [("0.1.0", since), ("0.2.0", since + 60)] {
+            let (code, printed) = host.run(&["promote", version, "--to", "stable"]);
+            assert_eq!(code, 0, "{printed}");
+            assert!(!printed.contains("before, since"), "{printed}");
+            let moved = chuck_moves(&host, &host.fakes, &stable_to(version, at));
+            assert!(moved.is_ok(), "{moved:?}");
+        }
+        let says = format!(
+            "  stable held 0.1.0 before, since {}, so no soak and no check is asked again\n",
+            timber_seams::utc(since)
+        );
+        for where_to in ["--back", "0.1.0"] {
+            let (code, printed) = host.run(&["promote", where_to, "--to", "stable"]);
+            assert_eq!(code, 0, "{printed}");
+            assert_eq!(printed.matches(&says).count(), 1, "{printed}");
+            let ask = ["promote", where_to, "--to", "stable", "--json"];
+            let printed: Value = serde_json::from_str(&host.run(&ask).1).unwrap();
+            let held = &printed["value"]["held_before"];
+            assert_eq!(held["moved_at"], timber_seams::utc(since), "{printed}");
+        }
     }
 
     // Requirement: A move of a channel to a bolt's version says so before it is

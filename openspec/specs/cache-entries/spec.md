@@ -136,6 +136,18 @@ ancestor with the branch.
 - **WHEN** a checkout has commits of its own on a revision the branch landed, and sync is given no revision
 - **THEN** sync renders the entries of that landed revision's verdicts
 
+### Requirement: timber carries no toolchain's compilation cache
+
+What timber carries between hosts for a build SHALL be what whole tasks left,
+each by its build identity. It SHALL carry no cache that a toolchain keeps of
+its single compilations, and none of its settings SHALL name one
+(`timber-carries-no-compilation-cache-between-hosts`).
+
+#### Scenario: A host that keeps a compiler's cache
+
+- **WHEN** a task runs on a host whose toolchain keeps a cache of its compilations, and the task's entry is pushed
+- **THEN** the store takes the task's output archive, and nothing of the toolchain's cache
+
 ### Requirement: A cache entry that is gone refuses nothing
 
 A cache entry SHALL be removable at any time. Sync SHALL answer an entry

@@ -879,6 +879,94 @@ drive store's source; any other check MAY read them as last read.
 - **WHEN** `timber follow` judges a soak of `staging` while the drive store answers `staging`'s reports as last read
 - **THEN** the soak is unreadable naming the drive store, and the channel does not move
 
+### Requirement: A person's move back asks for their approval alone
+
+The check of a person's move to a version that the channel held before, older
+or newer than the one that it is at, SHALL ask for the approval that signs the
+move and for the version's own proof: its build record and the claims that each
+version requires. It SHALL ask for no other claim of the channel's own, its
+suites, checks and soaks among them
+(`stable-moves-once-every-requirement-of-its-policy-holds@b8d4b320848e`).
+
+#### Scenario: Back after a failed deploy
+
+- **WHEN** `stable` requires a soak of `staging` for `48h`, held `1.4.1` and is at `1.4.2`, `staging`'s target refused an apply of `1.4.2`, and `chuck` moves `stable` back to `1.4.1` a minute later
+- **THEN** the move is taken, and an apply of an installation on `stable` hands the target `1.4.1`
+
+#### Scenario: A suite and a check that fail today
+
+- **WHEN** `stable` held `1.4.1` and is at `1.4.2`, a check that it requires has failed at `1.4.1` since, the landed head requires a suite that `1.4.1` did not pass, and `chuck` moves `stable` back to `1.4.1`
+- **THEN** the move is taken, and an apply of it hands the target `1.4.1`
+
+#### Scenario: Forward again
+
+- **WHEN** `stable` moved to `1.4.1`, to `1.4.2` and back to `1.4.1`, no soak holds, and `chuck` moves it to `1.4.2`
+- **THEN** the move is taken
+
+#### Scenario: No build record
+
+- **WHEN** no promoter that the landed head names made a build record of `1.4.1`, and `chuck` moves `stable`, which is bound to no other, back to it
+- **THEN** the move is refused naming the build record, whether or not `stable` held `1.4.1`
+
+### Requirement: Only an earlier move that counted opens a move back
+
+A channel held a version before where an earlier move of its own chain to
+the version's index counted, never by the version's name alone. The check SHALL
+judge those moves from the oldest on, until one counts, each under everything
+that the policy at the revision it names required and as of the moment it
+names. So no move back rests on another, and a soak that ended since changes
+nothing (`each-apply-checks-the-whole-move-it-runs@f1408988df89`).
+
+#### Scenario: A version never held
+
+- **WHEN** `stable` is at `1.4.2`, no move of its chain names `1.4.0`, the soak of `1.4.0` does not hold, and `chuck` moves `stable` to `1.4.0`
+- **THEN** the move is refused naming the soak, and nothing is appended
+
+#### Scenario: An earlier move that did not count
+
+- **WHEN** the one earlier move of `stable` to `1.4.1` was signed by no promoter, or was made before the soak held, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **THEN** the move is refused naming the soak and the earlier move, and nothing is appended
+
+#### Scenario: Two moves back
+
+- **WHEN** `stable` moved to `1.4.1`, to `1.4.2`, back to `1.4.1`, to `1.4.2` and back to `1.4.1`
+- **THEN** both moves back are judged by the first move to `1.4.1`
+
+### Requirement: An earlier move's signer is told as a bound channel's is
+
+The signer of an earlier move SHALL be told by the policy at the landed head
+for a new move, and at the revision that a recorded head names for that head.
+A person's earlier move SHALL count only once it counts for good.
+
+#### Scenario: A dropped promoter's move
+
+- **WHEN** `studio` made the one earlier move of `stable` to `1.4.1`, the landed head lists no `studio`, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **THEN** the move is refused naming the soak and `studio`'s move
+
+### Requirement: A refused move back names the earlier move
+
+Where no earlier move to the version counts, the move SHALL be judged under
+each requirement, and its refusal SHALL name an earlier move and why it does
+not count. Where an earlier move cannot be read and the move lacks a
+requirement, the check SHALL be unreadable, and never refused.
+
+#### Scenario: The ledger cannot be read
+
+- **WHEN** how the one earlier move of `stable` to `1.4.1` stands cannot be read, and `chuck` moves `stable` back to `1.4.1` while its soak does not hold
+- **THEN** the answer is unreadable, and nothing is appended
+
+### Requirement: The policy's own move back meets each requirement
+
+A move that the policy makes SHALL meet each requirement of the channel,
+whether or not the channel held the version before, but for the soaks of a
+move back on reports. A channel that an `after` makes SHALL move by the
+policy's move alone, back too.
+
+#### Scenario: A promoter moves stable back
+
+- **WHEN** `stable` held `1.4.1` and is at `1.4.2`, its soak of `1.4.1` ended, and `studio`, a promoter, signs a move of it back to `1.4.1`
+- **THEN** an apply of it is refused naming the soak
+
 ### Requirement: A soak found wanting says how long it ran
 
 A soak found wanting SHALL name its installation, its soak time, and
