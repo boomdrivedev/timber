@@ -22,9 +22,9 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 # `sluice init actions --force` writes `action` into each step of sluice's
 # action.
 [pools.forge]
-github = { workflow = ".github/workflows/sluice.yml", action = "b82aaa5baf80ff032b1fff0ff209e8b90b35089d" } # sluice-03e7f72
+github = { workflow = ".github/workflows/sluice.yml", action = "4e71149c7988746430c95e2d45870e3775527e7b" } # sluice-f06eab7
 signer = "forge"
-runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
+runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 setup = "proto"
 
 # A key names a check as a branch requires it, a tag or a task. The pool's
@@ -71,7 +71,7 @@ trust = ["sessions", "forge"]
 [branches."bolt/*".systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
-"cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
+# "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "starts:dist-wasm" = ["linux-x64"]
 "site:release" = ["linux-x64"]
 
@@ -80,14 +80,13 @@ require = [
   "#check-static",
   "#check-fast",
   "#check-tools",
-  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
-  # runs. Then they come back here, all together.
-  # "cli:dist-x86_64-linux",
-  # "cli:dist-aarch64-linux",
   # "cli:dist-aarch64-darwin",
   # "starts:dist-wasm",
   # "site:release",
 ]
+# After each merge GitHub builds the Linux archives, and no merge waits for
+# them. The Mac's archive is built on no machine of GitHub's.
+after_merge = ["cli:dist-x86_64-linux", "cli:dist-aarch64-linux"]
 systems = ["macos-arm64"]
 parallel = 2
 batch = true
@@ -102,6 +101,6 @@ reviews = 0
 [branches.main.systems_for]
 "cli:dist-x86_64-linux" = ["linux-x64"]
 "cli:dist-aarch64-linux" = ["linux-arm64"]
-"cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
+# "cli:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "starts:dist-wasm" = ["linux-x64"]
 "site:release" = ["linux-x64"]

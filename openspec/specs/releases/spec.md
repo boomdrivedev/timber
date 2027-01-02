@@ -2,9 +2,8 @@
 
 ## Purpose
 How a landing of `main` becomes a release of timber: the repository keeps
-the pool's workflows and `timber.yml` alone, main's gate builds each
-archive on timber's Actions pool (off since 28 December 2026), the pool pushes
-each build's cache entry to timber's store, timber's policy names the
+the pool's workflows and `timber.yml` alone, timber's Actions pool builds
+each Linux archive after a merge into main, timber's policy names the
 components and what accepts a version, `timber.yml`'s job publishes and
 follows each landing, and timber's GitHub release follows `beta`.
 
@@ -91,34 +90,25 @@ outside `/usr/lib` and `/System`.
 - **WHEN** the `timber` or the `docker-credential-timber` that `cli:dist-aarch64-darwin` built links a library under `/nix/store`
 - **THEN** it exits non-zero, naming the binary and the library, and packs nothing
 
-### Requirement: Main's gate requires the archives, built on the pool
+### Requirement: The pool builds the Linux archives after a merge into main
 
 `main` and `bolt/*` SHALL each require `#check-static` on `macos-arm64`.
-`main` alone SHALL require each output's task,
-each on a system that only the pool `forge` has runners for, and `bolt/*`
-SHALL name the same systems. deneb's signer SHALL claim `macos-arm64`
-alone, so no archive is built on deneb. A bolt's gate departs from
-`a-bolts-merge-builds-the-same-files-as-a-merge-into-main@5ae057099787`.
+`main` SHALL run `cli:dist-x86_64-linux` and `cli:dist-aarch64-linux` by
+`after_merge`, so no merge waits for them
+(`the-policy-names-the-checks-that-run-after-each-merge@a2f57776ffc8`).
+Each output's task but the macOS archive's SHALL run on a system that
+only the pool `forge` has runners for, and `bolt/*` SHALL name the same
+systems. deneb's signer SHALL claim `macos-arm64` alone.
 
 #### Scenario: The policy
 
-- **WHEN** the tasks are on, and `root:release` reads `.config/sluice.toml`
-- **THEN** `main` requires each output's task, `site:release` among them, `bolt/*` requires none of them, and both name the same system for each, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
+- **WHEN** `root:release` reads `.config/sluice.toml`
+- **THEN** it passes, though `main` and `bolt/*` require no archive, and both name the same system for each Linux archive, one that `[pools.forge]` has a runner for and that `[signers.sessions]` does not claim
 
 #### Scenario: A dist task deneb could take
 
 - **WHEN** `[signers.sessions]` claims every system
 - **THEN** `root:release` fails, naming `sessions` and `linux-x64`
-
-#### Scenario: The macOS archive on deneb's system
-
-- **WHEN** `[branches.main.systems_for]` runs `cli:dist-aarch64-darwin` on `macos-arm64`
-- **THEN** `root:release` fails, naming `cli:dist-aarch64-darwin`, `macos-arm64` and `pool-macos-arm64`
-
-#### Scenario: Main's gate that builds no macOS archive
-
-- **WHEN** the tasks are on, and `[branches.main]` does not require `cli:dist-aarch64-darwin`
-- **THEN** `root:release` fails, naming `main`, `cli:dist-aarch64-darwin` and `timber-aarch64-darwin.tar.gz`
 
 #### Scenario: A bolt's archive on another system than main's
 
@@ -218,50 +208,16 @@ main's gate built. `stable` SHALL stay as timber gives it.
 - **WHEN** `target.github_release` names `files = ["timber-x86_64-linux.tar.gz"]`
 - **THEN** `root:release` fails, naming `timber-aarch64-linux.tar.gz`
 
-### Requirement: The pool's checks job pushes each archive's cache entry by timber's action
+### Requirement: The pool's checks job reads alone
 
-Among the repository's own steps, the pool's checks job SHALL run
-`boomdrivedev/timber-action/push` at any ref. Its `checkout` SHALL be
-the output `checkout` of the job's step of `boomdrivedev/sluice-action`.
-The step pushes each archive's cache entry from the checkout the checks
-ran in (`timbers-action-pushes-a-checks-jobs-cache-entries@d03bba119e99`).
-A step that runs timber by hand is no such push
-(`a-tool-runs-in-a-workflow-only-as-one-step-of-its-own-action@f003ba29d660`).
+The job `checks` of `.github/workflows/sluice.yml` SHALL have
+`contents: read` and no other permission, and SHALL push no build to a
+registry.
 
-#### Scenario: The checks job's own steps
+#### Scenario: The job as it lands
 
-- **WHEN** `root:release` reads `.github/workflows/sluice.yml`
-- **THEN** its checks job's own steps run `boomdrivedev/timber-action/push` with `checkout: ${{ steps.sluice.outputs.checkout }}`, where `sluice` is the id of the job's step of `boomdrivedev/sluice-action`
-
-#### Scenario: A push at another ref
-
-- **WHEN** the push names `boomdrivedev/timber-action/push` at a full commit hash in place of `v1`
-- **THEN** `root:release` passes, and reads no timber version of the push or of the publish
-
-#### Scenario: A push with no checkout
-
-- **WHEN** the push names no `checkout`
-- **THEN** `root:release` fails, naming the push and the sluice step's `${{ steps.sluice.outputs.checkout }}`
-
-#### Scenario: A checkout that is not the sluice step's
-
-- **WHEN** the push's `checkout` is `${{ github.workspace }}`
-- **THEN** `root:release` fails, naming that checkout and the sluice step's `${{ steps.sluice.outputs.checkout }}`
-
-#### Scenario: No push
-
-- **WHEN** the checks job's own steps hold no step of `boomdrivedev/timber-action/push`
-- **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
-
-#### Scenario: A push that runs timber by hand
-
-- **WHEN** the checks job's own step runs `nix run "$TIMBER" -- push --left` in the sluice step's checkout
-- **THEN** `root:release` fails, naming `boomdrivedev/timber-action/push`
-
-#### Scenario: A cache entry the publish's timber cannot render
-
-- **WHEN** the push ran timber 0.18.0 through `timber-action/push@v1`, the `publish` job runs timber v0.16.1, and the publish renders no cache entry of `timber-x86_64-linux.tar.gz`'s build from the store
-- **THEN** the publish refuses the version whole, naming the output and its build, and claims, packs and names nothing (`a-version-with-one-refused-artifact-is-refused-whole@9f2e272be4b5`; the conformance case "an entry missing from the store")
+- **WHEN** `.github/workflows/sluice.yml` is read
+- **THEN** the job `checks` is granted `contents: read` alone, and no step of the repository's own stands after sluice's
 
 ### Requirement: The archives link with the tree's zig
 
