@@ -22,7 +22,7 @@ tasks:
   test:
     script: 'sh nix/check.sh test'
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/crates/*/Cargo.toml', '/crates/*/build.rs', '/crates/*/src/lib.rs', '/crates/*/src/main.rs']
-    tags: [check-fast]
+    tags: [check-contract]
     options: {runFromWorkspaceRoot: true}
   # The binary names the tree of the files it was built from, as git names the
   # commit's. It needs Nix and a clean tree, so no workflow runs it. It builds
