@@ -418,7 +418,12 @@ in
     if [ -n "''${SLUICE_JOBS:-}" ]; then
       CARGO_BUILD_JOBS="$SLUICE_JOBS"
       RUST_TEST_THREADS="$SLUICE_JOBS"
+      # Behind sccache, rustc gets no word of cargo's jobs and takes as many
+      # cores as a crate has parts.
+      CARGO_PROFILE_DEV_CODEGEN_UNITS=2
+      CARGO_PROFILE_TEST_CODEGEN_UNITS=2
       export CARGO_BUILD_JOBS RUST_TEST_THREADS
+      export CARGO_PROFILE_DEV_CODEGEN_UNITS CARGO_PROFILE_TEST_CODEGEN_UNITS
     fi
     # moon's task archives are shared by every worktree; the rest of .moon/cache
     # records the checkout's absolute paths and stays its own.

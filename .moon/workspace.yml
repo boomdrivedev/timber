@@ -2,13 +2,15 @@
 #   check-static      each project's format, lint and typecheck, a crate's lint,
 #                     Clippy, being its type check too; carried beside
 #                     check-fast
-#   check-fast        also each project's tests, the site's build and the plugins'
-#                     checks
+#   check-fast        also the site's build and its tests, and the tree's other
+#                     checks, which start few programs
+#   check-contract    the crates' and the plugins' tests and each crate's
+#                     end_to_end program, which start programs: main's
+#                     gate runs them on GitHub's machines
 #   check-binary      the release's archives, each on its own system on the pool
 #   check-flake       the flake's package, built on a host, by hand
 #   check-timber      `timber check` over timber's own checkout, cli:policy, by
 #                     hand until a gate requires it (.config/sluice.toml)
-#   check-tools       each crate's end_to_end program, in main's gate
 #   check-host        the herdr pane against a real timber serve, by hand
 #   check-site-live   https://timber.dev as served, by hand
 # Each live run has a tag of its own too (crates/timber-command/moon.yml).
