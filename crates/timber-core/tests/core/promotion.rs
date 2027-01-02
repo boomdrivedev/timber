@@ -1679,19 +1679,19 @@ fn attached_back_at_first(
     (first, second): (&Digest, &Digest),
     counted: &Digest,
 ) -> Vec<Envelope> {
-    let chuck = (world::CHUCK, Asker::Person);
+    let casey = (world::CASEY, Asker::Person);
     let (one, two) = (("0.1.0", first), ("0.2.0", second));
     let mut claims: Vec<Envelope> = Vec::new();
     for (to, from) in [(one, None), (two, Some(one)), (one, Some(two))] {
         let last = claims.last().map(Envelope::digest);
-        let mut claim = attached_promotion(world, &chucks_device(), chuck, to, from, last);
+        let mut claim = attached_promotion(world, &caseys_device(), casey, to, from, last);
         if claims.is_empty() {
             let mut moved = Promotion::of(&Claim::from_envelope(&claim).unwrap()).unwrap();
             moved.policy.claims = vec![counted.clone()];
-            claim = chucks_device()
+            claim = caseys_device()
                 .sign(
                     &moved.claim(world.start.clone()),
-                    &SignerId::new(world::CHUCK),
+                    &SignerId::new(world::CASEY),
                 )
                 .unwrap();
         }
