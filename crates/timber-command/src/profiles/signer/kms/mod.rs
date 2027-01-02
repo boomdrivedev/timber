@@ -11,8 +11,10 @@
 //! tell is unreadable naming the key until the policy carries that half
 //! (a-read-of-what-timber-holds-reaches-no-signer-and-no-target). A
 //! listing of a machine's key carries its half, the line the trust
-//! domain's ledger holds, and is told by it with no request, whether the
-//! profile signs, only verifies or reaches no service.
+//! domain's ledger holds, and its signature is found by it. A profile that
+//! reaches KMS then asks where the key was made, as it does for every key,
+//! so a key that was ever outside KMS counts for nothing
+//! (a-key-service-signer-signs-only-with-a-key-that-never-left-it).
 //!
 //! What verify reads before it reaches KMS, and its answer where it
 //! reaches no service, are timber-verify's half, which the page runs too.
@@ -57,6 +59,9 @@ const STANDING: [&str; 4] = [
     "DisabledException",
     "KMSInvalidStateException",
 ];
+
+/// The code KMS answers with where no key has the ARN: a key deleted.
+const GONE: &str = "NotFoundException";
 
 /// A signer bound to a KMS key, signing as its ARN, or bound to no key on
 /// a host that only verifies; and how it reaches KMS.
@@ -184,17 +189,95 @@ fn public_half(session: &Session, key: &KeyArn) -> Result<VerifyingKey, Unread> 
         .map_err(|e| Unread::Failed(Failure::Unreached(e.to_string())))
 }
 
+/// The signer `named`, whose key `key` made a signature, as KMS describes
+/// the key now: expired where the key is disabled. Unreadable, naming the
+/// key and its origin, where its material was imported or is held in an
+/// external key store: it was outside the service, so its signature is
+/// never the signer's
+/// (a-key-service-signer-signs-only-with-a-key-that-never-left-it). Origin
+/// and state are read from one answer. Where the listing carries the key's
+/// public half, a key pending deletion or gone is expired too, and the
+/// half stands for a key that is gone, whose origin no one can read
+/// (verify-reads-a-key-service-signers-public-half-from-the-policy).
+fn told(session: &Session, named: &NamedSigner, key: &KeyArn) -> SeamResult<Made> {
+    let unreadable = |words: String| half::unreadable(named, key, words);
+    let made = |expired| Made {
+        signer: named.id.clone(),
+        expired,
+        ran: None,
+        member: None,
+    };
+    let carried = half::carried(named).is_some();
+    let client = session.client(key.region());
+    let described = match session.run(client.describe_key().key_id(key.as_str()).send()) {
+        Ok(described) => described,
+        Err(error) => {
+            return match Failure::of(error) {
+                Failure::Kms { code, .. } if carried && code == GONE => Ok(made(true)),
+                failure => Err(unreadable(failure.words())),
+            }
+        }
+    };
+    let metadata = described.key_metadata();
+    match metadata.and_then(KeyMetadata::origin) {
+        Some(OriginType::AwsKms | OriginType::AwsCloudhsm) => {}
+        origin => {
+            return Err(unreadable(format!(
+                "KMS gives the key the origin {}: its key material left KMS, and a KMS key's \
+                 signatures are told only with key material KMS made, the origin AWS_KMS or \
+                 AWS_CLOUDHSM",
+                origin.map_or("none", OriginType::as_str)
+            )))
+        }
+    }
+    match metadata.and_then(KeyMetadata::key_state) {
+        Some(KeyState::Enabled) => Ok(made(false)),
+        Some(KeyState::Disabled) => Ok(made(true)),
+        Some(KeyState::PendingDeletion) if carried => Ok(made(true)),
+        Some(state) => Err(unreadable(format!(
+            "KMS gives the key's state as {}, neither enabled nor disabled",
+            state.as_str()
+        ))),
+        None => Err(unreadable("KMS described the key with no state".into())),
+    }
+}
+
 impl Kms {
-    /// The public half of the key `key` as one OpenSSH line,
-    /// `ecdsa-sha2-nistp256` and its point, read from KMS by this
-    /// profile's reach, the host's credentials found at the call and
-    /// dropped before it answers (timber-keeps-no-credential): refused
-    /// naming the key and its spec or usage where it is no ECC_NIST_P256
-    /// key for SIGN_VERIFY, and unreadable naming the key, with KMS's or
-    /// the SDK's words, where KMS cannot be reached or answers an error.
-    /// Bound to reach no service, it is unreadable saying so, reaching
-    /// nothing.
+    /// The public half of the key `key`, which a ledger is to hold for a
+    /// machine, as one OpenSSH line, `ecdsa-sha2-nistp256` and its point,
+    /// read from KMS by this profile's reach, the host's credentials found
+    /// at the call and dropped before it answers
+    /// (timber-keeps-no-credential): refused naming the key and its spec,
+    /// usage or origin where it is no ECC_NIST_P256 key for SIGN_VERIFY
+    /// whose material KMS made
+    /// (a-key-service-signer-signs-only-with-a-key-that-never-left-it), and
+    /// unreadable naming the key, with KMS's or the SDK's words, where KMS
+    /// cannot be reached or answers an error. Bound to reach no service, it
+    /// is unreadable saying so, reaching nothing.
     pub fn public_key(&self, key: &KeyArn) -> SeamResult<String> {
+        let source = Kms::source();
+        let unreadable =
+            |words: String| SeamError::unreadable(&source, format!("the key {key}"), Some(words));
+        let session = self
+            .reach
+            .open(key.region())
+            .map_err(|failure| unreadable(failure.words()))?;
+        let client = session.client(key.region());
+        let described = session
+            .run(client.describe_key().key_id(key.as_str()).send())
+            .map_err(|e| unreadable(Failure::of(e).words()))?;
+        let metadata = described
+            .key_metadata()
+            .ok_or_else(|| unreadable("KMS described the key with no metadata".into()))?;
+        if let Some(said) = unfit(key, metadata) {
+            return Err(SeamError::refused(&source, Why::Said, Some(said)));
+        }
+        self.half_of(key)
+    }
+
+    /// The public half of `key` as one OpenSSH line, as KMS gives it now,
+    /// its origin not asked: the line a revocation is looked up by.
+    fn half_of(&self, key: &KeyArn) -> SeamResult<String> {
         let source = Kms::source();
         let unreadable =
             |words: String| SeamError::unreadable(&source, format!("the key {key}"), Some(words));
@@ -317,9 +400,10 @@ impl Signer for Kms {
     /// reaches no key service
     /// (a-read-of-what-timber-holds-reaches-no-signer-and-no-target,
     /// a-listed-signer-that-cannot-be-read-is-unreadable). A listing of a
-    /// machine's key that carries its public half is told by that half
-    /// before any key is read from KMS, by each profile alike, reaching no
-    /// service for it.
+    /// machine's key that carries its public half is tried by that half
+    /// before any key's half is read from KMS; where it made a signature,
+    /// KMS is asked for the key's origin and state alone, as for any key
+    /// ([`told`]).
     fn verify(
         &self,
         attestation: &Envelope,
@@ -330,8 +414,12 @@ impl Signer for Kms {
             return half::Kms.verify(attestation, signers, signed_as);
         }
         let listed = half::listed(attestation, signers)?;
-        if let Some(made) = half::told_by_carried(attestation, &listed)? {
-            return Ok(made);
+        if let Some((named, key)) = half::by_carried(attestation, &listed)? {
+            let session = self
+                .reach
+                .open(key.region())
+                .map_err(|failure| half::unreadable(named, key, failure.words()))?;
+            return told(&session, named, key);
         }
         let Listed { keys, sigs } = listed;
         let keys: Vec<_> = keys
@@ -348,7 +436,6 @@ impl Signer for Kms {
         let signed = pae(&attestation.payload_type, &attestation.payload);
         for (named, key) in &keys {
             let unreadable = |words: String| half::unreadable(named, key, words);
-            let client = session.client(key.region());
             let verifying = public_half(&session, key).map_err(|unread| match unread {
                 Unread::Unfit(words) => unreadable(words),
                 Unread::Failed(failure) => unreadable(failure.words()),
@@ -360,43 +447,7 @@ impl Signer for Kms {
             {
                 continue;
             }
-            let described = session
-                .run(client.describe_key().key_id(key.as_str()).send())
-                .map_err(|e| unreadable(Failure::of(e).words()))?;
-            // A key whose material was imported, or is held in an
-            // external key store, left the service, so its signature is
-            // never the signer's
-            // (the-key-service-signer-takes-a-p-256-key-by-its-arn).
-            // The origin is read from the answer that gives the key's
-            // state.
-            match described.key_metadata().and_then(KeyMetadata::origin) {
-                Some(OriginType::AwsKms | OriginType::AwsCloudhsm) => {}
-                origin => {
-                    return Err(unreadable(format!(
-                        "KMS gives the key the origin {}: its key material left KMS, and a \
-                         KMS key's signatures are told only with key material KMS made, the \
-                         origin AWS_KMS or AWS_CLOUDHSM",
-                        origin.map_or("none", OriginType::as_str)
-                    )))
-                }
-            }
-            let expired = match described.key_metadata().and_then(KeyMetadata::key_state) {
-                Some(KeyState::Enabled) => false,
-                Some(KeyState::Disabled) => true,
-                Some(state) => {
-                    return Err(unreadable(format!(
-                        "KMS gives the key's state as {}, neither enabled nor disabled",
-                        state.as_str()
-                    )))
-                }
-                None => return Err(unreadable("KMS described the key with no state".into())),
-            };
-            return Ok(Made {
-                signer: named.id.clone(),
-                expired,
-                ran: None,
-                member: None,
-            });
+            return told(&session, named, key);
         }
         Err(half::refused(signers, half::not_made(attestation, &sigs)))
     }
@@ -423,7 +474,7 @@ impl Signer for Kms {
         };
         match half::carried(listing) {
             Some(line) => Ok(Some(line.clone())),
-            None => Ok(Some(KeyLine::new(self.public_key(&key)?))),
+            None => Ok(Some(KeyLine::new(self.half_of(&key)?))),
         }
     }
 

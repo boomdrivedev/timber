@@ -270,6 +270,18 @@ key where its key spec is not `ECC_NIST_P256` for signing.
 - **WHEN** KMS cannot be reached
 - **THEN** it exits 3 with KMS's words, and the ledger holds what it held
 
+### Requirement: A KMS key that was ever outside KMS is added for no machine
+
+`timber keys add --machine --kms` SHALL ask KMS where the key was made, and
+SHALL be refused, naming the key and its origin and writing nothing, where the
+key's material was imported or is held in an external key store
+(`a-key-service-signer-signs-only-with-a-key-that-never-left-it`).
+
+#### Scenario: An imported key
+
+- **WHEN** the key that `--kms` names is a P-256 signing key of the origin `EXTERNAL` or `EXTERNAL_KEY_STORE`
+- **THEN** it exits 1 naming the key and that origin, no key is asked for a signature, and the ledger holds what it held
+
 ### Requirement: A machine's key is a key with no touch
 
 `timber keys add --machine` SHALL take only an `ssh-ed25519` key file or
