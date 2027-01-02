@@ -370,6 +370,11 @@ in
     }
   );
 
+  # The root certificates of the tests, which .moon/tasks/rust.yml gives them as
+  # SSL_CERT_FILE. Under a name of its own, so a timber that a person runs in
+  # this shell trusts what that person's environment says.
+  env.TIMBER_TEST_CERTIFICATES = "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+
   # The tests run these by path: in a task, moon puts cargo's own bin first on
   # PATH, where a sluice or an attic built from source may be, and a person's
   # `dash0` or `gh` may be a wrapper.

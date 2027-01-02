@@ -24,8 +24,14 @@ tasks:
   # suite. It runs from the crate's folder, so cargo tests that crate alone. A
   # crate whose tests read a file of another project depends on that project,
   # whose `sources` names the file.
+  #
+  # Its root certificates are the shell's, since a merge queue may shut the
+  # computer's key store to a check. rustls-native-certs, which the AWS SDK
+  # takes its roots from, reads that store only where SSL_CERT_FILE and
+  # SSL_CERT_DIR are unset (`load_native_certs`, src/lib.rs:118-124 of 0.8.5).
   test:
     script: 'cargo test'
+    env: &certificates {SSL_CERT_FILE: '${TIMBER_TEST_CERTIFICATES}'}
     inputs:
       - '@group(sources)'
       - '@group(tests)'
@@ -38,4 +44,5 @@ tasks:
   # <filter>`.
   test-files:
     command: 'cargo test'
+    env: *certificates
     options: {cache: false, runInCI: false}
