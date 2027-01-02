@@ -146,6 +146,17 @@ what the stage runs (89, 91). Each run of `alchemy` that a read makes SHALL be
 - **WHEN** `alchemy state read` prints `null`, and `alchemy state list` lists the stage or fails with other words
 - **THEN** current answers unreadable, and never absent
 
+### Requirement: What Alchemy says before its answer is no part of it
+
+What Alchemy, its state store or the program prints on standard output before
+the answer of a read, `null` among the answers, SHALL be no part of it, before a
+deploy and after it alike (`adapter-definitions`).
+
+#### Scenario: An Alchemy that speaks before its answer
+
+- **WHEN** `alchemy state read` prints `Refreshing Cloudflare State Store credentials` and the store's `url:`, each on a line, and then the stack's output, or `null` for a stage never deployed
+- **THEN** current and report answer what the output holds, and absent for the stage never deployed
+
 ### Requirement: timber ships the alchemy adapter that an installation names
 
 timber SHALL ship a definition named `alchemy`, read by the same reader

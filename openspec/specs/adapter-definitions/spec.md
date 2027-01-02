@@ -185,7 +185,7 @@ role or `folder` (42, `a-reconciler-verifies-before-every-apply`).
 
 `read` SHALL be a table of `run`, a non-empty list of runs, and `index`
 and `at`, each a JSON pointer, all three required, beside `move`, which may be left out. The last run's
-standard output SHALL be read as one JSON document: `index` points at
+standard output SHALL hold the answer, one JSON document: `index` points at
 the digest the installation runs, and `at` at the time it converged, as
 text (89, 91).
 
@@ -193,6 +193,29 @@ text (89, 91).
 
 - **WHEN** a definition's `read` names `run` and `index` and no `at`
 - **THEN** the definition is unreadable naming `read` and `at`
+
+### Requirement: A read's answer is the last document that it prints
+
+The answer SHALL be the last whole JSON document that begins at a line's first
+character and ends with a line, and what stands around it SHALL count as the
+program's words. An output that holds no such document, or whose last one holds
+nothing at a pointer, SHALL be unreadable with what was printed, each key that
+timber read hidden and at most 500 characters of it.
+
+#### Scenario: A program that speaks before its answer
+
+- **WHEN** the read's last run prints `Refreshing credentials` on a line and then the document that holds `index` and `at`
+- **THEN** current answers the digest at `index` of that document
+
+#### Scenario: A program that prints words alone
+
+- **WHEN** the read's last run prints `Error: no stage` and exits 0
+- **THEN** current answers unreadable, saying that it printed no JSON document and `Error: no stage`
+
+#### Scenario: A last document that is no record
+
+- **WHEN** the read's last run prints a document that holds `index`, and then `{"url": "https://app.example.com"}`
+- **THEN** current answers unreadable, naming the pointer and what the last document holds
 
 ### Requirement: The read may say which move the tool last took
 

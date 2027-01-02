@@ -15,8 +15,10 @@
 //! its state in a folder is refused, since the worktree goes away
 //! (timber-meets-each-system-through-an-adapter, timber-keeps-no-credential).
 
+use serde_json::Value;
 use timber_seams::{Installation, SeamResult, TargetPlace};
 
+use super::answer::answer;
 use super::runs::Operation;
 use super::table::{parts, Table};
 
@@ -48,9 +50,11 @@ pub fn place(_: &Installation, table: &Table) -> Option<TargetPlace> {
 
 /// Whether Alchemy's state holds no such stage. A read of an output that no
 /// deploy recorded prints `null`, which a stage whose first deploy stopped
-/// half way answers too, so the state is then asked for the stage itself.
+/// half way answers too, so the state is then asked for the stage itself. What is
+/// printed before the `null` is no part of the answer.
 pub fn nothing(operation: &Operation<'_>, read: &SeamResult<Vec<u8>>) -> bool {
-    if !matches!(read, Ok(printed) if printed.trim_ascii() == b"null") {
+    let is_null = |printed: &Vec<u8>| matches!(answer(printed), Ok(Value::Null));
+    if !read.as_ref().is_ok_and(is_null) {
         return false;
     }
     let table = operation.runs.table;
@@ -72,7 +76,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::rc::Rc;
 
-    use serde_json::{json, Value};
+    use serde_json::json;
     use timber_fakes::FakeStore;
     use timber_seams::{
         ChannelId, ChannelName, ComponentName, Given, Installation, InstallationName,
@@ -164,26 +168,40 @@ mod tests {
     /// output holding them, or `null` for a stage never deployed, which
     /// `state list` does not know.
     fn alchemy() -> StandIn {
+        alchemy_saying("")
+    }
+
+    /// What Alchemy 2.0.0-beta.85 prints on its standard output before its answer,
+    /// where the program keeps its state in Cloudflare's store and the key is in a
+    /// variable, and then a line of the program's own.
+    const SPOKEN: &str = "\
+[10:00:00.000] INFO: Cloudflare: using environment variables (CLOUDFLARE_API_TOKEN).
+\u{2022} Refreshing Cloudflare State Store credentials
+\u{2713} Refreshing Cloudflare State Store credentials
+\u{2022}   url:     https://store.example.workers.dev
+{ a line of the program's own }
+";
+
+    /// [`alchemy`], which prints `words` before each answer.
+    fn alchemy_saying(words: &'static str) -> StandIn {
         let stage: Rc<RefCell<Option<(String, String)>>> = Rc::default();
         alchemy_that(move |call, args| {
             let var = |name| call.var(name).unwrap().to_string_lossy().into_owned();
             match args[0].as_str() {
                 "deploy" => {
                     *stage.borrow_mut() = Some((var("TIMBER_INDEX"), var("TIMBER_AT")));
-                    Ran::exited(0, "", "")
+                    Ran::exited(0, words, "")
                 }
                 _ => match &*stage.borrow() {
-                    Some((index, at)) => Ran::exited(
-                        0,
-                        json!({
+                    Some((index, at)) => {
+                        let output = json!({
                             "url": "https://app.example.com",
                             "timber": { "index": index, "at": at },
-                        })
-                        .to_string(),
-                        "",
-                    ),
-                    None if args[1] == "list" => Ran::exited(1, "", NEVER),
-                    None => Ran::exited(0, "null\n", ""),
+                        });
+                        Ran::exited(0, format!("{words}{output:#}\n"), "")
+                    }
+                    None if args[1] == "list" => Ran::exited(1, words, NEVER),
+                    None => Ran::exited(0, format!("{words}null\n"), ""),
                 },
             }
         })
@@ -332,6 +350,32 @@ mod tests {
                 "the deploy saw no {variable}"
             );
         }
+    }
+
+    // Scenario: An Alchemy that speaks before its answer
+
+    /// At each of the three calls: the read before a first deploy, the report after
+    /// it, and the read of a next try, which finds the version live.
+    #[test]
+    fn what_alchemy_says_before_its_answer_is_no_part_of_it() {
+        let store = FakeStore::new();
+        let _alchemy = alchemy_saying(SPOKEN);
+        let _git = git_at("r2", "");
+        let checkout = locked(".");
+        let target = target(&store, checkout.path());
+        let installation = production(json!({ "stage": "production" }));
+        let version = publish(&store, Some("r2"), &[], &[]);
+        let before = target.current(&installation, &given());
+        target.apply(&installation, &version, &given()).unwrap();
+        let report = target.report(&installation, &given());
+        let next = target.current(&installation, &given());
+        let live = version.index().clone();
+        assert!(
+            matches!(before, Err(SeamError::Absent(_)))
+                && report.as_ref().map(|runs| &runs.digest) == Ok(&live)
+                && next.as_ref() == Ok(&live),
+            "before: {before:?}\nreport: {report:?}\nnext: {next:?}"
+        );
     }
 
     #[test]
