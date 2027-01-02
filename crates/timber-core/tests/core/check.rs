@@ -2532,6 +2532,15 @@ impl timber_verify::checking::Bound for Holding<'_> {
         self.1.set(self.1.get() + 1);
         Ok(self.0.iter().any(|v| Digest::of(v.as_bytes()) == *index))
     }
+
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        _: &Digest,
+        _: &Digest,
+    ) -> SeamResult<Option<timber_verify::checking::HeldBefore>> {
+        panic!("{channel} was asked what it held itself")
+    }
 }
 
 fn held_by_stable(held: &Holding, version: &str) -> SeamResult<()> {
@@ -3285,7 +3294,7 @@ fn qa() -> NamedSigner {
 }
 
 /// A test of `e2e` on `staging` by `qa`, asked of built artifacts alone.
-fn e2e_on_staging() -> RequiredClaim {
+pub(crate) fn e2e_on_staging() -> RequiredClaim {
     RequiredClaim {
         suite: Some(Suite::new("e2e")),
         installation: Some(InstallationName::new("staging")),
@@ -3397,11 +3406,11 @@ fn a_test_failed_on_another_installation_or_of_no_test_body_counts_for_none() {
 // Requirement: Each check judges a test and a soak as of the move's moment
 
 /// Monday 2026-11-30, 09:00 UTC.
-const MONDAY: u64 = 1_796_029_200;
-const HOUR: u64 = 3_600;
+pub(crate) const MONDAY: u64 = 1_796_029_200;
+pub(crate) const HOUR: u64 = 3_600;
 
 /// `staging` of `lib`, following `lib`'s `beta`, declared at the head.
-fn staging_declared(world: &World) {
+pub(crate) fn staging_declared(world: &World) {
     world.fakes.policy.declares_at(
         &world.head,
         DeclaredInstallation {
@@ -3440,7 +3449,12 @@ fn staging_reported(world: &World, index: &Digest, converged: u64) -> Digest {
 
 /// `staging`'s report of `version` at `index`, as [`staging_reported`]
 /// makes it.
-fn staging_reported_of(world: &World, version: &str, index: &Digest, converged: u64) -> Digest {
+pub(crate) fn staging_reported_of(
+    world: &World,
+    version: &str,
+    index: &Digest,
+    converged: u64,
+) -> Digest {
     let report = timber_core::Reported {
         installation: InstallationName::new("staging"),
         component: ComponentName::new("lib"),
@@ -3625,7 +3639,7 @@ fn a_version_staging_never_ran_is_refused_naming_staging_and_no_start() {
 // Requirement: A soak found wanting says how long it ran
 
 /// A soak of `staging` for 48h by `deployer`.
-fn soak_of_staging_for_48h() -> RequiredClaim {
+pub(crate) fn soak_of_staging_for_48h() -> RequiredClaim {
     RequiredClaim {
         soak_time: Some(SoakTime::parse("48h").unwrap()),
         ..soak_of_staging()

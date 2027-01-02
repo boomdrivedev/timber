@@ -30,7 +30,7 @@ use timber_seams::{
 };
 
 use crate::check::{self, Count, Found, Head, Judging, Placing, Reading};
-use crate::checking::{Bound, Chains, Checking, Versions};
+use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::followed::{bytes_of, order};
 use crate::index;
@@ -1746,6 +1746,19 @@ impl Bound for Checker<'_> {
     /// checked.
     fn held(&self, _bound: &ChannelId, _index: &Digest) -> SeamResult<bool> {
         Ok(true)
+    }
+
+    /// Refused, since no file shows that an earlier move counted, so a
+    /// person's move is held to everything that the policy asks.
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        _index: &Digest,
+        _last: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        Err(refused(format!(
+            "the file does not show whether {channel} held this version before"
+        )))
     }
 }
 
