@@ -43,6 +43,11 @@ tasks:
     inputs: ['@group(tree)']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
+  format-cases:
+    command: 'sh check-format-cases.sh'
+    inputs: ['/moon.yml', '/check-format-cases.sh', '/treefmt.nix', '/devenv.nix', '/devenv.lock']
+    tags: [check-fast]
+    options: {runFromWorkspaceRoot: true}
   # Each commit since the newest v* tag, under cliff.toml's
   # require_conventional. The tree is its input, so every candidate runs it.
   # The history it reads is none, so it never replays.

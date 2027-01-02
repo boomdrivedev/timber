@@ -188,6 +188,24 @@ tree's (`a-tools-flake-takes-each-git-dependency-from-its-lock`).
 - **WHEN** the case runs over `nix/git-crates.nix` with livestore-contrib's hash for weir's crates
 - **THEN** it gives one line for each of weir's crates, naming that hash and `nix hash path` of weir's tree
 
+### Requirement: The format check leaves the checkout as it found it
+
+`root:format` SHALL run the tree's formatters in a copy of the tracked
+files, as they are on the disk, and SHALL change no file of the checkout.
+Where a formatter would change a file, it SHALL print the change that it
+wants, with the file's name, and fail
+(`a-check-leaves-each-tracked-file-as-it-found-it`).
+
+#### Scenario: A file that is laid out wrongly
+
+- **WHEN** `root:format` runs over a tree with one tracked file that its formatter would change
+- **THEN** it fails, prints the file's name and the lines that it wants, and the file on the disk is unchanged
+
+#### Scenario: A change that is not staged
+
+- **WHEN** `root:format` runs over a tree that holds a wrongly laid out file and, in another file, a well laid out change that is not staged
+- **THEN** it fails and prints the first file's change alone
+
 ### Requirement: No dependency binds timber's license
 
 `root:lint-cargo-deny` SHALL read, by the cargo-deny `devenv.nix` pins,
