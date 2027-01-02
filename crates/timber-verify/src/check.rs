@@ -54,7 +54,7 @@ use timber_seams::{
     TestResult, Unbuilt, UnknownKey, Version, Why, BOUND, REPOSITORY_COMPONENT,
 };
 
-use crate::checking::{Bound, Checking};
+use crate::checking::{Bound, Checking, HeldBefore};
 use crate::checks::{self, Requiring};
 use crate::entries::{Names, SignerEntries, Vouchers};
 use crate::landed::{also, as_of, policy_at, At, Landed};
@@ -514,6 +514,38 @@ pub fn for_cause(required: &Required, cause: Option<&Cause>, back: bool) -> Requ
         }
     }
     under
+}
+
+/// What a person's move to a version that the channel held before asks of
+/// `required`: none of the channel's own claims, its suites, checks and soaks
+/// among them, which held when the channel first moved to the version. A build
+/// record stays, since it is the version's own proof, as do the claims that
+/// each version requires, which are not the channel's
+/// (stable-moves-once-every-requirement-of-its-policy-holds).
+fn on_approval(required: &Required) -> Required {
+    let mut under = required.clone();
+    if let Required::Channel { claims, .. } = &mut under {
+        claims.retain(|claim| claim.kind == ClaimKind::Provenance);
+    }
+    under
+}
+
+/// `not`, the refusal of a move under everything that its policy requires,
+/// with why no earlier move to the version opens a way back. Where that could
+/// not be read, it is the answer, since the move may be a way back.
+fn beside_the_earlier(not: SeamError, earlier: SeamError) -> SeamError {
+    match (not, earlier) {
+        (SeamError::Refused(mut refused), SeamError::Refused(earlier)) => {
+            let earlier = SeamError::Refused(earlier).to_string();
+            refused.said = Some(match refused.said {
+                Some(said) => format!("{said}; {earlier}"),
+                None => earlier,
+            });
+            SeamError::Refused(refused)
+        }
+        (SeamError::Refused(_), earlier) => earlier,
+        (not, _) => not,
+    }
 }
 
 /// The members whose signature counts for a person's move of `channel`
@@ -1071,13 +1103,28 @@ pub fn placed(
 /// address that the move names ([`Beside`]), so a move that was made before
 /// its repository had a new address counts by the results it was made on. An apply
 /// and a follower's check both ask it, so neither judges a move by rules
-/// of its own
+/// of its own. A person's move to a version that the channel held before is
+/// judged on its approval and the version's own proof
+/// ([`Judging::judge_a_persons`], [`Bound::held_before`])
 /// (a-reconciler-verifies-before-every-apply,
 /// a-follower-counts-a-followed-move-only-where-the-publishers-check-would,
 /// a-channel-moves-only-from-the-version-it-is-at,
 /// each-check-of-a-move-works-out-the-acceptance,
 /// a-lapsed-signers-signature-is-made-and-expired).
 pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
+    checked(checking, head, true)
+}
+
+/// [`head`] for an earlier move that may open a way back: judged under
+/// everything that its policy requires, a person's too, so it rests on no
+/// other move back.
+pub fn first(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
+    checked(checking, head, false)
+}
+
+/// `head` checked, a person's move as a way back where `may_go_back` and the
+/// channel held the version before.
+fn checked(checking: &Checking<'_>, head: &Head<'_>, may_go_back: bool) -> SeamResult<Counted> {
     let beside = Beside::claim(checking.repository, head.envelope);
     let checking = &Checking {
         repository: &beside,
@@ -1120,14 +1167,25 @@ pub fn head(checking: &Checking<'_>, head: &Head<'_>) -> SeamResult<Counted> {
         head.required,
         head.asker,
     )?;
+    let channel = &head.listed.channel;
+    if may_go_back && head.asker == Asker::Person {
+        let earlier = match &promotion.predecessor {
+            Some(last) => checking
+                .bound
+                .held_before(channel, &promotion.to.index, last),
+            None => Ok(None),
+        };
+        let (claims, _) = judging.judge_a_persons(checking, (channel, head.required), earlier)?;
+        return Ok(Counted { judging, claims });
+    }
     let under = for_cause(
         head.required,
         promotion.cause.as_ref(),
         back(promotion.from.as_ref(), &promotion.to),
     );
     let claims = judging
-        .judge(checking, (&head.listed.channel, &under))?
-        .counted(&head.listed.channel)?;
+        .judge(checking, (channel, &under))?
+        .counted(channel)?;
     Ok(Counted { judging, claims })
 }
 
@@ -1416,6 +1474,30 @@ impl Judging {
         channel: (&ChannelId, &Required),
     ) -> SeamResult<Count> {
         Ok(self.judge_own(checking, channel)?.0)
+    }
+
+    /// A person's move of `channel` judged: the claims that met what it asks,
+    /// and the earlier move it goes back to. `earlier` is what the channel's
+    /// own chain answers of the version ([`Bound::held_before`]). Where an
+    /// earlier move counted, the approval that signs this one is enough beside
+    /// the version's own proof ([`on_approval`]), and the move is judged under
+    /// everything that `required` asks otherwise
+    /// (stable-moves-once-every-requirement-of-its-policy-holds,
+    /// each-apply-checks-the-whole-move-it-runs).
+    pub fn judge_a_persons(
+        &self,
+        checking: &Checking<'_>,
+        (channel, required): (&ChannelId, &Required),
+        earlier: SeamResult<Option<HeldBefore>>,
+    ) -> SeamResult<(Vec<Digest>, Option<HeldBefore>)> {
+        let judged = |under: &Required| self.judge(checking, (channel, under))?.counted(channel);
+        match earlier {
+            Ok(Some(held)) => Ok((judged(&on_approval(required))?, Some(held))),
+            Ok(None) => Ok((judged(required)?, None)),
+            Err(earlier) => judged(required)
+                .map(|claims| (claims, None))
+                .map_err(|not| beside_the_earlier(not, earlier)),
+        }
     }
 
     /// Takes `wanting`, which a reader of a file answers for itself, out of

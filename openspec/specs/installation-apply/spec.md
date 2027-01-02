@@ -460,7 +460,6 @@ is made and before the target is handed anything. A claim found wanting
 SHALL refuse the apply naming it, the target asked to apply nothing
 (42, 58, rule core.29, `a-reconciler-verifies-before-every-apply`). No
 apply path SHALL skip the judgment.
-
 #### Scenario: A head whose claim is wanting
 
 - **WHEN** the policy for `stable` requires a rebuild by `box`, and the index `stable`'s head names carries none
@@ -470,6 +469,18 @@ apply path SHALL skip the judgment.
 
 - **WHEN** `[acceptance]` at the judging revision of the version `stable`'s head names requires provenance by `laptop`, and the index carries a promotion that `gate` signed and no provenance by `laptop`
 - **THEN** the apply is refused naming the provenance and `laptop`, and the target was asked to apply nothing
+
+### Requirement: Apply judges a person's move back as its maker's check did
+
+Of a person's move to a version that the channel held before, an apply SHALL
+judge the version's own proof, and SHALL read in the channel's chain that an
+earlier move to the version counted (`move-checks`,
+`each-apply-checks-the-whole-move-it-runs@f1408988df89`).
+
+#### Scenario: A move back while its soak is ended
+
+- **WHEN** `stable` requires a soak of `staging`, held `1.4.1` and is moved back to it by `chuck` after a failed apply ended the soak, and an installation on `stable` is applied
+- **THEN** the target is handed `1.4.1`
 
 ### Requirement: Apply hands the target the verified version
 

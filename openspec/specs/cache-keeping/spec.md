@@ -360,6 +360,19 @@ again with that moment
 - **WHEN** a signed result past its time is pushed again between the listing and its removal
 - **THEN** it is answered pushed again, and the store still holds it
 
+### Requirement: timber starts no prune
+
+Prune SHALL run only as `timber prune`. No other command of timber, its
+serving process among them, SHALL remove a cache entry or start a prune:
+what runs the command is the operator's
+(`only-prune-removes-from-the-store-and-only-cache-entries`,
+`the-core-starts-nothing-after-an-offer-or-a-landing`).
+
+#### Scenario: A publish with old entries in the store
+
+- **WHEN** the store holds an entry past its keeping time, and a landed revision is published
+- **THEN** the publish answers as it would, and the store still holds the entry
+
 ### Requirement: Prune refuses a clone that is not whole
 
 Prune SHALL be refused, the store asked nothing and nothing removed, in a

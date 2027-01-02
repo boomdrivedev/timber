@@ -425,13 +425,19 @@ declares none (125, C.1).
 While a component's last release tag has the major version 0, a feature
 or a breaking change since it SHALL bump the minor version, and a fix
 alone the patch version, whatever the policy's `[version]` says or
-leaves out. No commit SHALL make the version 1.0.0, a person's act
+leaves out. No commit SHALL make the version 1.0.0, a person's act. timber SHALL
+read no bump from a `cliff.toml`, so the policy file alone sets the rule
 (`a-breaking-change-bumps-the-minor-version-while-the-major-is-0@994d8597522f`).
 
 #### Scenario: A breaking change at 0.137.0
 
 - **WHEN** a component's last release tag is at 0.137.0, its policy holds no `[version]` table, and a `feat!:` commit touching its paths follows
 - **THEN** the version is 0.138.0 ("a_breaking_change_bumps_the_minor_version_while_the_major_is_0" in `crates/timber-core/tests/core/version.rs`)
+
+#### Scenario: A bump table in cliff.toml
+
+- **WHEN** the last release tag is at 1.2.0, `cliff.toml` holds `[bump]` with `breaking_always_bump_major = false`, and a `feat!:` commit touching the component's paths follows
+- **THEN** the version is 2.0.0
 
 #### Scenario: A breaking change at 0.0.4
 

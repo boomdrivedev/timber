@@ -45,7 +45,7 @@ use timber_seams::{
     Seam, SeamError, SeamResult, Seams, Signature, SignerId, Source, Unbuilt, UnknownKey, Version,
     Why, IN_TOTO,
 };
-use timber_verify::checking::Versions;
+use timber_verify::checking::{HeldBefore, Versions};
 
 use timber_verify::profiles::signer::host_key::pae;
 
@@ -115,6 +115,10 @@ pub enum Asked {
         from: Option<Moved>,
         predecessor: Option<Digest>,
         policy: Satisfied,
+        /// The earlier move that took the channel to `to` and counted, where
+        /// one did, so this one asks for a person's approval alone.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        held_before: Option<HeldBefore>,
         #[serde(serialize_with = "one_promotion")]
         promotion: Promotion,
         statement: Statement,
@@ -601,6 +605,7 @@ fn asking(
         from: promotion.from.clone(),
         predecessor: promotion.predecessor.clone(),
         policy: promotion.policy.clone(),
+        held_before: prepared.held_before,
         signs: statement.signs(),
         statement,
         promotion,
@@ -629,7 +634,7 @@ fn asking(
 /// the channel ([`check::moves_from`]); for a bound channel a version its
 /// bound channel held ([`check::held_by`]), and for one bound to no other
 /// the version's build record ([`Judging::built_for`]); and the index the
-/// move names judged ([`Judging::judge`]), no name
+/// move names judged ([`Judging::judge_a_persons`]), no name
 /// resolved. The chain the store's claims project brought, the envelope
 /// appended as the member made it, never signed again or countersigned,
 /// before the store is written, how it stands asked again by its place, and
@@ -867,9 +872,8 @@ fn recording(
         &found.required,
         Asker::Person,
     )?;
-    judging
-        .judge(&gathered.checking(), (channel, &found.required))?
-        .counted(channel)?;
+    let earlier = gathered.held_in(&kept.chain, channel, &promotion.to.index);
+    judging.judge_a_persons(&gathered.checking(), (channel, &found.required), earlier)?;
     let mut unknown_keys = counted.unknown_keys;
     also(&mut unknown_keys, judging.unknown_keys);
 
@@ -986,7 +990,8 @@ pub(crate) struct Move<'a> {
 
 /// A move checked but for its signature, ready to sign or to answer: the
 /// chain as the move acts on it and its head, where the channel is, the
-/// version moved to, its tag's revision, and the claims that counted.
+/// version moved to, its tag's revision, the claims that counted, and the
+/// earlier move that a person's goes back to.
 struct Prepared {
     kept: Kept,
     last: Option<(Digest, Promotion)>,
@@ -994,6 +999,7 @@ struct Prepared {
     to: Moved,
     revision: Revision,
     claims: Vec<Digest>,
+    held_before: Option<HeldBefore>,
 }
 
 /// What [`prepare`] answers: the channel at the version asked already,
@@ -1242,24 +1248,29 @@ fn prepare(
     // version requires and then the channel's own, as every check judges
     // it ([`check::judge`])
     // (a-claim-counts-only-through-a-signer-the-policy-names); one wanting
-    // a claim answered so, for the caller to wait or refuse.
-    let under = match &m.asked {
-        Asking::Policy { cause, .. } => {
-            check::for_cause(m.required, Some(cause), check::back(at.as_ref(), &to))
+    // a claim answered so, for the caller to wait or refuse. A person's move
+    // to a version that the channel held before asks for their approval and
+    // the version's own proof ([`Judging::judge_a_persons`])
+    // (stable-moves-once-every-requirement-of-its-policy-holds).
+    let (claims, held_before) = match &m.asked {
+        Asking::Person { .. } => {
+            let earlier = gathered.held_in(&kept.chain, channel, &to.index);
+            judging.judge_a_persons(&gathered.checking(), (channel, m.required), earlier)?
         }
-        Asking::Person { .. } => m.required.clone(),
-    };
-    let claims = match judging
-        .judge(&gathered.checking(), (channel, &under))?
-        .claims()
-    {
-        Ok(claims) => claims,
-        Err(lacks) => {
-            return Ok(Ready::Wanting(Wants {
-                to,
-                lacks,
-                unknown_keys: kept.unknown_keys,
-            }))
+        Asking::Policy { cause, .. } => {
+            let back = check::back(at.as_ref(), &to);
+            let under = check::for_cause(m.required, Some(cause), back);
+            let count = judging.judge(&gathered.checking(), (channel, &under))?;
+            match count.claims() {
+                Ok(claims) => (claims, None),
+                Err(lacks) => {
+                    return Ok(Ready::Wanting(Wants {
+                        to,
+                        lacks,
+                        unknown_keys: kept.unknown_keys,
+                    }))
+                }
+            }
         }
     };
     Ok(Ready::Judged(Prepared {
@@ -1269,6 +1280,7 @@ fn prepare(
         to,
         revision,
         claims,
+        held_before,
     }))
 }
 

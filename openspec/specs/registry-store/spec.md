@@ -55,6 +55,17 @@ length that is no count of bytes over 0 SHALL be read as none named
 - **WHEN** the registry names an `OCI-Chunk-Max-Length` of `4 MiB`, or of `0`
 - **THEN** the blob is sent in one request
 
+### Requirement: The registry's answer alone says whether it takes parts
+
+Whether a blob goes in parts SHALL be read from the answer that opened its
+upload alone. timber SHALL hold no list of the registries that take them
+(`timber-sends-a-file-over-64-mib-to-a-registry-in-parts`).
+
+#### Scenario: A registry that timber never met
+
+- **WHEN** a registry of a host that timber names nowhere opens the upload of a blob naming a largest part of 1 MiB or more that the blob exceeds
+- **THEN** the blob is sent in parts
+
 ### Requirement: A blob over a largest part of less than 1 MiB is refused
 
 Where the answer that opened a blob's upload, a declined mount's among them,
@@ -198,8 +209,8 @@ and reported once the bound has passed.
 
 name SHALL read the tag first and refuse a move from anywhere but the
 expected digest, naming where it is; after the put it SHALL read the
-tag back, again while it answers the former place up to the profile's
-bound, and refuse naming a third digest as a lost race, or the former
+tag back, again at growing intervals while it answers the former place, up to
+the profile's bound of 30 seconds, and refuse naming a third digest as a lost race, or the former
 place once the bound passes, never putting it again (70, 71, 109, C.1,
 core.6). A name SHALL be escaped into a valid tag, one name to one tag.
 

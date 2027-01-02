@@ -201,7 +201,7 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 #### Scenario: The tree as it is
 
 - **WHEN** `root:lint-cargo-deny` runs over the tree
-- **THEN** each crate's license, or one side of an OR in it, is on the list, `option-ext`'s MPL-2.0 is its exception, and it passes
+- **THEN** each crate's license, or one side of an OR in it, is on the list or is that crate's own exception, as `option-ext`'s MPL-2.0 is, and it passes
 
 #### Scenario: A crate whose license is off the list
 
@@ -227,6 +227,19 @@ allows SHALL leave timber free to be MIT OR Apache-2.0
 
 - **WHEN** timber's build takes `option-ext` under MPL-2.0, and then a crate of another name under MPL-2.0
 - **THEN** `root:lint-cargo-deny` passes the first, and fails the second naming MPL-2.0
+
+### Requirement: A license off the list passes for one named crate alone
+
+An exception in `deny.toml` SHALL name one crate and the license that it may
+have, with its reason beside it. A crate whose manifest names no license SHALL
+pass only where `deny.toml` names the crate, its license and the file that the
+license is read from
+(`a-license-check-passes-a-license-off-its-list-only-for-a-dependency-it-names`).
+
+#### Scenario: A crate whose license is in a file alone
+
+- **WHEN** timber's build takes `livestore`, whose manifest names no license, and `deny.toml` names it with Apache-2.0 and its `LICENSE` file
+- **THEN** `root:lint-cargo-deny` passes
 
 ### Requirement: Every gate requires the static layer, and main's the fast layer, the tools layer and the archives
 

@@ -167,9 +167,8 @@ nothing SHALL be appended or written (105).
 ### Requirement: A wrong move is undone by a promotion back
 
 A promotion back SHALL be a promotion to the version the head moved
-from, judged and recorded as any other; the chain SHALL hold both
-moves, and the version left SHALL stay accepted and readable by digest
-with every claim attached to it (34, 38, 94).
+from, recorded as any other; the chain SHALL hold both moves, and the
+version left SHALL stay accepted and readable by digest with every claim attached to it (34, 38, 94).
 
 #### Scenario: S8, stable moved back
 
@@ -180,6 +179,18 @@ with every claim attached to it (34, 38, 94).
 
 - **WHEN** a promotion back is asked of a channel whose chain is empty or whose head moved from nothing
 - **THEN** it is absent naming the version the channel moved from, and nothing is written
+
+### Requirement: A promotion to a version held before asks for approval alone
+
+A person's promotion to a version that the channel held before, back or by
+the version's name, SHALL ask for their approval and the version's own proof,
+and for no suite, check or soak of the channel again (`move-checks`,
+`stable-moves-once-every-requirement-of-its-policy-holds@b8d4b320848e`).
+
+#### Scenario: Back once the soak ended
+
+- **WHEN** `stable` requires a soak of `staging`, moved from `0.1.0` to `0.2.0`, a failed apply on `staging` then ended the soak, and `chuck` promotes `stable` back
+- **THEN** the chain holds the move to `0.1.0`, which names no claim of the channel's own
 
 ### Requirement: A bound channel takes only versions its bound channel held
 

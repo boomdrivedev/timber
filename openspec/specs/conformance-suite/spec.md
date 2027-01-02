@@ -140,6 +140,26 @@ are listed (138).
 - **WHEN** an index is put and named `artifact/eco/@acme/site@1.0.0` and `artifact/eco/@acme/site@1.1.0+b.1`, another `artifact/eco/@acme/site-cli@1.0.0`, and the versions of `eco` `@acme/site` and of a name never named are asked
 - **THEN** the first answer is 1.0.0 and 1.1.0+b.1 and no other, each resolving to the index, and the second is the empty list, neither absent nor refused
 
+### Requirement: A store's rig declares whether its names take a condition
+
+Each rig of the store's group SHALL declare two things of its profile: whether
+the store itself refuses a name's move from anywhere but the expected digest,
+and how long after a move a read may still answer the former place. The group
+SHALL run the refusal of a stale move where names take that condition, and in
+its place the repair from the promotion chain where they take none, and SHALL
+report the other as not applicable
+(`a-store-profile-declares-whether-its-names-take-a-condition`).
+
+#### Scenario: A registry
+
+- **WHEN** the store's group runs over the registry store, whose tags take no condition
+- **THEN** the refusal of a stale move is reported not applicable, and a name that a stale move took is repaired to the index at its chain's head
+
+#### Scenario: A layout
+
+- **WHEN** the store's group runs over the layout, which refuses a stale move inside its index's change
+- **THEN** the stale move is refused naming where the name is, and the repair is reported not applicable
+
 ### Requirement: The build's contract
 
 The build's group SHALL hold a build to 74 to 76: every output ensured

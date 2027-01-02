@@ -16,7 +16,7 @@ use super::policy::Newest;
 use super::reader::Reader;
 use super::{bytes_of, Records};
 use crate::check::{self, Found, Head};
-use crate::checking::{Bound, Chains, Checking, Versions};
+use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions};
 use crate::index;
 use crate::landed::policy_at;
 use crate::names::{self, ReadFor};
@@ -254,6 +254,43 @@ impl Bound for Of<'_, '_> {
     fn held(&self, bound: &ChannelId, index: &Digest) -> SeamResult<bool> {
         let mut moves = self.judge.moves_to(bound, index);
         Ok(moves.any(|(listed, link)| self.judge.counted(listed, link).is_ok()))
+    }
+
+    /// Read from the moves given that follow one another up to `last`. What is
+    /// given before a gap is not known to be older.
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        index: &Digest,
+        last: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        let links = self.judge.given.of(channel);
+        let listed = self.judge.channels.iter().find(|c| c.channel == *channel);
+        let at = links.iter().position(|link| link.digest == *last);
+        let (Some(listed), Some(at)) = (listed, at) else {
+            let what = format!("the move {last} of {channel}");
+            return Err(SeamError::absent(&drive_store(), what));
+        };
+        let links = &links[..=at];
+        let begins = links.iter().rposition(|link| link.before.is_err());
+        let mut not_counted = None;
+        for link in &links[begins.unwrap_or(0)..] {
+            if link.promotion.to.index != *index {
+                continue;
+            }
+            match self.judge.counted(listed, link) {
+                Ok(_) => {
+                    return Ok(Some(HeldBefore {
+                        claim: link.digest.clone(),
+                        at: link.promotion.at,
+                    }))
+                }
+                Err(not) => {
+                    not_counted.get_or_insert(not);
+                }
+            }
+        }
+        not_counted.map_or(Ok(None), Err)
     }
 }
 
