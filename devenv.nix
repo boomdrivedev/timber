@@ -255,12 +255,12 @@ let
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
   '';
-  activate = ''
-    ${protoHome}
+  activateTools = ''
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
     PATH="$(printf '%s' "$PATH" | ${pkgs.gawk}/bin/awk -v RS=: -v ORS=: -v off="$HOME/.bun/bin" '$0 != off' | ${pkgs.gnused}/bin/sed 's/:$//')"
     export PATH
   '';
+  activate = protoHome + activateTools;
 
   # nixpkgs' builds are asserted to be the versions named here, so a lock that
   # moves one fails to evaluate. This nix is not on PATH: the tools layer's
@@ -293,10 +293,16 @@ let
     assert flakePkgs.binaryen.version == "132";
     flakePkgs.binaryen;
 
+  # treefmt's rustfmt: the pinned toolchain's. It takes PROTO_HOME where that
+  # is set, since root:format runs it in a copy of the tree, which is no git
+  # repository.
   rustfmt = pkgs.writeShellApplication {
     name = "rustfmt";
     text = ''
-      ${activate}
+      if [ -z "''${PROTO_HOME:-}" ]; then
+        ${protoHome}
+      fi
+      ${activateTools}
       exec rustfmt "$@"
     '';
   };
@@ -335,6 +341,8 @@ in
     dash0
     claude
     openspec
+    # It runs the openspec above.
+    inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec
     statix
     shellcheck
     actionlint
