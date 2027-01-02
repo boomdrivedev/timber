@@ -2157,6 +2157,20 @@ naming the head, never retried, and the person signs a move asked
 again. `timber promote --back --to stable` asks the move back to the
 version `stable` moved from, one more promotion (34).
 
+A move to a version that `stable` held before, older or newer, asks for your
+approval alone. The suites, the checks and the soaks held when `stable` first
+moved to the version, and nothing asks for them again. So you go back at once
+after a failed deploy, though that deploy ended the soak. `timber promote 0.1.0
+--to stable` goes the same way as `--back`, and the answer says so:
+
+```text
+stable held 0.1.0 before, since 2026-12-27T09:00:00Z, so no soak and no check is asked again
+```
+
+The version's own proof is still checked, its build record and what
+`[acceptance]` asks. An earlier move that did not count opens nothing, and a
+move that the policy makes by itself meets each requirement.
+
 ## After a landing
 
 timber starts nothing of its own after a landing: each run of the merge

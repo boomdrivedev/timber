@@ -43,7 +43,7 @@ pub(crate) fn promoter(id: &str) -> NamedSigner {
 }
 
 /// Main's CI job, which built each version in a run on `main`.
-fn host() -> NamedSigner {
+pub(crate) fn host() -> NamedSigner {
     let mut host = promoter(world::HOST);
     host.kinds.push(timber_seams::ClaimKind::Provenance);
     host
@@ -70,7 +70,7 @@ fn follows_publishes(world: &World, channel: &ChannelId) {
 
 /// Two versions of `lib` published, `stable` and `beta` following each
 /// publish, and `studio` listed by its key.
-fn keyed() -> Two {
+pub(crate) fn keyed() -> Two {
     let two = two();
     let (world, studio) = (&two.world, SignerId::new(STUDIO));
     for channel in [stable(), beta()] {
@@ -197,7 +197,7 @@ fn chain(world: &World) -> Vec<Envelope> {
     }
 }
 
-fn refusal(answer: Result<impl std::fmt::Debug, SeamError>) -> Refusal {
+pub(crate) fn refusal(answer: Result<impl std::fmt::Debug, SeamError>) -> Refusal {
     match answer {
         Err(SeamError::Refused(refused)) => refused,
         other => panic!("answered {other:?}, not a refusal"),

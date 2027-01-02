@@ -14,11 +14,11 @@
 use std::cell::OnceCell;
 
 use timber_seams::{
-    Asker, Audience, ChannelId, ClaimKind, DeclaredChannel, Digest, Envelope, NamedSigner,
-    Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams, SignerId, Source,
-    UnknownKey, Version, Why,
+    Asker, Audience, ChannelId, ClaimKind, Component, DeclaredChannel, Digest, DriveStore,
+    Envelope, NamedSigner, Promotion, Required, Revision, Seam, SeamError, SeamResult, Seams,
+    SignerId, Source, UnknownKey, Version, Why,
 };
-use timber_verify::checking::Bound;
+use timber_verify::checking::{Bound, Checking, HeldBefore};
 use timber_verify::landed::as_of;
 use timber_verify::profiles::signer::workflow::means_workflow;
 use timber_verify::trust::KEY;
@@ -259,6 +259,150 @@ impl<'a> Counting<'a> {
         }
     }
 
+    /// The revision that a channel's policy is read at, and `channel` and what
+    /// it requires there.
+    fn policy_of(
+        &self,
+        channel: &ChannelId,
+    ) -> SeamResult<(&'a Landed, DeclaredChannel, Required)> {
+        let read_at = self.recorded_at.unwrap_or(self.at_head);
+        let (listed, required) = self.policy_at(read_at, channel)?;
+        Ok((read_at, listed, required))
+    }
+
+    /// `channel` as the policy at `landed` lists it, and what it requires there.
+    fn policy_at(
+        &self,
+        landed: &Landed,
+        channel: &ChannelId,
+    ) -> SeamResult<(DeclaredChannel, Required)> {
+        let policy = as_of(
+            self.seams.policy.as_ref(),
+            self.at_head.revision(),
+            landed.revision(),
+        );
+        let component = channel.component_name();
+        let listed = crate::landed::listed(policy.as_ref(), landed, &channel.name, &component)?;
+        let of = Audience::Channel(channel.clone());
+        let required = policy_at(policy.as_ref(), landed, &of)?;
+        Ok((listed, required))
+    }
+
+    /// The oldest move of `chain`, `channel`'s own and oldest first, to
+    /// `index` that counted; none where no move of it names the index, and why
+    /// where some do and none counted: what cannot be read, where one cannot
+    /// be, and else the oldest's refusal.
+    ///
+    /// Each is told by who may sign a move where this reads the policy, so a
+    /// signer that the head drops opens no new move back, and counts only once
+    /// it counts for good, since what it opens is a gate ([`Moves::for_good`]).
+    /// It is then held to the whole check of a move, a move back's own
+    /// exception left out ([`check::first`]): under the policy at the revision
+    /// that it names and as of its own moment, so what the policy asks since,
+    /// and a soak that ended since, change nothing about it
+    /// (stable-moves-once-every-requirement-of-its-policy-holds,
+    /// each-apply-checks-the-whole-move-it-runs).
+    pub(crate) fn held_in(
+        &self,
+        channel: &ChannelId,
+        chain: &[Envelope],
+        index: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        let (read_at, listed, required) = self.policy_of(channel)?;
+        let told = Moves::of(self.seams, self.history, read_at, &listed, &required)
+            .last_read(self.as_last_read)
+            .pinned_at(self.at_head.revision());
+        let declared = crate::declared(self.seams.policy.as_ref(), self.at_head)?;
+        let named = Some(&channel.component_name());
+        let component = crate::chosen(&declared, named, self.at_head.revision())?;
+        let (mut refused, mut unread) = (None, None);
+        let mut before = None;
+        for envelope in chain {
+            let moved = check::move_of(channel, envelope).ok();
+            let last = std::mem::replace(&mut before, moved.clone());
+            let Some((promotion, revision)) = moved.filter(|(p, _)| p.to.index == *index) else {
+                continue;
+            };
+            let last = last.as_ref().map(|(promotion, _)| promotion);
+            let counts = told.for_good(envelope, &promotion).and_then(|signed| {
+                let named = (&promotion, &revision);
+                self.met_everything(component, channel, (envelope, &signed), named, last)
+            });
+            match counts {
+                Ok(()) => {
+                    return Ok(Some(HeldBefore {
+                        claim: envelope.digest(),
+                        at: promotion.at,
+                    }))
+                }
+                Err(not @ SeamError::Refused(_)) => {
+                    refused.get_or_insert_with(|| {
+                        let (claim, version) = (envelope.digest(), &promotion.to.version);
+                        let said = format!(
+                            "the move {claim} of {channel} to {version} does not count, so it \
+                             opens no move back: {not}"
+                        );
+                        let source = Source::new(Seam::DriveStore, BOUND);
+                        SeamError::refused(&source, Why::Said, Some(said))
+                    });
+                }
+                Err(not) => {
+                    unread.get_or_insert(not);
+                }
+            }
+        }
+        unread.or(refused).map_or(Ok(None), Err)
+    }
+
+    /// The move in `envelope` of `channel`, told as `signed`, holding
+    /// `promotion` and naming `revision`, after `before`, met everything that
+    /// the policy it names required of it.
+    fn met_everything(
+        &self,
+        component: &Component,
+        channel: &ChannelId,
+        (envelope, signed): (&Envelope, &Signed),
+        (promotion, revision): (&Promotion, &Revision),
+        before: Option<&Promotion>,
+    ) -> SeamResult<()> {
+        let (seams, at_head) = (self.seams, self.at_head);
+        let named = &promotion.policy.revision;
+        let there = check::policy_of_move(seams, self.history, at_head, named, revision)?;
+        let (listed, required) = self.policy_at(&there, channel)?;
+        let subject = check::Subject::At(promotion.to.clone());
+        let gathered = check::Gathered::of(
+            seams,
+            self.history,
+            &check::Asked {
+                branch: at_head.branch(),
+                at_head,
+                component,
+                subject: &subject,
+                counted: Some(&promotion.policy),
+                at: promotion.at,
+                acted: false,
+            },
+        );
+        let policy = as_of(seams.policy.as_ref(), at_head.revision(), there.revision());
+        let checking = Checking {
+            policy: policy.as_ref(),
+            ..gathered.checking()
+        };
+        let head = check::Head {
+            at_head: &there,
+            listed: &listed,
+            required: &required,
+            asker: signed.asker,
+            envelope,
+            made: &signed.made,
+            promotion,
+            revision,
+            before,
+            found: &|| gathered.found(),
+        };
+        check::first(&checking, &head).map(drop)
+    }
+
     /// Beside the refusal of a new move: what lists again the signer of
     /// `envelope`, a move of `bound` to `index` holding `promotion` and
     /// naming `revision`, where the move counted by the policy that it names
@@ -346,7 +490,36 @@ fn line(was: &NamedSigner) -> String {
     )
 }
 
+/// The chain of `channel` up to the move `last`, oldest first; absent naming
+/// the move where the drive store's chain does not hold it.
+pub(crate) fn up_to(
+    drive_store: &dyn DriveStore,
+    channel: &ChannelId,
+    last: &Digest,
+) -> SeamResult<Vec<Envelope>> {
+    let mut chain = drive_store.chain(channel)?.claims;
+    let at = chain.iter().position(|envelope| envelope.digest() == *last);
+    let at = at.ok_or_else(|| {
+        SeamError::absent(
+            &Source::new(Seam::DriveStore, BOUND),
+            format!("the move {last} of {channel}"),
+        )
+    })?;
+    chain.truncate(at + 1);
+    Ok(chain)
+}
+
 impl Bound for Counting<'_> {
+    fn held_before(
+        &self,
+        channel: &ChannelId,
+        index: &Digest,
+        last: &Digest,
+    ) -> SeamResult<Option<HeldBefore>> {
+        let chain = up_to(self.seams.drive_store.as_ref(), channel, last)?;
+        self.held_in(channel, &chain, index)
+    }
+
     /// One of the moves of `bound`'s chain to `index` counts, asked from the
     /// newest back. Where the chain names moves to it and none counts, the
     /// answer is what cannot be read, where one cannot be, and else a
@@ -367,16 +540,7 @@ impl Bound for Counting<'_> {
         if named.is_empty() {
             return Ok(false);
         }
-        let read_at = self.recorded_at.unwrap_or(self.at_head);
-        let policy = as_of(
-            self.seams.policy.as_ref(),
-            self.at_head.revision(),
-            read_at.revision(),
-        );
-        let component = bound.component_name();
-        let listed = crate::landed::listed(policy.as_ref(), read_at, &bound.name, &component)?;
-        let of = Audience::Channel(bound.clone());
-        let required = policy_at(policy.as_ref(), read_at, &of)?;
+        let (read_at, listed, required) = self.policy_of(bound)?;
         let moved = Moves::of(self.seams, self.history, read_at, &listed, &required)
             .last_read(self.as_last_read)
             .pinned_at(self.at_head.revision());

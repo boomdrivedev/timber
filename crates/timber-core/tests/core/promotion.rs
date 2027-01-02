@@ -351,7 +351,7 @@ fn step() -> impl Strategy<Value = (Aim, Expecting)> {
 /// channel: its claim, signed by chuck and by no host, names the version
 /// moved to, the one moved from, the head before it as its predecessor, a
 /// person as its asker and no one who asked, and the claims that
-/// satisfied the policy, the drive store holds it as the chain's head and the
+/// satisfied the policy, none for a version that it held before, the drive store holds it as the chain's head and the
 /// store's name follows; and
 /// the chain reads back from its chain alone as every move in order,
 /// each after the one before
@@ -474,6 +474,12 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                         prop_assert_eq!(&envelope.digest(), claim);
                         prop_assert_eq!(&envelope.sole().unwrap().signer, &SignerId::new(world::CHUCK));
                         let made = Claim::from_envelope(&envelope).unwrap();
+                        // A version that the channel held before asks for the
+                        // approval alone.
+                        let met = match moves.iter().any(|(_, held)| held == &to) {
+                            true => vec![],
+                            false => claims_of(&store, index, ClaimKind::Rebuild),
+                        };
                         prop_assert_eq!(
                             (&made.subject, made.kind, &made.build, &made.revision),
                             (index, ClaimKind::Promotion, &None, revision)
@@ -491,7 +497,7 @@ fn a_channel_moves_only_from_its_head_and_its_chain_reads_back_each_move_after_t
                                 executor: None,
                                 policy: Satisfied {
                                     revision: world.head.clone(),
-                                    claims: claims_of(&store, index, ClaimKind::Rebuild),
+                                    claims: met,
                                 },
                                 at: AT,
                             })
