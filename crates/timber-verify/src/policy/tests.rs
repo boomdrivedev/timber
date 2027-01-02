@@ -5024,3 +5024,26 @@ fn written_for_is_the_installations_tables_and_its_channels() {
         Ok("[installations.live]\nchannel = \"beta\"\n")
     );
 }
+
+// Requirement: A component lists the versions that it withdraws
+
+#[test]
+fn a_components_withdrawn_versions_are_declared_with_their_reasons() {
+    let repo = Repo::new();
+    let at = repo.at(
+        "[[component]]\nname = \"lib\"\noutputs = []\npaths = [\"lib/**\"]\nprefix = \"lib-v\"\n\
+         withdrawn = [\n  { version = \"1.0.0\", reason = \"By mistake.\" },\n  \
+         { version = \"1.0.1-pre.1\", reason = \"It lost a file.\" },\n]\n\
+         [[component]]\nname = \"web\"\noutputs = []\npaths = [\"web/**\"]\nprefix = \"web-v\"\n",
+    );
+    let declared = repo.policy().declarations(&at).unwrap();
+    let (lib, web) = (ComponentName::new("lib"), ComponentName::new("web"));
+    let why = |component: &ComponentName, version: &str| {
+        let entry = declared.withdraws(component, &timber_seams::Version::new(version));
+        entry.map(|entry| entry.reason.clone())
+    };
+    assert_eq!(why(&lib, "1.0.0").as_deref(), Some("By mistake."));
+    assert_eq!(why(&lib, "1.0.1-pre.1").as_deref(), Some("It lost a file."));
+    assert_eq!((why(&lib, "1.0.1"), why(&web, "1.0.0")), (None, None));
+    assert_eq!(declared.withdrawn.keys().collect::<Vec<_>>(), [&lib]);
+}

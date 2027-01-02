@@ -716,6 +716,15 @@ pub enum Why {
         channel: ChannelId,
         promotes_from: ChannelId,
     },
+    /// The policy at `revision` withdraws `version`, for `reason`, so
+    /// `channel` does not move to it, whoever moves it, forward or back
+    /// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    Withdrawn {
+        channel: ChannelId,
+        version: crate::Version,
+        revision: Revision,
+        reason: String,
+    },
     /// `asker` asked for `channel` to move, and the channel's counted
     /// policy lets only `approvers` ask (offering-is-never-trusting);
     /// where `asker` is an approver of the landed head's policy alone,
@@ -1452,6 +1461,15 @@ impl fmt::Display for Why {
             Why::NeverHeld { channel, promotes_from } => write!(
                 f,
                 "{channel} is bound to {promotes_from}, whose chain never held the version"
+            ),
+            Why::Withdrawn {
+                channel,
+                version,
+                revision,
+                reason,
+            } => write!(
+                f,
+                "{channel} does not move to {version}, which the policy at {revision} withdraws: {reason}"
             ),
             Why::NotApprover {
                 channel,

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use timber_seams::{
     ActRefused, Asker, Audience, Chain, ChannelId, Check, Claim, ComponentName, DeclaredChannel,
     Digest, Envelope, HeldReports, IndexMeta, InstallationName, Read, Revision, Seam, SeamError,
-    SeamResult, Signer, Source, Verdicts, Why, BOUND,
+    SeamResult, Signer, Source, Verdicts, Version, Why, BOUND,
 };
 
 use super::order::{Given, Link};
@@ -16,7 +16,7 @@ use super::policy::Newest;
 use super::reader::Reader;
 use super::{bytes_of, Records};
 use crate::check::{self, Found, Head};
-use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions};
+use crate::checking::{Bound, Chains, Checking, HeldBefore, Versions, Withdrawal};
 use crate::index;
 use crate::landed::policy_at;
 use crate::names::{self, ReadFor};
@@ -234,6 +234,31 @@ impl Versions for Of<'_, '_> {
     fn claims_of(&self, digest: &Digest) -> SeamResult<Vec<Envelope>> {
         let claims = self.judge.claims.get(digest);
         Ok(claims.into_iter().flatten().map(|e| (*e).clone()).collect())
+    }
+
+    /// By the newest policy record, the one that is given. Of a move that
+    /// names an older policy than one that withdraws its version, nothing
+    /// given shows whether it was made before the withdrawal, so it is
+    /// refused [`Why::NoSignedHead`]
+    /// (a-follower-counts-only-what-a-signature-or-an-anchored-head-proves).
+    fn withdrawn(
+        &self,
+        component: &ComponentName,
+        version: &Version,
+        named: Option<&Revision>,
+    ) -> SeamResult<Option<Withdrawal>> {
+        let newest = self.judge.policy;
+        let read_at = newest.landed.revision();
+        let listed = Withdrawal::at(&newest.policy, read_at, (component, version))?;
+        match (&listed, named) {
+            (Some(Withdrawal { revision, reason }), Some(named)) if named != revision => {
+                Err(no_signed_head(format!(
+                    "a move by the policy at {named} to {version}, which the policy at \
+                     {revision} withdraws ({reason}),"
+                )))
+            }
+            _ => Ok(listed),
+        }
     }
 
     /// Refused [`Why::NoSignedHead`] naming the checks: a failure beside a

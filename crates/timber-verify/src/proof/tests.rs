@@ -2106,3 +2106,29 @@ fn one_signer_leaves_a_persons_move_of_its_own_unchecked() {
     assert_eq!(checked.last.person, Some(SignerId::new(ONE_SIGNER)));
     assert!(!checked.holds);
 }
+
+// Requirement: A proof says where the reader's policy withdraws the version
+
+/// The reader's policy withdraws 1.1.0, and no file shows since when.
+#[test]
+fn unshown_is_whether_the_last_move_came_before_the_withdrawal() {
+    let (mut case, [_, two], _) = Case::moved();
+    let withdraws = |version: &str| {
+        POLICY.replace(
+            "prefix = \"v\"\n",
+            &format!(
+                "prefix = \"v\"\nwithdrawn = [{{ version = \"{version}\", reason = \"It lost what people typed.\" }}]\n"
+            ),
+        )
+    };
+    case.policy = withdraws("1.1.0");
+    let checked = case.checked(&two).unwrap();
+    assert_eq!(kinds(&checked), [UnshownKind::Withdrawn]);
+    let why = unchecked(&checked.last.answer);
+    assert!(why.contains("1.1.0") && why.contains("typed"), "{why}");
+    assert!(!checked.holds);
+
+    // An earlier version's withdrawal is nothing to the last move.
+    case.policy = withdraws("1.0.0");
+    assert!(case.checked(&two).unwrap().holds);
+}

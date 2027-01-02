@@ -707,6 +707,25 @@ keys, and it SHALL refuse what the core refused of them
 - **WHEN** the file at the revision declares two components that carry the same tag prefix
 - **THEN** declarations are refused naming both components and the prefix
 
+### Requirement: A component lists the versions that it withdraws
+
+A `[[component]]` MAY hold `withdrawn`, a list of entries of `version` and
+`reason`, and declarations SHALL answer each entry under its component. An entry
+whose `version` is no semantic version, one listed twice, and one whose `reason` is
+white space alone or longer than 1,000 characters SHALL make the declarations
+unreadable naming the file, the revision, the component and the entry
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it@1079a0da1f97`).
+
+#### Scenario: Two versions withdrawn
+
+- **WHEN** `lib` holds `withdrawn` with `1.0.0` and `1.0.1-pre.1`, each with a reason, and `web` holds none
+- **THEN** declarations answer both for `lib` with their reasons, and none for `web`
+
+#### Scenario: A version written as its tag
+
+- **WHEN** an entry of `lib` names `version = "lib-v1.0.0"`
+- **THEN** declarations are unreadable naming `lib` and `lib-v1.0.0`, and say that a version is written with no prefix
+
 ### Requirement: A word that is no kind is refused
 
 A word that is no kind of a claim, `acceptance` and `carried` among them, in
@@ -2511,13 +2530,13 @@ key. One answer SHALL name every such key, in the file's tables by name
 
 ### Requirement: Every table of the file is held to the keys it knows
 
-The profile SHALL hold these tables to the keys that timber reads there:
-the top level, each signer's, each root's, `[acceptance]`, `[layout]`,
-`[upstream]`, each entry of a `require`, `[cache]`, each channel's, each
-installation's with its `runs` and its `agents`, each `[[component]]`, each
-projection's, `[version]`, `[build]`, each build output's, each adapter
-definition's, `[workflow]` and `[secrets]`. An integration's table and a
-release's SHALL be held to theirs as `integrations` says.
+The profile SHALL hold these tables to the keys that timber reads there: the
+top level, each signer's, each root's, `[acceptance]`, `[layout]`,
+`[upstream]`, each `require` entry, `[cache]`, each channel's, each
+installation's, its `runs` and `agents`, each `[[component]]`, its `withdrawn`
+entries, each projection's, `[version]`, `[build]`, each build output's, each
+adapter definition's, `[workflow]` and `[secrets]`. An integration's and a
+release's are held as `integrations` says.
 
 #### Scenario: A misspelled key in each table
 

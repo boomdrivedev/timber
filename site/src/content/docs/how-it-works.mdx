@@ -483,6 +483,17 @@ left stays readable by its digest. Your approval alone takes a channel to a
 version that it held before: no suite, no check and no soak is asked again,
 so a failed deploy does not hold the way back up.
 
+To keep every channel off a faulty version, list it under its `[[component]]` on
+the default branch:
+
+```toml
+withdrawn = [{ version = "1.4.2", reason = "It lost what people typed." }]
+```
+
+From that landing on, every move to it is refused with your reason, forward or
+back. The version stays published, and a channel already at it stays there until
+you move it.
+
 **Where each channel is, and why.** On any machine, `timber status`
 shows each channel the policy declares at its version or empty, and
 under it the chain of promotions that put it there, newest first: the

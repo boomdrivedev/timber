@@ -519,7 +519,7 @@ mod on_checks {
     use crate::follow::{chain_of, counts, followed, moved_to, of, written_since, AT, HOUR};
     use crate::world::{required_check, World, E2E, FORGE, TOOLS};
     use timber_core::{After, Promoted};
-    use timber_seams::{Cause, Digest, Envelope, Outcome, Seam, SeamError, SeamResult};
+    use timber_seams::{Cause, Digest, Envelope, Outcome, Seam, SeamError, SeamResult, Why};
 
     use super::WORDS;
 
@@ -583,6 +583,28 @@ mod on_checks {
         passes(&world, &held[2]);
         world.checked(&held[2].revision, E2E, Outcome::Fail, FORGE);
         assert_eq!(moved_to(&stable_followed(&world)).1, held[1].index);
+    }
+
+    /// A version that the policy withdraws is passed over for the one before
+    /// it, and is the answer once `stable` is at that one.
+    #[test]
+    fn stable_moves_past_a_withdrawn_version_to_the_one_before_it() {
+        let (world, held, _) = four_on_beta();
+        for version in &held {
+            passes(&world, version);
+        }
+        let next = world.next("fix: the newest version is withdrawn");
+        let newest = held[3].version.as_str();
+        let declared = crate::withdrawn::withdrawing(newest);
+        world.fakes.policy.declares_at_revision(&next, declared);
+        assert_eq!(moved_to(&stable_followed(&world)).1, held[2].index);
+        let Err(SeamError::Refused(not)) = stable_followed(&world) else {
+            panic!("stable moved on, or waits")
+        };
+        assert!(
+            matches!(&not.why, Why::Withdrawn { version, .. } if version.as_str() == newest),
+            "{not:?}"
+        );
     }
 
     /// A person moved `beta` on to a bolt's version of a higher number:

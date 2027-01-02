@@ -5984,12 +5984,12 @@ pub(crate) struct Bolt {
     /// The target that the bolt's policy names for its preview.
     pub(crate) others: FakeTarget,
     pub(crate) ask: ApplyAsk,
-    head: Revision,
+    pub(crate) head: Revision,
     index: Digest,
 }
 
 /// The version of `lib` that the bolt published.
-const BOLTS: &str = "0.3.0-bolt.x.1";
+pub(crate) const BOLTS: &str = "0.3.0-bolt.x.1";
 
 fn preview() -> InstallationName {
     InstallationName::new("preview")

@@ -303,7 +303,16 @@ const AGENTS: Keys = Keys {
     also: "",
 };
 
-const COMPONENT: Keys = Keys::of(&["name", "outputs", "paths", "prefix", "projections"]);
+const COMPONENT: Keys = Keys::of(&[
+    "name",
+    "outputs",
+    "paths",
+    "prefix",
+    "projections",
+    "withdrawn",
+]);
+
+const WITHDRAWN: Keys = Keys::of(&["version", "reason"]);
 
 const PROJECTION: Keys = Keys::of(&["ecosystem"]);
 
@@ -719,6 +728,11 @@ impl Walk {
             None => "[[component]]".to_string(),
         };
         self.judge(Some(&at), &COMPONENT, table);
+        if let Some(Value::Array(entries)) = table.get_mut("withdrawn") {
+            for entry in entries.iter_mut().filter_map(Value::as_table_mut) {
+                self.judge(Some(&format!("{at} withdrawn")), &WITHDRAWN, entry);
+            }
+        }
         each(table, "projections", |output, table| {
             self.judge(
                 Some(&format!("{at} projections.{output}")),

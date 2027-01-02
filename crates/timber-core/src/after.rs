@@ -742,8 +742,8 @@ fn on_requirements(
     }
 
     // 4: each judged as of the act's moment, the first counted moved to; one
-    // that no move of the bound channel that counts moved to is passed over,
-    // and is the answer where every one is.
+    // that no move of the bound channel that counts moved to, or that is
+    // withdrawn, is passed over, and is the answer where every one is.
     let bound = Counting::of(seams, history, f.at_head);
     let (mut newest, mut not_held): (Option<Wants>, Option<SeamError>) = (None, None);
     for (promotion, to) in candidates {
@@ -770,6 +770,14 @@ fn on_requirements(
             },
         );
         let judging = gathered.read()?;
+        match judging.not_withdrawn(&gathered.checking(), channel, None) {
+            Ok(()) => {}
+            Err(not @ SeamError::Refused(_)) => {
+                not_held.get_or_insert(not);
+                continue;
+            }
+            Err(not) => return Err(not),
+        }
         let (count, met) = judging.judge_own(&gathered.checking(), (channel, &required))?;
         match count.claims() {
             Ok(_) => {

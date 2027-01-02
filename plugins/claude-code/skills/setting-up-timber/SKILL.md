@@ -54,6 +54,12 @@ prefix = "v"
 projections = { "api.tar.gz" = "file" }
 ```
 
+`withdrawn` lists the component's versions that no channel may move to, each
+with why, such as `{ version = "1.0.0", reason = "Published by mistake." }`.
+timber reads the list on the default branch alone. A withdrawn version stays
+published, and a channel already at it stays there
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it`).
+
 A repository of one component may declare no `[[component]]`, and write
 `outputs = [...]`, `[projections]` and `[version] prefix` at the top
 level instead. Then every path is that component's.

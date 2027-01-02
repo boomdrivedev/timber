@@ -23,10 +23,12 @@ use timber_seams::{
     Moved, NamedSigner, Promotion, Read, Required, Revision, Satisfied, Seam, SeamError,
     SeamResult, Seams, SignedAs, SignerId, Source, Verdicts, Version, Why,
 };
-use timber_verify::checking::{Bound, Chains, Checking, HeldBefore, Versions};
+use timber_verify::checking::{Bound, Chains, Checking, HeldBefore, Versions, Withdrawal};
+use timber_verify::landed::as_of;
 
 use crate::moves::{up_to, Counting};
 use crate::names;
+use crate::release::{newest_elsewhere, MOVE};
 use crate::standing::{placed as place_of, stands, OwnTrees, Stands};
 use crate::stored::{self, Stored};
 use crate::{landed, History, Landed, BOUND, LOCAL};
@@ -497,6 +499,42 @@ impl Versions for Gathered<'_> {
             landing,
         )
         .map(Some)
+    }
+
+    /// By the default branch's policy alone, since a branch's own withdraws
+    /// none. A recorded move of another branch's channel names that branch's
+    /// policy, which does not show what the default branch's withdrew then, so
+    /// such a version is held back where the move is made, and a channel at it
+    /// stays there
+    /// (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
+    fn withdrawn(
+        &self,
+        component: &ComponentName,
+        version: &Version,
+        named: Option<&Revision>,
+    ) -> SeamResult<Option<Withdrawal>> {
+        let (landing, at_head) = (self.seams.landing.as_ref(), self.asked.at_head);
+        let of = (component, version);
+        let listed = |head: &Revision, at: &Revision| {
+            let policy = as_of(self.seams.policy.as_ref(), head, at);
+            Withdrawal::at(policy.as_ref(), at, of)
+        };
+        let Some(named) = named else {
+            let default = landing.default_branch()?;
+            if default == *self.asked.branch {
+                return listed(at_head.revision(), at_head.revision());
+            }
+            let newest = newest_elsewhere(landing, &default, &MOVE, true)?;
+            return listed(newest.revision(), newest.revision());
+        };
+        if named != at_head.revision() {
+            self.landed(named)?;
+        }
+        let withdrawal = listed(at_head.revision(), named)?;
+        if withdrawal.is_some() && landing.default_branch()? != *self.asked.branch {
+            return Ok(None);
+        }
+        Ok(withdrawal)
     }
 
     /// The landing's own answer, with how it read the results, so an act

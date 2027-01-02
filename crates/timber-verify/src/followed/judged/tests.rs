@@ -704,3 +704,43 @@ fn names_that_a_follower_counts_the_publishers_own_check_counts() {
         [(true, false), (true, true), (true, false), (false, false)]
     );
 }
+
+// Requirement: A follower counts no move to a withdrawn version
+
+/// [`POLICY`], whose `shop` withdraws 0.2.0.
+fn withdrawing() -> String {
+    POLICY.replace(
+        "prefix = \"v\"\n",
+        "prefix = \"v\"\nwithdrawn = [{ version = \"0.2.0\", reason = \"It lost what people typed.\" }]\n",
+    )
+}
+
+/// The policy that the move names withdraws the version; and an older one is
+/// named, which no record given holds, so the move may have come first.
+#[test]
+fn a_move_to_a_withdrawn_version_is_refused_by_what_the_records_show() {
+    for (named, shown) in [(0xa, true), (1, false)] {
+        let mut world = World::under(&withdrawing());
+        let (one, two) = (world.accepted("0.1.0", 1), world.accepted("0.2.0", 2));
+        let first = world.moved("beta", &one, None);
+        let mut promotion = world.promotion("beta", &two, Some((&first, &one)));
+        promotion.policy.revision = revision(named);
+        let second = world.moves(&promotion, &two.revision, "main");
+        world.answer(&first).unwrap();
+        match why(world.answer(&second)) {
+            Why::Withdrawn {
+                version, revision, ..
+            } => {
+                assert!(shown && revision == super::super::world::revision(0xa));
+                assert_eq!(version, two.to.version);
+            }
+            Why::NoSignedHead { what } => {
+                assert!(
+                    !shown && what.contains("0.2.0") && what.contains("typed"),
+                    "{what}"
+                );
+            }
+            other => panic!("refused {other:?}"),
+        }
+    }
+}

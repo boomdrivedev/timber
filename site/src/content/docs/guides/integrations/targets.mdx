@@ -1433,6 +1433,7 @@ and the exit is 1. So it is with what the last move itself needs:
 | `check` | a check that the channel requires, `kind = "check"` |
 | `key_service` | whether a key of a key service signed the move, or a claim that the policy asks for, where the policy lists that key by its ARN, `kms`, and not by its public half, `public_key` |
 | `claim` | who signed the last move, or a claim that the policy asks for, such as a test, where it names a person whom you list by the ledger's id of them, and so with no key |
+| `withdrawn` | whether the last move came before the version was withdrawn, where your policy withdraws it |
 
 Nor can it show that a key was revoked, and here no answer says so: a signature
 by such a key counts as before. When a key is revoked, take it off your own

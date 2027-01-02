@@ -20,7 +20,10 @@
 //! - `[[component]]`, each with `name`, `outputs`, `paths` (glob
 //!   patterns, at least one) and `prefix`, every key required, and
 //!   `projections` as the top-level table is for the one component. No
-//!   two share a name or a prefix.
+//!   two share a name or a prefix. `withdrawn`, none when absent, lists
+//!   the component's withdrawn versions, each `{ version, reason }`: a
+//!   semantic version, listed once, and a reason of 1 to 1,000 characters
+//!   (a-withdrawn-version-stays-published-and-no-channel-moves-to-it).
 //! - `[build.outputs.<output>]`, whose `task` names the build task that
 //!   makes the output, such as `web:build`, which the core hands the
 //!   build with the output.
@@ -51,7 +54,7 @@ use semver::{Prerelease, Version};
 use serde::Deserialize;
 use timber_seams::{
     BuildTask, Component, ComponentName, Declarations, Ecosystem, OutputName, SeamError,
-    SeamResult, VersionRule, Why, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
+    SeamResult, VersionRule, Why, Withdrawn, NOTES, REPOSITORY_COMPONENT as REPOSITORY, RESERVED,
 };
 
 use super::{File, Parsed, POLICY_FILE};
@@ -120,6 +123,41 @@ pub(super) struct RawComponent {
     pub(super) prefix: String,
     #[serde(default)]
     projections: BTreeMap<OutputName, RawProjection>,
+    #[serde(default)]
+    withdrawn: Vec<Withdrawn>,
+}
+
+/// The most characters of a withdrawal's reason, as timber's store holds one.
+const REASON: usize = 1000;
+
+impl RawComponent {
+    /// The versions that the component withdraws, or what is wrong with the
+    /// first entry that is: a version that no version of a component can be
+    /// would withdraw nothing and say so nowhere.
+    fn withdraws(&self) -> Result<Vec<Withdrawn>, String> {
+        for (place, entry) in self.withdrawn.iter().enumerate() {
+            let Withdrawn { version, reason } = entry;
+            let wrong = |said: String| format!("component {}: withdrawn: {said}", self.name);
+            Version::parse(version.as_str()).map_err(|e| {
+                wrong(format!(
+                    "{:?} is no version, which is written with no prefix, as 1.0.0: {e}",
+                    version.as_str()
+                ))
+            })?;
+            if self.withdrawn[..place]
+                .iter()
+                .any(|e| e.version == *version)
+            {
+                return Err(wrong(format!("{version} is listed twice")));
+            }
+            if reason.trim().is_empty() || reason.chars().count() > REASON {
+                return Err(wrong(format!(
+                    "the reason of {version} says why in 1 to {REASON} characters"
+                )));
+            }
+        }
+        Ok(self.withdrawn.clone())
+    }
 }
 
 /// `[build]`: each output's table under `[build.outputs]`.
@@ -277,6 +315,7 @@ impl Parsed {
                     prefix: rule.prefix.clone(),
                 }],
                 projections: BTreeMap::from([(name, packed_by)]),
+                withdrawn: BTreeMap::new(),
                 tasks,
                 rule,
                 lacks: None,
@@ -285,6 +324,7 @@ impl Parsed {
 
         let mut components: Vec<Component> = Vec::new();
         let mut projections = BTreeMap::new();
+        let mut withdrawn = BTreeMap::new();
         for raw in &file.component {
             in_space(&raw.name, &raw.prefix)?;
             own_repository(&raw.name)?;
@@ -324,6 +364,10 @@ impl Parsed {
                     None,
                 ));
             }
+            let withdraws = raw.withdraws().map_err(unreadable)?;
+            if !withdraws.is_empty() {
+                withdrawn.insert(raw.name.clone(), withdraws);
+            }
             projections.insert(raw.name.clone(), packed_by);
             components.push(Component {
                 name: raw.name.clone(),
@@ -337,6 +381,7 @@ impl Parsed {
             components,
             tasks,
             projections,
+            withdrawn,
             lacks: None,
         })
     }

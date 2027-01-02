@@ -967,6 +967,69 @@ policy's move alone, back too.
 - **WHEN** `stable` held `1.4.1` and is at `1.4.2`, its soak of `1.4.1` ended, and `studio`, a promoter, signs a move of it back to `1.4.1`
 - **THEN** an apply of it is refused naming the soak
 
+### Requirement: No channel moves to a withdrawn version
+
+Every check of a move SHALL refuse a move to a version that the default
+branch's policy withdraws, the policy's move and a person's, forward and back.
+The refusal SHALL name the channel, the version, the revision of that policy and
+its reason. A new move SHALL read the list at the default branch's newest landing,
+a move of a bolt's channel among them
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it@1079a0da1f97`).
+
+#### Scenario: A person's move forward
+
+- **WHEN** `stable` is at `1.4.1`, the landed head of `main` withdraws `1.4.2`, and `chuck` asks to move `stable` to `1.4.2`
+- **THEN** the move is refused naming `stable`, `1.4.2`, that head and its reason, the refusal is recorded, and nothing is appended
+
+#### Scenario: A move back to a version held before
+
+- **WHEN** `stable` held `1.4.1` and is at `1.4.2`, the landed head withdraws `1.4.1`, and `chuck` moves `stable` back
+- **THEN** the move is refused as withdrawn, though their approval alone would be enough
+
+#### Scenario: The policy's move
+
+- **WHEN** the landed head withdraws `1.4.2`, and `timber follow 1.4.2` runs for `beta`
+- **THEN** the move is refused as withdrawn, and nothing is appended
+
+#### Scenario: A move signed before the withdrawal
+
+- **WHEN** `chuck` signed a move of `stable` to `1.4.2`, a landing then withdraws `1.4.2`, and the signed move is handed over
+- **THEN** it is refused as withdrawn, and nothing is appended
+
+#### Scenario: A channel that moves on requirements
+
+- **WHEN** `beta` held `1.4.1` and `1.4.2`, both meet each requirement of `stable`, which is at `1.4.0`, and the landed head withdraws `1.4.2`
+- **THEN** `stable` moves to `1.4.1`, and its next move is refused as withdrawn
+
+#### Scenario: A bolt's channel
+
+- **WHEN** `main`'s landed head withdraws a version of `bolt/x`, and a move of `alpha/x` to it is asked
+- **THEN** the move is refused naming `main`'s revision, and a list in the bolt's own policy refuses nothing
+
+#### Scenario: The withdrawal ends
+
+- **WHEN** a later landing of `main` leaves `1.4.2` out of the list
+- **THEN** a move of `stable` to `1.4.2` is judged as any other
+
+### Requirement: A channel at a withdrawn version stays there
+
+The check of a recorded move SHALL read the list at the revision of the policy
+that the move names. So a channel at a version that is withdrawn since stays there,
+and each installation that follows it goes on with the version. A recorded move
+of a bolt's channel names the bolt's policy, which withdraws nothing, so its check
+SHALL refuse nothing as withdrawn
+(`a-withdrawn-version-stays-published-and-no-channel-moves-to-it@1079a0da1f97`).
+
+#### Scenario: Withdrawn after the move
+
+- **WHEN** `stable` moved to `1.4.2`, a later landing withdraws `1.4.2`, and an installation on `stable` is applied
+- **THEN** the target is handed `1.4.2`
+
+#### Scenario: A move made while the version was withdrawn
+
+- **WHEN** a move of `stable` to `1.4.1` that names a policy which withdraws `1.4.1` was appended with no check, and an installation on `stable` is applied
+- **THEN** the apply is refused as withdrawn, also once a later landing has ended the withdrawal
+
 ### Requirement: A soak found wanting says how long it ran
 
 A soak found wanting SHALL name its installation, its soak time, and
