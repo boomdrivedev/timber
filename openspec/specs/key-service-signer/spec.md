@@ -188,6 +188,18 @@ words verbatim, never valid, never refused and never absent (58, 59,
 - **WHEN** the signer's key is an RSA signing key
 - **THEN** verify answers unreadable naming the signer and the key's spec
 
+### Requirement: A listed key whose material was outside KMS is unreadable
+
+Where verify reads a listed key from KMS and the signature is that key's, it
+SHALL answer unreadable, naming the signer, the key and its origin, unless KMS
+gives the origin `AWS_KMS` or `AWS_CLOUDHSM`
+(`a-key-service-signer-signs-only-with-a-key-that-never-left-it@6a2ab8be054b`).
+
+#### Scenario: Imported material, or an external key store
+
+- **WHEN** the key that `fleet` lists signed an envelope, and KMS gives the key's origin as `EXTERNAL` or `EXTERNAL_KEY_STORE`
+- **THEN** verify answers unreadable naming `fleet`, the key and that origin, as `a_listed_key_whose_material_left_kms_is_unreadable_naming_its_origin` holds
+
 ### Requirement: A service that cannot be reached is unreadable
 
 When KMS cannot be reached, or answers with a failure of its own after

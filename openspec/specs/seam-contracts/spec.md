@@ -211,6 +211,23 @@ absent (72).
 - **WHEN** the store names `artifact/eco/site@1.0.0`, `artifact/eco/site@1.1.0` and `artifact/eco/site-cli@1.0.0`, and the versions of `eco` `site` and of `eco` `web` are asked
 - **THEN** the first answer is 1.0.0 and 1.1.0 and no other, and the second is the empty list, neither absent nor refused
 
+### Requirement: The store gives what it holds by a digest alone
+
+The store SHALL take a digest, and never a name, where it answers bytes, a
+manifest or attestations, and where it attaches one. Resolve SHALL answer a
+name's digest and nothing of what the digest holds
+(`every-act-resolves-a-name-to-a-digest-first@9fcc1b417272`).
+
+#### Scenario: A publish repeated
+
+- **WHEN** a landed revision is published a second time
+- **THEN** past the landing's cache entries, the version's name is resolved first, and each read is of the digest it named or of one that its index names, as the conformance scenario `the same revision again` holds
+
+#### Scenario: A version that a record names
+
+- **WHEN** `timber verify` checks a version whose record names its index
+- **THEN** that index is read by its digest first, and no name is resolved, as the conformance scenario `a verdict from a signer the policy does not name` holds
+
 ### Requirement: The build's contract
 
 The build SHALL answer ensure, given a revision and every output

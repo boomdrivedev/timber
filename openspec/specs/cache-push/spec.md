@@ -211,6 +211,22 @@ folder with no file SHALL write nothing and be no refusal.
 - **WHEN** a folder is pushed to a registry
 - **THEN** each file's entry is a tag of the build profile's cache repository, the signed result's is a tag of `cache/runs`, and no other repository is asked
 
+### Requirement: A push to a registry asks tokens for its cache repositories alone
+
+A push of a folder to a registry SHALL ask a token for the build profile's cache
+repository and for `cache/runs`, and for no other repository of the store
+(`a-host-pushes-only-the-cache-entries-of-its-own-tasks@156e16ca7bbd`).
+
+#### Scenario: A run's folder
+
+- **WHEN** a folder with an archive and `signed-result.json` is pushed to a registry whose realm gives a token for each scope
+- **THEN** each scope asked names `cache/moon` or `cache/runs` under the repository's own, as `a_pools_push_trades_one_login_for_each_repository_it_writes` holds
+
+#### Scenario: The requests themselves
+
+- **WHEN** the same folder is pushed twice
+- **THEN** each request to the registry is for one of those two repositories, as `a_push_of_a_folder_asks_a_registry_for_its_cache_repository_alone` holds
+
 ### Requirement: A folder that holds anything else is refused whole
 
 A push of a folder SHALL follow no link. It SHALL refuse a folder that

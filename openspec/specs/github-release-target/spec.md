@@ -207,6 +207,17 @@ so one the version does not name stays as it is.
 - **WHEN** apply of `v0.31.0` converges, and apply of `v0.31.0` runs again
 - **THEN** the second apply uploads nothing, and the release's assets, text, title and mark are as the first left them
 
+### Requirement: No run deletes a release or an asset
+
+No run of the target SHALL delete a release or an asset. An asset of other
+bytes SHALL be replaced by the upload of its own name alone, with `--clobber`
+(`a-github-release-is-made-only-for-its-versions-tag@cd4ca95f54fe`).
+
+#### Scenario: Whatever the release held before
+
+- **WHEN** the release lacks some named assets, holds others with other bytes, and holds `checksums.txt`, which a person added by hand
+- **THEN** one upload gives the named assets that it lacks or holds with other bytes, and `checksums.txt` stays, as `an_apply_uploads_each_named_asset_the_release_lacks_and_removes_none` holds
+
 ### Requirement: Apply publishes the release last, marked latest
 
 Where the table does not set `draft = true`, apply SHALL last write the
