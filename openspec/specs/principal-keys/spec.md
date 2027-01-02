@@ -341,6 +341,23 @@ owner can always revoke a stolen key
 - **WHEN** `timber keys revoke SHA256:owner --key owner` runs with `owner` the owner's one standing key
 - **THEN** the revocation is appended, and the answer says that no key signs as an owner
 
+### Requirement: A local domain whose owner has no standing key takes no new one
+
+In a local domain, an owner's later key SHALL be registered only by an entry
+that a standing key of the owner signs. Once none stands, no command of timber
+SHALL register one
+(`no-one-adds-a-key-for-another-person@060315308058`).
+
+#### Scenario: A revoked key signs for a new one
+
+- **WHEN** `timber keys add --me --ssh-key new --key spare` runs, and `spare` was revoked at entry 4
+- **THEN** it is refused naming that entry, as `a_key_that_stands_for_no_person_adds_no_persons_key` holds
+
+#### Scenario: The last key revoked
+
+- **WHEN** the owner revokes their one standing key
+- **THEN** the domain holds no owner's key, and the answer says that no owner can sign a change, as `the_last_owner_key_revoked_by_itself_is_taken_and_warns` holds
+
 ### Requirement: A revocation names a key the ledger holds
 
 `timber keys revoke` SHALL answer absent where the ledger never held

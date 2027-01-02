@@ -156,6 +156,25 @@ answered held already and not put again (5).
 - **WHEN** an artifact naming a digest the repository does not hold is put
 - **THEN** the put is absent naming that digest, and no manifest is put
 
+### Requirement: No type of timber's own carries a parameter
+
+Each media type and artifact type that the registry profile gives to what it
+makes SHALL carry no parameter, such as `; version=0.2`, since Amazon ECR
+refuses a manifest with one
+(`no-media-type-the-registry-profile-writes-carries-a-parameter@59b32902dc8e`).
+An ecosystem's name with a character that a media type cannot carry SHALL be
+refused, naming it.
+
+#### Scenario: An artifact's and an index's types
+
+- **WHEN** an npm artifact and an index that names it are written
+- **THEN** their types are exactly the OCI types and timber's own, `application/vnd.timber.artifact.npm.v1` among them, as `a_manifest_is_written_in_the_form_a_registry_reads` holds
+
+#### Scenario: An ecosystem that a type cannot carry
+
+- **WHEN** an artifact of the ecosystem `my eco` is put
+- **THEN** it is refused naming `my eco`, as `an_ecosystem_no_media_type_carries_is_refused_naming_it` holds
+
 ### Requirement: An attestation is a referrer of its subject
 
 attach SHALL push a referrer of timber's claim type whose subject

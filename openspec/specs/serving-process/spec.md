@@ -422,6 +422,27 @@ of every version between beneath it (98, 132, 134).
 - **WHEN** a repository's status answers one installation running what it should and one waiting on a person, and its page is asked
 - **THEN** the page shows the four counts, and each installation with its state, what it should run, what it runs and when it converged, and what the waiting one waits on
 
+### Requirement: A page holds no script and shows each string as text
+
+Each page that the serving process renders SHALL be one HTML document with its
+styles inline and no script. It SHALL hold the answer in its HTML, each string
+of it with every character that HTML gives a meaning escaped.
+
+#### Scenario: Notes that hold markup
+
+- **WHEN** a version's notes hold `<script>alert(1)</script>`, and the repository's page is asked
+- **THEN** the page shows those words as text and holds no `<script`, as `an_installation_behind_shows_the_notes_between_escaped_and_its_json_is_status` holds
+
+#### Scenario: A source's words that hold markup
+
+- **WHEN** the drive store is unreadable with words that hold `<script>alert(1)</script>`
+- **THEN** the page shows those words as text, as `the_page_names_every_channel_version_and_promotion_and_escapes_the_words` holds
+
+#### Scenario: Any text
+
+- **WHEN** any text is escaped for a page
+- **THEN** it holds none of `<`, `>`, `"` and `'`, and reads back as the text, as `every_character_html_gives_a_meaning_is_escaped` holds
+
 ### Requirement: Only an ask of a store or a request starts the idle time again
 
 A connection on `drive-store.sock`, its `hello` and an ask to take over
